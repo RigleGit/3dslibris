@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -1466,7 +1467,64 @@ void TestForcedJustifyHeadingsAndBr() {
   ExpectTrue("a <br> linefeed is hard: no soft wrap before it", para.find('~') == std::string::npos);
 }
 
+// Regression (#189): CSS like `.noteref{vertical-align:super;font-size:smaller}`
+// makes the parser emit FONT_SIZE(small), SCRIPT_ON, text, FONT_SIZE(base),
+// SCRIPT_OFF. Text after the script span must be drawn at the base size.
+void TestScriptSpanWithFontSizeRestoresBaseSize() {
+  struct Case { const char *name; u32 on, off; } cases[] = {
+      {"sup", TEXT_SUPERSCRIPT_ON, TEXT_SUPERSCRIPT_OFF},
+      {"sub", TEXT_SUBSCRIPT_ON, TEXT_SUBSCRIPT_OFF}};
+  for (const Case &cs : cases) {
+    TestCtx tc;
+    tc.text.capture_rendered_text = true;
+    std::vector<u16> left(400 * 400), right(400 * 400);
+    tc.text.screenleft = left.data();
+    tc.text.screenright = right.data();
+    tc.text.SetPixelSize(16);
+    Book book(tc.ctx);
+    Page page(&book);
+    const u32 tokens[] = {'A',
+                          TEXT_FONT_SIZE, 13, cs.on, '1',
+                          TEXT_FONT_SIZE, 16, cs.off, 'B'};
+    page.SetBuffer(tokens, sizeof(tokens) / sizeof(tokens[0]));
+    page.Draw(&tc.text);
+    char label[96];
+    ExpectIntEq("script-span: three glyphs", (int)tc.text.rendered_glyphs.size(), 3);
+    if (tc.text.rendered_glyphs.size() != 3) return;
+    snprintf(label, sizeof(label), "script-span-%s: text before span at base", cs.name);
+    ExpectIntEq(label, tc.text.rendered_glyphs[0].height, 16);
+    snprintf(label, sizeof(label), "script-span-%s: script text is shrunk", cs.name);
+    ExpectTrue(label, tc.text.rendered_glyphs[1].height < 16);
+    snprintf(label, sizeof(label), "script-span-%s: text after span at base", cs.name);
+    ExpectIntEq(label, tc.text.rendered_glyphs[2].height, 16);
+    snprintf(label, sizeof(label), "script-span-%s: size restored after draw", cs.name);
+    ExpectIntEq(label, (int)tc.text.GetPixelSize(), 16);
+  }
+}
+
+// Plain <sup> (script flag before FONT_SIZE) and a stray OFF must not leak.
+void TestScriptTokensStayBalanced() {
+  TestCtx tc;
+  tc.text.capture_rendered_text = true;
+  std::vector<u16> left(400 * 400), right(400 * 400);
+  tc.text.screenleft = left.data();
+  tc.text.screenright = right.data();
+  tc.text.SetPixelSize(16);
+  Book book(tc.ctx);
+  Page page(&book);
+  const u32 tokens[] = {TEXT_SUPERSCRIPT_OFF, 'A', TEXT_SUPERSCRIPT_ON, '1',
+                        TEXT_SUPERSCRIPT_OFF, 'B'};
+  page.SetBuffer(tokens, sizeof(tokens) / sizeof(tokens[0]));
+  page.Draw(&tc.text);
+  ExpectIntEq("script-balanced: three glyphs", (int)tc.text.rendered_glyphs.size(), 3);
+  if (tc.text.rendered_glyphs.size() != 3) return;
+  ExpectIntEq("script-balanced: stray OFF keeps size", tc.text.rendered_glyphs[0].height, 16);
+  ExpectIntEq("script-balanced: text after sup at base", tc.text.rendered_glyphs[2].height, 16);
+}
+
 int main() {
+  TestScriptSpanWithFontSizeRestoresBaseSize();
+  TestScriptTokensStayBalanced();
   TestJustifyMarkersAndSoftWraps();
   TestForcedModesKeepAuthorCenterAndRight();
   TestForcedJustifyHeadingsAndBr();

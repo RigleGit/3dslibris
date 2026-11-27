@@ -177,6 +177,11 @@ bool ApplyFontFaceToken(Text *ts, u32 token, bool *mono) {
   return true;
 }
 
+// Pixel size used for superscript/subscript text drawn over a base size.
+u8 ScriptPixelSize(u8 base) {
+  return (u8)std::max(6, (int)(base * 0.70f));
+}
+
 void PrintStyledGlyph(Text *ts, u32 c, bool mono) {
   // Index by mono/bold/italic without relying on numeric spacing of style IDs.
   static const u8 styles[2][2][2] = {
@@ -643,8 +648,19 @@ void Page::DrawState::DrawTokens() {
         underline_style = (u8)buf[i + 1];
       i += (i + 1 < length) ? 2 : 1;
     } else if (c == TEXT_FONT_SIZE) {
-      if (i + 1 < length)
-        ts->SetPixelSize((u8)buf[i + 1]);
+      if (i + 1 < length) {
+        const u8 size = (u8)buf[i + 1];
+        if (superscript || subscript) {
+          // A size change inside an open script span (e.g. CSS font-size
+          // restore emitted before SCRIPT_OFF) redefines the base to restore.
+          script_saved_pixelsize = size;
+          ts->SetPixelSize(size);
+          script_normal_height = ts->GetHeight();
+          ts->SetPixelSize(ScriptPixelSize(size));
+        } else {
+          ts->SetPixelSize(size);
+        }
+      }
       i += (i + 1 < length) ? 2 : 1;
     } else if (c == TEXT_OVERLINE_ON) {
       i++;
@@ -662,26 +678,34 @@ void Page::DrawState::DrawTokens() {
       i++;
       superscript = true;
       subscript = false;
-      script_normal_height = ts->GetHeight();
-      script_saved_pixelsize = ts->GetPixelSize();
-      ts->SetPixelSize((u8)std::max(6, (int)(script_saved_pixelsize * 0.70f)));
+      if (script_saved_pixelsize == 0) {
+        // Already inside a script span: keep the original base size.
+        script_normal_height = ts->GetHeight();
+        script_saved_pixelsize = ts->GetPixelSize();
+      }
+      ts->SetPixelSize(ScriptPixelSize(script_saved_pixelsize));
     } else if (c == TEXT_SUPERSCRIPT_OFF) {
       i++;
       superscript = false;
-      ts->SetPixelSize(script_saved_pixelsize);
+      if (script_saved_pixelsize != 0)
+        ts->SetPixelSize(script_saved_pixelsize);
       script_normal_height = 0;
       script_saved_pixelsize = 0;
     } else if (c == TEXT_SUBSCRIPT_ON) {
       i++;
       subscript = true;
       superscript = false;
-      script_normal_height = ts->GetHeight();
-      script_saved_pixelsize = ts->GetPixelSize();
-      ts->SetPixelSize((u8)std::max(6, (int)(script_saved_pixelsize * 0.70f)));
+      if (script_saved_pixelsize == 0) {
+        // Already inside a script span: keep the original base size.
+        script_normal_height = ts->GetHeight();
+        script_saved_pixelsize = ts->GetPixelSize();
+      }
+      ts->SetPixelSize(ScriptPixelSize(script_saved_pixelsize));
     } else if (c == TEXT_SUBSCRIPT_OFF) {
       i++;
       subscript = false;
-      ts->SetPixelSize(script_saved_pixelsize);
+      if (script_saved_pixelsize != 0)
+        ts->SetPixelSize(script_saved_pixelsize);
       script_normal_height = 0;
       script_saved_pixelsize = 0;
     } else if (c == TEXT_PRE_ON) {
