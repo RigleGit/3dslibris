@@ -1522,6 +1522,30 @@ void TestScriptTokensStayBalanced() {
   ExpectIntEq("script-balanced: text after sup at base", tc.text.rendered_glyphs[2].height, 16);
 }
 
+// Regression (#189): <rt> shrinks the font, but the generic CSS inline pass
+// used to zero its restore slot, so text after </ruby> stayed annotation-sized.
+void TestRubyAnnotationRestoresBaseSize() {
+  TestCtx tc;
+  Book book(tc.ctx);
+  tc.text.SetPixelSize(14);
+  parsedata_t p = MakeParseData(tc, book);
+  const std::string html =
+      "<html><body><p><ruby>Base<rt>rt</rt></ruby> after</p></body></html>";
+  ExpectTrue("ruby-restore: parse ok",
+             xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p)).ok);
+  ExpectTrue("ruby-restore: page produced", book.GetPageCount() > 0);
+  if (book.GetPageCount() == 0) return;
+  const u32 *buf = book.GetPage(0)->GetBuffer();
+  const int len = book.GetPage(0)->GetLength();
+  std::vector<u32> sizes;
+  for (int i = 0; i + 1 < len; ++i)
+    if (buf[i] == TEXT_FONT_SIZE) sizes.push_back(buf[i + 1]);
+  ExpectTrue("ruby-restore: shrink then restore tokens", sizes.size() >= 2);
+  if (sizes.size() >= 2)
+    ExpectIntEq("ruby-restore: last size token is base", (int)sizes.back(), 14);
+  ExpectIntEq("ruby-restore: parser size back at base", (int)tc.text.GetPixelSize(), 14);
+}
+
 int main() {
   TestScriptSpanWithFontSizeRestoresBaseSize();
   TestScriptTokensStayBalanced();
@@ -1542,6 +1566,7 @@ int main() {
   TestXmlPageRenderingContinuity();
   TestHrAtPageEdgeKeepsFollowingHeading();
   TestRubyAnnotationEmitsBrackets();
+  TestRubyAnnotationRestoresBaseSize();
   TestNestedTablePreservesOuterCells();
   TestMetadataCallbacksPreserveTitleAndStack();
   TestTableImgSuppressed();

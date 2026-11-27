@@ -191,6 +191,11 @@ void HandleCssInlineStylingStart(
 
   // Font-size: <small>/<big> and CSS font-size (headings manage their own)
   {
+    // <rt> already shrank the font and recorded the size to restore in its
+    // element handler; keep that restore instead of clobbering it.
+    const bool rt_owns_font_size =
+        p->stack[current] == TAG_RT &&
+        p->style_font_size_restore_stack[current] != 0;
     const bool is_heading_el =
         (el[0] == 'h' && el[1] >= '1' && el[1] <= '6' && !el[2]);
     u8 new_font_px = 0;
@@ -251,11 +256,12 @@ void HandleCssInlineStylingStart(
     }
     if (new_font_px) {
       p->style_font_size_stack[current] = new_font_px;
-      p->style_font_size_restore_stack[current] = ts->GetPixelSize();
+      if (!rt_owns_font_size)
+        p->style_font_size_restore_stack[current] = ts->GetPixelSize();
       ts->SetPixelSize(new_font_px);
       parse_append_page_byte(p, TEXT_FONT_SIZE);
       parse_append_page_byte(p, new_font_px);
-    } else {
+    } else if (!rt_owns_font_size) {
       p->style_font_size_stack[current] = 0;
       p->style_font_size_restore_stack[current] = 0;
     }
