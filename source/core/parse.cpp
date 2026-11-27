@@ -303,6 +303,8 @@ void parse_push(parsedata_t *data, context_t context) {
     data->style_reset_italic_stack[idx] = false;
     data->style_text_transform_stack[idx] = 0;
     data->style_white_space_stack[idx] = 0;
+    data->style_font_size_stack[idx] = 0;
+    data->style_font_size_restore_stack[idx] = 0;
     data->link_active_stack[idx] = false;
     data->link_href_id_stack[idx] = 0;
     data->block_text_align_stack[idx] = false;
@@ -328,6 +330,7 @@ context_t parse_pop(parsedata_t *data) {
     data->style_italic_stack[idx] = false;
     data->style_underline_stack[idx] = false;
     data->style_underline_style_stack[idx] = UNDERLINE_STYLE_SOLID;
+    data->style_overline_stack[idx] = false;
     data->style_strikethrough_stack[idx] = false;
     data->style_superscript_stack[idx] = false;
     data->style_subscript_stack[idx] = false;
@@ -338,6 +341,8 @@ context_t parse_pop(parsedata_t *data) {
     data->style_reset_italic_stack[idx] = false;
     data->style_text_transform_stack[idx] = 0;
     data->style_white_space_stack[idx] = 0;
+    data->style_font_size_stack[idx] = 0;
+    data->style_font_size_restore_stack[idx] = 0;
     data->link_active_stack[idx] = false;
     data->link_href_id_stack[idx] = 0;
     data->block_text_align_stack[idx] = false;

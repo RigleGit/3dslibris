@@ -26,7 +26,7 @@ uint32_t Magic(Format f) {
 }
 unsigned Version(Format f) {
   // Old legacy and indexed layouts must both rebuild after the font fix.
-  return f == Mobi ? 29 : f == Fb2 ? 2 : 27;
+  return f == Mobi ? 29 : f == Fb2 ? 3 : 29;
 }
 struct Resource {
   std::string id;

@@ -1546,6 +1546,30 @@ void TestRubyAnnotationRestoresBaseSize() {
   ExpectIntEq("ruby-restore: parser size back at base", (int)tc.text.GetPixelSize(), 14);
 }
 
+// Regression (#189): a table skips the CSS inline pass, so it used to keep the
+// font-size slot left by the previous sibling <p style="font-size:70%"> at the
+// same depth. Page-break style restore then re-emitted that stale size.
+void TestTableDoesNotInheritSiblingFontSize() {
+  TestCtx tc;
+  Book book(tc.ctx);
+  tc.text.SetPixelSize(14);
+  parsedata_t p = MakeParseData(tc, book);
+  std::string html =
+      "<html><body><div><p style=\"font-size:70%\">intro</p><table>";
+  for (int i = 0; i < 60; ++i) html += "<tr><td>cell</td></tr>";
+  html += "</table><p>after</p></div></body></html>";
+  ExpectTrue("table-stale: parse ok",
+             xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p)).ok);
+  ExpectTrue("table-stale: crosses a page", book.GetPageCount() >= 2);
+  // The only legitimate size token is the 70% intro paragraph on page 0.
+  for (unsigned pg = 1; pg < book.GetPageCount(); ++pg) {
+    const u32 *buf = book.GetPage(pg)->GetBuffer();
+    const int len = book.GetPage(pg)->GetLength();
+    ExpectFalse("table-stale: no stale font size on later pages",
+                BufContains(buf, len, TEXT_FONT_SIZE));
+  }
+}
+
 int main() {
   TestScriptSpanWithFontSizeRestoresBaseSize();
   TestScriptTokensStayBalanced();
@@ -1567,6 +1591,7 @@ int main() {
   TestHrAtPageEdgeKeepsFollowingHeading();
   TestRubyAnnotationEmitsBrackets();
   TestRubyAnnotationRestoresBaseSize();
+  TestTableDoesNotInheritSiblingFontSize();
   TestNestedTablePreservesOuterCells();
   TestMetadataCallbacksPreserveTitleAndStack();
   TestTableImgSuppressed();

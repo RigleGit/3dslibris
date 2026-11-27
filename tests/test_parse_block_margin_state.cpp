@@ -86,8 +86,33 @@ void TestBlockMarginStateInheritsAndRestores() {
 
 } // namespace
 
+// Regression (#189): per-depth font-size slots must not survive a pop, or an
+// element that skips the CSS inline pass inherits its previous sibling's size.
+void TestFontSizeSlotsClearedOnPushAndPop() {
+  parsedata_t p{};
+  parse_init(&p);
+  parse_push(&p, TAG_BODY);
+  parse_push(&p, TAG_DIV);
+  const u8 depth = (u8)(p.stacksize - 1);
+  p.style_font_size_stack[depth] = 10;
+  p.style_font_size_restore_stack[depth] = 14;
+  p.style_overline_stack[depth] = true;
+  parse_pop(&p);
+  ExpectEq("pop clears font size", p.style_font_size_stack[depth], 0);
+  ExpectEq("pop clears font size restore", p.style_font_size_restore_stack[depth], 0);
+  ExpectEq("pop clears overline", p.style_overline_stack[depth], 0);
+
+  // A slot dirtied while the depth is unused must still be clean after push.
+  p.style_font_size_stack[depth] = 10;
+  p.style_font_size_restore_stack[depth] = 14;
+  parse_push(&p, TAG_TABLE);
+  ExpectEq("push clears font size", p.style_font_size_stack[depth], 0);
+  ExpectEq("push clears font size restore", p.style_font_size_restore_stack[depth], 0);
+}
+
 int main() {
   TestParserResetDropsPendingSpacing();
   TestBlockMarginStateInheritsAndRestores();
+  TestFontSizeSlotsClearedOnPushAndPop();
   return 0;
 }

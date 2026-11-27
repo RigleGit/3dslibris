@@ -45,7 +45,7 @@ static const std::string &GetEffectiveCacheDir() {
 }
 static const u32 kEpubPageCacheMagic = 0x45504347U;
 // Skip the old indexed v23 as well: both layouts used incorrect font metrics.
-static const u16 kEpubPageCacheVersion = 26;
+static const u16 kEpubPageCacheVersion = 28;
 static const u16 kPageCacheHrefMaxBytes = 2048;
 
 struct EpubPageCacheHeader {
@@ -311,7 +311,7 @@ LoadSession::Result LoadSession::Begin(Book *book, const std::string &path) {
   uint32_t magic = 0;
   uint16_t version = 0;
   if (fread(&magic, 1, 4, s.fp) == 4 && fread(&version, 1, 2, s.fp) == 2 &&
-      magic == kEpubPageCacheMagic && version == 27) {
+      magic == kEpubPageCacheMagic && version == 29) {
     fclose(s.fp);
     s.fp = NULL;
     s.block_reader = new (std::nothrow) reflow_block_cache::Reader;
