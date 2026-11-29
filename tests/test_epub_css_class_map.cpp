@@ -355,6 +355,28 @@ void TestParseCssIntoClassMapDetectsResetFlags() {
                         "still-bold", out));
 }
 
+void TestParseCssClassTextDecoration() {
+  const char *css =
+      ".s { text-decoration: line-through; }\n"
+      ".b { color:#000; text-decoration: line-through solid .8em; }\n"
+      ".u { text-decoration-line: underline; }\n"
+      ".o { text-decoration: overline; }\n"
+      ".n { text-decoration: none; }\n";
+  CssClassMap out;
+  epub_css_class_map::ParseCssIntoClassMap(css, std::strlen(css), &out);
+  test::ExpectTrue("s strikethrough", out["s"].strikethrough);
+  test::ExpectFalse("s not underline", out["s"].underline);
+  test::ExpectTrue("b strikethrough with extras", out["b"].strikethrough);
+  test::ExpectTrue("u underline", out["u"].underline);
+  test::ExpectTrue("o overline", out["o"].overline);
+  test::ExpectTrue("n none", out["n"].no_underline);
+  test::ExpectFalse("n no strike", out["n"].strikethrough);
+  CssClassMargins merged;
+  epub_css_class_map::LookupAllForClassAttr("s o", out, &merged);
+  test::ExpectTrue("merged strike", merged.strikethrough);
+  test::ExpectTrue("merged overline", merged.overline);
+}
+
 void TestLookupResetFlagFunctions() {
   CssClassMap map;
   map["nd"].no_underline = true;
@@ -747,6 +769,7 @@ int main() {
   TestParseCssIntoClassMapDetectsSuperSubScript();
   TestLookupSuperSubForClassAttr();
   TestParseCssIntoClassMapDetectsResetFlags();
+  TestParseCssClassTextDecoration();
   TestLookupResetFlagFunctions();
   TestParseCssIntoClassMapDetectsTextIndentAndTransform();
   TestLookupTextIndentAndTransformFunctions();

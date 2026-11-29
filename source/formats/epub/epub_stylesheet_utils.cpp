@@ -121,6 +121,9 @@ void MergeRules(const epub_css_class_map::CssClassMap &source,
     if (src.has_float) { out->has_float = true; out->float_mode = src.float_mode; }
     if (src.has_clear) { out->has_clear = true; out->clear_mode = src.clear_mode; }
     if (src.no_underline) out->no_underline = true;
+    if (src.underline) { out->underline = true; out->underline_style = src.underline_style; }
+    if (src.overline) out->overline = true;
+    if (src.strikethrough) out->strikethrough = true;
     if (src.force_bold) out->force_bold = true;
     if (src.force_italic) out->force_italic = true;
     if (src.reset_bold) out->reset_bold = true;

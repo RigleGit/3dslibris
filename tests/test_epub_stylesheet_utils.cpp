@@ -47,6 +47,15 @@ int main() {
   test::ExpectTrue("later sheet preserves unspecified margin",
       earlier["*p"].margin_left.unit != epub_css_class_map::MarginTopResult::Unit::None);
 
+  epub_css_class_map::CssClassMap deco_a, deco_b;
+  const char *deco1 = ".d{text-decoration:line-through}";
+  const char *deco2 = ".d{text-decoration:underline}";
+  epub_css_class_map::ParseCssIntoClassMap(deco1, strlen(deco1), &deco_a);
+  epub_css_class_map::ParseCssIntoClassMap(deco2, strlen(deco2), &deco_b);
+  epub_stylesheet_utils::MergeRules(deco_b, &deco_a);
+  test::ExpectTrue("merge keeps strikethrough", deco_a["d"].strikethrough);
+  test::ExpectTrue("merge adds underline", deco_a["d"].underline);
+
   const auto partial = ExtractHeadStylesheets(
       "<html><head><link rel='stylesheet' href='ok.css'/><style>.x{text-align:ri",
       &complete);

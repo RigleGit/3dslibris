@@ -1329,6 +1329,58 @@ void TestClassedBoldAndDisplayBlockBr() {
                ParseToTokenText(css, brs[i]) == ParseToTokenText(css, plain[i]));
 }
 
+// #189: class text-decoration drives strike/underline/overline tokens.
+std::string ParseToDecoText(const char *css, const char *body_html) {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+  const std::string html = std::string("<html><body>") + body_html + "</body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  std::string out;
+  for (int pi = 0; pi < book.GetPageCount(); ++pi) {
+    const u32 *b = book.GetPage(pi)->GetBuffer();
+    const int n = book.GetPage(pi)->GetLength();
+    for (int i = 0; i < n; ++i) {
+      if (b[i] == TEXT_STRIKETHROUGH_ON) out += "<S>";
+      else if (b[i] == TEXT_STRIKETHROUGH_OFF) out += "</S>";
+      else if (b[i] == TEXT_UNDERLINE_ON) out += "<U>";
+      else if (b[i] == TEXT_UNDERLINE_OFF) out += "</U>";
+      else if (b[i] == TEXT_OVERLINE_ON) out += "<O>";
+      else if (b[i] == TEXT_OVERLINE_OFF) out += "</O>";
+      else if (b[i] >= 'a' && b[i] <= 'z') out.push_back((char)b[i]);
+    }
+  }
+  return out;
+}
+
+void TestClassTextDecoration() {
+  const char *css =
+      ".s{text-decoration:line-through}\n"
+      ".blk{color:#000;text-decoration:line-through solid .8em}\n"
+      ".u{text-decoration-line:underline}\n"
+      ".o{text-decoration:overline}\n"
+      ".n{text-decoration:none}\n";
+  ExpectTrue("deco: line-through class strikes span",
+             ParseToDecoText(css, "<p>a<span class=\"s\">b</span>c</p>") ==
+             "a<S>b</S>c");
+  ExpectTrue("deco: line-through with extra values still strikes",
+             ParseToDecoText(css, "<p>a<span class=\"blk\">b</span>c</p>") ==
+             "a<S>b</S>c");
+  ExpectTrue("deco: text-decoration-line underline",
+             ParseToDecoText(css, "<p>a<span class=\"u\">b</span>c</p>") ==
+             "a<U>b</U>c");
+  ExpectTrue("deco: overline",
+             ParseToDecoText(css, "<p>a<span class=\"o\">b</span>c</p>") ==
+             "a<O>b</O>c");
+  ExpectTrue("deco: none clears inherited underline",
+             ParseToDecoText(css, "<p><span class=\"u\">a<span class=\"n\">b</span>c</span></p>") ==
+             "<U>a</U>b<U>c</U>");
+  ExpectTrue("deco: unrelated class adds nothing",
+             ParseToDecoText(css, "<p>a<span class=\"zzz\">b</span>c</p>") == "abc");
+}
+
 // Issue #180 inside tables: <br> and bold survive cell capture.
 void TestTableCellKeepsBreaksAndBold() {
   const char *css = ".test1 { display: block; }\n.test8 { font-weight: bold; }\n"
@@ -1577,6 +1629,7 @@ int main() {
   TestForcedModesKeepAuthorCenterAndRight();
   TestForcedJustifyHeadingsAndBr();
   TestClassedBoldAndDisplayBlockBr();
+  TestClassTextDecoration();
   TestTableCellKeepsBreaksAndBold();
   TestEmbeddedCssParagraphSpacing();
   TestAdjacentDivsStartSeparateLines();

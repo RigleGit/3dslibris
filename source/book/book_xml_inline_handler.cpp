@@ -162,6 +162,12 @@ void HandleCssInlineStylingStart(
   if (!style_superscript) style_superscript = elem_css.superscript;
   if (!style_subscript) style_subscript = elem_css.subscript;
   if (!style_no_underline) style_no_underline = elem_css.no_underline;
+  if (!style_underline && elem_css.underline) {
+    style_underline = true;
+    style_underline_style = elem_css.underline_style;
+  }
+  if (!style_overline) style_overline = elem_css.overline;
+  if (!style_strikethrough) style_strikethrough = elem_css.strikethrough;
   if (!style_reset_bold) style_reset_bold = elem_css.reset_bold;
   if (!style_reset_italic) style_reset_italic = elem_css.reset_italic;
   if (!style_bold) style_bold = elem_css.force_bold;
