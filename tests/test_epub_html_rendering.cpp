@@ -1418,6 +1418,67 @@ std::string ParseToColorText(const char *css, const char *body_html,
   return out;
 }
 
+// Page text with every style token (and its argument) dropped, keeping
+// spaces and newlines, so coloured and plain markup can be compared.
+static std::string ParseToPlainSpacing(const char *css, const char *body_html) {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+  const std::string html = std::string("<html><body>") + body_html + "</body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  std::string out;
+  for (int pi = 0; pi < book.GetPageCount(); ++pi) {
+    const u32 *b = book.GetPage(pi)->GetBuffer();
+    const int n = book.GetPage(pi)->GetLength();
+    for (int i = 0; i < n; ++i) {
+      if (b[i] == TEXT_COLOR || b[i] == TEXT_BG_COLOR || b[i] == TEXT_FONT_SIZE) {
+        ++i;
+      } else if (b[i] < 0x80) {
+        out.push_back((char)b[i]);
+      }
+    }
+  }
+  return out;
+}
+
+void TestPublisherColorKeepsSpacing() {
+  const char *css = ".c{color:#634182}\n.b{color:#000;background:#000}\n";
+  struct Case { const char *name; const char *colored; const char *plain; };
+  const Case cases[] = {
+      {"trailing space inside span, space after",
+       "<p>a <span class=\"c\">shadow </span> next</p>", "<p>a <span>shadow </span> next</p>"},
+      {"trailing space inside span, none after",
+       "<p><span class=\"c\">shadow </span>next</p>", "<p><span>shadow </span>next</p>"},
+      {"space between spans",
+       "<p><span class=\"c\">a</span> <span class=\"b\">b</span></p>",
+       "<p><span>a</span> <span>b</span></p>"},
+      {"punctuation after trailing space",
+       "<p>x <span class=\"c\">word </span>.</p>", "<p>x <span>word </span>.</p>"},
+      {"comma after trailing space",
+       "<p>x <span class=\"b\">word </span>, y</p>", "<p>x <span>word </span>, y</p>"},
+      {"coloured span at paragraph end",
+       "<p>a <span class=\"c\">end </span></p><p>B</p>", "<p>a <span>end </span></p><p>B</p>"},
+      {"coloured paragraphs",
+       "<p class=\"c\">A</p><p>B</p>", "<p>A</p><p>B</p>"},
+      {"coloured paragraph then plain",
+       "<p><span class=\"c\">A</span></p><p>B</p>", "<p><span>A</span></p><p>B</p>"},
+      {"coloured span with br",
+       "<p><span class=\"c\">A<br/></span>B</p>", "<p><span>A<br/></span>B</p>"},
+      {"coloured span between blocks",
+       "<div><span class=\"c\">A</span></div><div>B</div>",
+       "<div><span>A</span></div><div>B</div>"},
+  };
+  for (const Case &c : cases) {
+    const std::string a = ParseToPlainSpacing(css, c.colored);
+    const std::string b = ParseToPlainSpacing(css, c.plain);
+    ExpectTrue((std::string("color-spacing: ") + c.name).c_str(), a == b);
+    if (a != b)
+      printf("  coloured=[%s]\n  plain   =[%s]\n", a.c_str(), b.c_str());
+  }
+}
+
 void TestPublisherColorTokens() {
   const char *css =
       ".purple{color:#634182}\n.teal{color:#7bbcb1}\n"
@@ -1818,6 +1879,7 @@ int main() {
   TestClassedBoldAndDisplayBlockBr();
   TestClassTextDecoration();
   TestPublisherColorTokens();
+  TestPublisherColorKeepsSpacing();
   TestPublisherColorSurvivesPageBreak();
   TestPublisherColorRendering();
   TestTableCellKeepsBreaksAndBold();

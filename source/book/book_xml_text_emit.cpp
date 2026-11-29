@@ -179,10 +179,23 @@ void TraceParserLineEvent(parsedata_t *p, const FlowEmitMetrics &metrics,
 
 } // namespace
 
+// Length of the buffer ignoring trailing TEXT_COLOR / TEXT_BG_COLOR pairs,
+// which are written at style boundaries and may follow a space or newline.
+static int ContentLenSkippingColorTokens(const parsedata_t *p) {
+  int len = (int)p->buflen;
+  while (len >= 2 && (p->buf[len - 2] == TEXT_COLOR ||
+                      p->buf[len - 2] == TEXT_BG_COLOR))
+    len -= 2;
+  return len;
+}
+
 bool ParsedBufferEndsWithWhitespace(const parsedata_t *p) {
   if (!p || p->buflen == 0)
     return false;
-  const u32 c = p->buf[p->buflen - 1];
+  const int len = ContentLenSkippingColorTokens(p);
+  if (len == 0)
+    return false;
+  const u32 c = p->buf[len - 1];
   return c == ' ' || c == '\n' || c == '\t';
 }
 
@@ -533,8 +546,12 @@ void EmitFlowedShapedText(
     // buffer just before this closing-punctuation segment (e.g. from a
     // collapsed newline at an inline style boundary), remove it so the
     // punctuation appears adjacent to the previous word.
-    if (attached_closing_punctuation && p->linebegan &&
-        p->buflen > 0 && p->buf[p->buflen - 1] == (u32)' ') {
+    const int glue_len = p->buflen > 0 ? ContentLenSkippingColorTokens(p) : 0;
+    if (attached_closing_punctuation && p->linebegan && glue_len > 0 &&
+        p->buf[glue_len - 1] == (u32)' ') {
+      // Drop the space word but keep any colour tokens that follow it.
+      for (int i = glue_len - 1; i + 1 < (int)p->buflen; ++i)
+        p->buf[i] = p->buf[i + 1];
       p->buflen--;
       p->pen.x = (p->pen.x > (int)metrics.spaceadvance)
                      ? (p->pen.x - metrics.spaceadvance)
