@@ -1584,6 +1584,18 @@ void TestPublisherColorRendering() {
              r.glyphs[2].colored && r.glyphs[2].color == 0x0000);
   ExpectFalse("render-color: colour cleared after span", r.glyphs[3].colored);
 
+  // Mid tones (teal ~2.2:1, green ~2.5:1 on white) must still show on a light
+  // page; the guard only replaces colours that would vanish.
+  r = DrawColorTokens(0, 0xFFFF, 0x0000,
+                      {TEXT_COLOR, F | 0x7bbcb1, 'a', TEXT_COLOR, F | 0x7eb540,
+                       'b'});
+  ExpectIntEq("render-color: mid-tone glyphs", (int)r.glyphs.size(), 2);
+  if (r.glyphs.size() != 2) return;
+  ExpectTrue("render-color: teal kept on light page",
+             r.glyphs[0].colored && r.glyphs[0].color != 0x0000);
+  ExpectTrue("render-color: green kept on light page",
+             r.glyphs[1].colored && r.glyphs[1].color != 0x0000);
+
   // Dark page, white ink: near-black body colour falls back to ink.
   r = DrawColorTokens(1, 0x0000, 0xFFFF,
                       {TEXT_COLOR, F | 0x000106, 'a', TEXT_COLOR, F | 0x7bbcb1, 'b'});

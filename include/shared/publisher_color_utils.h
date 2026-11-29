@@ -10,9 +10,11 @@
 
 namespace publisher_color_utils {
 
-// Minimum WCAG-style contrast against the page before a publisher colour is
-// trusted; below it the theme ink is used so text never disappears.
-static const int kMinContrastX100 = 300;
+// Minimum contrast against the page before a publisher colour is trusted;
+// below it the theme ink is used so text never disappears. Kept low on
+// purpose: books use mid tones (teal #7bbcb1 is ~2.2:1 on white) that must
+// still show, while white-on-white or near-black-on-black (~1.0) fall back.
+static const int kMinContrastX100 = 150;
 
 inline uint16_t Rgb888ToRgb565(uint32_t rgb) {
   const uint32_t r = (rgb >> 16) & 0xFF;
