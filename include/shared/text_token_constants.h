@@ -47,6 +47,11 @@
 // closed by a hard '\n' (end of block, <br>) never carries it and is not
 // stretched.
 #define TEXT_SOFT_WRAP 0x11000E
+// Publisher text colour and inline background. One argument token follows:
+// 0 = default / none, otherwise TEXT_COLOR_FLAG | 0xRRGGBB.
+#define TEXT_COLOR 0x11000F
+#define TEXT_BG_COLOR 0x110010
+#define TEXT_COLOR_FLAG 0x1000000
 #define TEXT_PRE_ON 0x110000
 #define TEXT_PRE_OFF 0x110001
 

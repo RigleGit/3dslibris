@@ -74,7 +74,8 @@ static std::string BuildPageSearchText(Page *page, size_t max_out = 2048) {
       i++;
       continue;
     }
-    if (c == TEXT_UNDERLINE_STYLE || c == TEXT_FONT_SIZE) {
+    if (c == TEXT_UNDERLINE_STYLE || c == TEXT_FONT_SIZE ||
+        c == TEXT_COLOR || c == TEXT_BG_COLOR) {
       i += (i + 1 < len) ? 2 : 1;
       continue;
     }
@@ -187,7 +188,8 @@ BuildPageHeadingLines(Page *page, size_t max_lines = 12,
         c == TEXT_PARAGRAPH_JUSTIFY || c == TEXT_SOFT_WRAP) {
       continue;
     }
-    if (c == TEXT_UNDERLINE_STYLE || c == TEXT_FONT_SIZE) {
+    if (c == TEXT_UNDERLINE_STYLE || c == TEXT_FONT_SIZE ||
+        c == TEXT_COLOR || c == TEXT_BG_COLOR) {
       i += (i + 1 < len) ? 1 : 0;
       continue;
     }

@@ -41,6 +41,8 @@ struct CssClassMargins {
   unsigned char underline_style;
   bool overline;       // text-decoration[-line]: overline
   bool strikethrough;  // text-decoration[-line]: line-through
+  unsigned int color;     // TEXT_COLOR_FLAG | RGB, 0 = unset
+  unsigned int bg_color;  // TEXT_COLOR_FLAG | RGB, 0 = unset
   bool force_bold;     // font-weight: bold/bolder/600+
   bool force_italic;   // font-style: italic/oblique
   bool reset_bold;     // font-weight: normal/lighter/100-500
@@ -61,7 +63,7 @@ struct CssClassMargins {
         clear_mode(ClearMode::None),
         no_underline(false), underline(false),
         underline_style(UNDERLINE_STYLE_SOLID), overline(false),
-        strikethrough(false), force_bold(false), force_italic(false),
+        strikethrough(false), color(0), bg_color(0), force_bold(false), force_italic(false),
         reset_bold(false), reset_italic(false),
         has_text_transform(false), text_transform(TextTransform::None),
         is_display_block(false), is_display_none(false) {}

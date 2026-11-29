@@ -335,6 +335,26 @@ void HandleCssInlineStylingStart(
   if (style_changed)
     ts->SetStyle(book_xml_parser_style_utils::ResolveParsedTextStyle(
         p->bold, p->italic, p->mono));
+
+  // Publisher text colour and inline background (inline style beats class).
+  {
+    const std::string style_attr = book_xml_css_resolver::ExtractStyleAttr(attr);
+    u32 color = book_xml_css_style_utils::ParseCssTextColor(style_attr.c_str());
+    if (!color)
+      color = elem_css.color;
+    u32 bg = 0;
+    if (!book_xml_parser_support::IsBlockLevelElement(el)) {
+      bg = book_xml_css_style_utils::ParseCssBackgroundColor(style_attr.c_str());
+      if (!bg)
+        bg = elem_css.bg_color;
+    }
+    // parse_push zeroed this depth; never clobber a parent's entry with 0.
+    if (color)
+      p->style_color_stack[current] = color;
+    if (bg)
+      p->style_bg_color_stack[current] = bg;
+    book_xml_parser_style_utils::SyncParsedColorMarkers(p);
+  }
 }
 
 void SyncInlineStyleAfterPop(parsedata_t *p, Text *ts) {
@@ -390,6 +410,7 @@ void SyncInlineStyleAfterPop(parsedata_t *p, Text *ts) {
         want_mono);
     book_xml_flow_emission::ApplyDeferredStyleSync(p, ts);
   }
+  book_xml_parser_style_utils::SyncParsedColorMarkers(p);
 
   const text_render_layout_utils::ReadingScreenMetrics metrics =
       text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(

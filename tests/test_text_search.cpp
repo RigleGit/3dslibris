@@ -176,6 +176,11 @@ int main() {
   assert(Run(e) == text_search::Found && e.GetMatch().end.token == 5);
   e.Start(p.Source(), e.GetMatch().start, false);
   assert(Run(e) == text_search::NotFound);
+  // Colour tokens carry an argument that must never be searched as text.
+  p = {{{'a','b',TEXT_COLOR,TEXT_COLOR_FLAG|'c',TEXT_BG_COLOR,TEXT_COLOR_FLAG|'d','c','d',TEXT_BG_COLOR,0,'e'}}, {{}}};
+  assert(e.Configure("abcde", false));
+  e.Start(p.Source(), {}, false, true);
+  assert(Run(e) == text_search::Found);
   p = {{{'x', 0x5e9, 'a', 'b', 'c', ' ', 'o','k'}}, {{}}};
   page_search::Annotate(p.events[0], 2, page_search::RtlStart);
   page_search::Annotate(p.events[0], 5, page_search::RtlEnd);

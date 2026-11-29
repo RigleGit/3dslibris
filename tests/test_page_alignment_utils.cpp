@@ -60,6 +60,17 @@ void TestIgnoresFontSizeTokenAndPayload() {
                  3);
 }
 
+void TestColorTokensAreSkippedWithPayload() {
+  const uint32_t buf[] = {'A', TEXT_COLOR, TEXT_COLOR_FLAG | 0x634182, 'B',
+                          TEXT_BG_COLOR, TEXT_COLOR_FLAG | 0x000000, ' ',
+                          TEXT_COLOR, 0, '\n'};
+  test::ExpectEq("colour tokens and payloads not measured",
+                 page_alignment_utils::MeasureAlignedLineWidth(
+                     buf, sizeof(buf) / sizeof(buf[0]), 0, false, false, false,
+                     MeasureGlyph, NULL),
+                 3);
+}
+
 void TestIgnoresImageAlignTokenAndPayload() {
   const uint32_t buf[] = {'A', TEXT_IMAGE_ALIGN, 2, 'B', '\n'};
   test::ExpectEq("image-align token ignored",
@@ -244,6 +255,14 @@ void TestJustifyScanRejectsUnsafeLines() {
                     Scan(rtl, sizeof(rtl) / sizeof(rtl[0])).justifiable);
 }
 
+void TestJustifyScanSkipsColorTokens() {
+  const uint32_t wrapped[] = {'a', ' ', TEXT_COLOR, TEXT_COLOR_FLAG | 0x7bbcb1,
+                              'b', TEXT_BG_COLOR, 0, ' ', 'c', TEXT_SOFT_WRAP, '\n'};
+  const JustifyLineScan scan = Scan(wrapped, sizeof(wrapped) / sizeof(wrapped[0]));
+  test::ExpectTrue("colour tokens keep a line justifiable", scan.justifiable);
+  test::ExpectEq("colour payload adds no gaps", (int)scan.gaps, 2);
+}
+
 void TestJustifyScanTracksStyleAndLinks() {
   const uint32_t buf[] = {TEXT_LINK_START, 5, 'a', TEXT_LINK_END, ' ',
                           TEXT_BOLD_ON, 'b', TEXT_BOLD_OFF, TEXT_SOFT_WRAP, '\n'};
@@ -294,6 +313,8 @@ int main() {
   TestJustifyScanSkipsLastLineAndBr();
   TestJustifyScanRejectsUnsafeLines();
   TestJustifyScanTracksStyleAndLinks();
+  TestColorTokensAreSkippedWithPayload();
+  TestJustifyScanSkipsColorTokens();
   TestJustifySpacingDistribution();
   TestMeasureStopsAtJustifyMarker();
   TestIgnoresControlTokensAndPayloads();

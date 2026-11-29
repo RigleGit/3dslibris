@@ -55,6 +55,14 @@ int main() {
   epub_stylesheet_utils::MergeRules(deco_b, &deco_a);
   test::ExpectTrue("merge keeps strikethrough", deco_a["d"].strikethrough);
   test::ExpectTrue("merge adds underline", deco_a["d"].underline);
+  epub_css_class_map::CssClassMap col_a, col_b;
+  const char *col1 = ".c{color:#112233}";
+  const char *col2 = ".c{background:#445566}";
+  epub_css_class_map::ParseCssIntoClassMap(col1, strlen(col1), &col_a);
+  epub_css_class_map::ParseCssIntoClassMap(col2, strlen(col2), &col_b);
+  epub_stylesheet_utils::MergeRules(col_b, &col_a);
+  test::ExpectTrue("merge keeps colour", col_a["c"].color == (TEXT_COLOR_FLAG | 0x112233));
+  test::ExpectTrue("merge adds bg", col_a["c"].bg_color == (TEXT_COLOR_FLAG | 0x445566));
 
   const auto partial = ExtractHeadStylesheets(
       "<html><head><link rel='stylesheet' href='ok.css'/><style>.x{text-align:ri",

@@ -1381,6 +1381,193 @@ void TestClassTextDecoration() {
              ParseToDecoText(css, "<p>a<span class=\"zzz\">b</span>c</p>") == "abc");
 }
 
+// #189: publisher colour tokens. Text colour prints as [rrggbb ... ], an
+// inline background as {rrggbb ... }; 0 arguments close them.
+std::string ParseToColorText(const char *css, const char *body_html,
+                             int *pages_out = nullptr) {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+  const std::string html = std::string("<html><body>") + body_html + "</body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  std::string out;
+  if (pages_out) *pages_out = book.GetPageCount();
+  for (int pi = 0; pi < book.GetPageCount(); ++pi) {
+    if (pi > 0) out += "#";
+    const u32 *b = book.GetPage(pi)->GetBuffer();
+    const int n = book.GetPage(pi)->GetLength();
+    for (int i = 0; i < n; ++i) {
+      if ((b[i] == TEXT_COLOR || b[i] == TEXT_BG_COLOR) && i + 1 < n) {
+        char tmp[24];
+        const bool fg = b[i] == TEXT_COLOR;
+        const u32 arg = b[++i];
+        if (arg == 0)
+          snprintf(tmp, sizeof(tmp), "%s", fg ? "]" : "}");
+        else
+          snprintf(tmp, sizeof(tmp), "%s%06x", fg ? "[" : "{", (unsigned)(arg & 0xFFFFFF));
+        out += tmp;
+      } else if (b[i] == TEXT_FONT_SIZE && i + 1 < n) {
+        ++i;
+      } else if (b[i] >= 'a' && b[i] <= 'z') {
+        out.push_back((char)b[i]);
+      }
+    }
+  }
+  return out;
+}
+
+void TestPublisherColorTokens() {
+  const char *css =
+      ".purple{color:#634182}\n.teal{color:#7bbcb1}\n"
+      ".blk{color:#000;background:#000;text-decoration:line-through}\n"
+      "p.mirror{color:#7bbcb1}\n";
+  ExpectTrue("color: class span emits balanced tokens",
+             ParseToColorText(css, "<p>a<span class=\"purple\">b</span>c</p>") ==
+             "a[634182b]c");
+  ExpectTrue("color: inline style span",
+             ParseToColorText(css, "<p>a<span style=\"color:#ff0000\">b</span>c</p>") ==
+             "a[ff0000b]c");
+  ExpectTrue("color: inline style beats class",
+             ParseToColorText(css, "<p>a<span class=\"purple\" style=\"color:red\">b</span>c</p>") ==
+             "a[ff0000b]c");
+  ExpectTrue("color: nested span restores parent colour",
+             ParseToColorText(css,
+                 "<p>a<span class=\"purple\">b<span class=\"teal\">c</span>d</span>e</p>") ==
+             "a[634182b[7bbcb1c[634182d]e");
+  ExpectTrue("color: same colour nested emits no extra tokens",
+             ParseToColorText(css,
+                 "<p><span class=\"purple\">a<span class=\"purple\">b</span>c</span></p>") ==
+             "[634182abc]");
+  ExpectTrue("color: block colour is inherited by inline children",
+             ParseToColorText(css, "<p class=\"mirror\">a<em>b</em>c</p><p>d</p>") ==
+             "[7bbcb1abc]d");
+  ExpectTrue("color: black-out span has text colour and background",
+             ParseToColorText(css, "<p>a<span class=\"blk\">b</span>c</p>") ==
+             "a[000000{000000b]}c" ||
+             ParseToColorText(css, "<p>a<span class=\"blk\">b</span>c</p>") ==
+             "a[000000{000000b}]c");
+  ExpectTrue("color: background is not applied to blocks",
+             ParseToColorText(".b{background:#ff0000}", "<p class=\"b\">a</p>") == "a");
+  ExpectTrue("color: transparent and inherit mean no colour",
+             ParseToColorText("", "<p>a<span style=\"color:inherit\">b</span>"
+                                  "<span style=\"color:transparent\">c</span></p>") == "abc");
+  ExpectTrue("color: unrelated class adds nothing",
+             ParseToColorText(css, "<p>a<span class=\"zzz\">b</span></p>") == "ab");
+}
+
+void TestPublisherColorSurvivesPageBreak() {
+  std::string body = "<p><span style=\"color:#634182;background:#112233\">";
+  for (int i = 0; i < 400; ++i) body += "word ";
+  body += "</span></p>";
+  int pages = 0;
+  const std::string out = ParseToColorText("", body.c_str(), &pages);
+  ExpectTrue("color-break: spans several pages", pages >= 2);
+  // Every page after the first must re-declare colour and background before text.
+  size_t at = 0;
+  int segments = 0;
+  while ((at = out.find('#', at)) != std::string::npos) {
+    ++segments;
+    ExpectTrue("color-break: page restores colour",
+               out.compare(at + 1, 7, "[634182") == 0 ||
+               out.compare(at + 1, 7, "{112233") == 0);
+    ++at;
+  }
+  ExpectTrue("color-break: saw page boundaries", segments >= 1);
+}
+
+// Draws a token run on a light or dark page and returns the glyph colours.
+struct ColorDrawResult {
+  std::vector<Text::RenderedGlyph> glyphs;
+  std::vector<Text::FilledRect> fills;
+  u16 ink;
+};
+ColorDrawResult DrawColorTokens(int color_mode, u16 page_bg565, u16 ink565,
+                                const std::vector<u32> &tokens) {
+  TestCtx tc;
+  tc.text.capture_rendered_text = true;
+  std::vector<u16> left(400 * 400), right(400 * 400);
+  tc.text.screenleft = left.data();
+  tc.text.screenright = right.data();
+  tc.text.SetPixelSize(16);
+  tc.text.SetColorMode(color_mode);
+  tc.text.bgcolor.r = (u8)(((page_bg565 >> 11) & 0x1F) << 3);
+  tc.text.bgcolor.g = (u8)(((page_bg565 >> 5) & 0x3F) << 2);
+  tc.text.bgcolor.b = (u8)((page_bg565 & 0x1F) << 3);
+  Book book(tc.ctx);
+  Page page(&book);
+  page.SetBuffer(tokens.data(), tokens.size());
+  page.Draw(&tc.text);
+  ColorDrawResult r;
+  r.glyphs = tc.text.rendered_glyphs;
+  r.fills = tc.text.filled_rects;
+  r.ink = ink565;
+  return r;
+}
+
+void TestPublisherColorRendering() {
+  const u32 F = TEXT_COLOR_FLAG;
+  // Light page, black ink: purple is kept, white is replaced by ink, and the
+  // colour clears after its span.
+  ColorDrawResult r = DrawColorTokens(
+      0, 0xFFFF, 0x0000,
+      {'a', TEXT_COLOR, F | 0x634182, 'b', TEXT_COLOR, F | 0xFFFFFF, 'c',
+       TEXT_COLOR, 0, 'd'});
+  ExpectIntEq("render-color: four glyphs", (int)r.glyphs.size(), 4);
+  if (r.glyphs.size() != 4) return;
+  ExpectFalse("render-color: default glyph uses theme ink", r.glyphs[0].colored);
+  ExpectTrue("render-color: purple kept on light page",
+             r.glyphs[1].colored && r.glyphs[1].color == 0x6210);
+  ExpectTrue("render-color: white falls back to ink on light page",
+             r.glyphs[2].colored && r.glyphs[2].color == 0x0000);
+  ExpectFalse("render-color: colour cleared after span", r.glyphs[3].colored);
+
+  // Dark page, white ink: near-black body colour falls back to ink.
+  r = DrawColorTokens(1, 0x0000, 0xFFFF,
+                      {TEXT_COLOR, F | 0x000106, 'a', TEXT_COLOR, F | 0x7bbcb1, 'b'});
+  ExpectIntEq("render-color: dark glyphs", (int)r.glyphs.size(), 2);
+  if (r.glyphs.size() != 2) return;
+  ExpectTrue("render-color: #000106 becomes ink on dark page",
+             r.glyphs[0].colored && r.glyphs[0].color == 0xFFFF);
+  ExpectTrue("render-color: teal stays teal on dark page",
+             r.glyphs[1].colored && r.glyphs[1].color != 0xFFFF);
+
+  // Black-out: black on black bar stays hidden on a light page and the bar is
+  // drawn in the page ink on a dark page so it remains visible.
+  r = DrawColorTokens(0, 0xFFFF, 0x0000,
+                      {'a', TEXT_COLOR, F, TEXT_BG_COLOR, F, 'b', 'c',
+                       TEXT_COLOR, 0, TEXT_BG_COLOR, 0, 'd'});
+  ExpectIntEq("render-bg: glyph count", (int)r.glyphs.size(), 4);
+  ExpectIntEq("render-bg: bar per covered glyph", (int)r.fills.size(), 2);
+  if (r.glyphs.size() == 4 && r.fills.size() == 2) {
+    ExpectTrue("render-bg: covered text drawn in bar colour",
+               r.glyphs[1].colored && r.glyphs[1].color == r.fills[0].color &&
+               r.fills[0].color == 0x0000);
+    ExpectFalse("render-bg: text after span back to ink", r.glyphs[3].colored);
+    ExpectTrue("render-bg: bar spans glyph advance",
+               r.fills[0].x1 - r.fills[0].x0 == r.glyphs[1].width);
+  }
+  r = DrawColorTokens(1, 0x0000, 0xFFFF,
+                      {TEXT_COLOR, F, TEXT_BG_COLOR, F, 'b'});
+  ExpectIntEq("render-bg-dark: one bar", (int)r.fills.size(), 1);
+  if (r.fills.size() == 1)
+    ExpectTrue("render-bg-dark: redaction bar uses ink so it stays visible",
+               r.fills[0].color == 0xFFFF && r.glyphs[0].color == 0xFFFF);
+
+  // A pale highlight that is nearly the page colour is dropped, not inked.
+  r = DrawColorTokens(0, 0xFFFF, 0x0000,
+                      {TEXT_BG_COLOR, F | 0xFFFF99, 'a'});
+  ExpectIntEq("render-bg: pale highlight draws no bar", (int)r.fills.size(), 0);
+  ExpectFalse("render-bg: pale highlight keeps ink", r.glyphs[0].colored);
+  // A dark bar with no text colour gets a readable glyph colour.
+  r = DrawColorTokens(0, 0xFFFF, 0x0000,
+                      {TEXT_BG_COLOR, F | 0x202020, 'a'});
+  ExpectIntEq("render-bg: dark bar drawn", (int)r.fills.size(), 1);
+  ExpectTrue("render-bg: dark bar gets white glyph",
+             r.glyphs[0].colored && r.glyphs[0].color == 0xFFFF);
+}
+
 // Issue #180 inside tables: <br> and bold survive cell capture.
 void TestTableCellKeepsBreaksAndBold() {
   const char *css = ".test1 { display: block; }\n.test8 { font-weight: bold; }\n"
@@ -1630,6 +1817,9 @@ int main() {
   TestForcedJustifyHeadingsAndBr();
   TestClassedBoldAndDisplayBlockBr();
   TestClassTextDecoration();
+  TestPublisherColorTokens();
+  TestPublisherColorSurvivesPageBreak();
+  TestPublisherColorRendering();
   TestTableCellKeepsBreaksAndBold();
   TestEmbeddedCssParagraphSpacing();
   TestAdjacentDivsStartSeparateLines();

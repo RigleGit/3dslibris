@@ -39,7 +39,7 @@ public:
   std::string rendered_ascii;
   std::vector<std::string> printed_strings;
   int clipped_glyphs = 0;
-  struct RenderedGlyph { u32 codepoint; int x, y; u16 *screen; u8 style; int width, height; };
+  struct RenderedGlyph { u32 codepoint; int x, y; u16 *screen; u8 style; int width, height; bool colored; u16 color; };
   std::vector<RenderedGlyph> rendered_glyphs;
   struct RenderedRect { int x0, y0, x1, y1; u16 *screen; };
   std::vector<RenderedRect> rendered_rects;
@@ -75,13 +75,17 @@ public:
   std::string GetFontFile(u8, int) const { return ""; }
   int GetColorMode() { return color_mode; }
   void SetColorMode(int value) { color_mode = value; }
-  u16 GetFgColor() { return fgcolor; }
+  // Theme ink unless a text colour override is active.
+  u16 GetFgColor() {
+    if (usefgcolor) return fgcolor;
+    return (color_mode == 1 || color_mode == 4) ? 0xFFFF : 0x0000;
+  }
   u16 GetBgColor() {
     return ((u16)(bgcolor.r >> 3) << 11) |
            ((u16)(bgcolor.g >> 2) << 5) | (u16)(bgcolor.b >> 3);
   }
-  void SetTextColorOverride(u16) {}
-  void ClearTextColorOverride() {}
+  void SetTextColorOverride(u16 c) { fgcolor = c; usefgcolor = true; }
+  void ClearTextColorOverride() { usefgcolor = false; }
 
   // Reporter
   void SetReporter(IStatusReporter *) {}
@@ -131,7 +135,11 @@ public:
   void CopyScreen(u16 *, u16 *) {}
 
   // Drawing
-  void FillRect(u16, u16, u16, u16, u16) {}
+  struct FilledRect { int x0, y0, x1, y1; u16 color; };
+  std::vector<FilledRect> filled_rects;
+  void FillRect(u16 x0, u16 y0, u16 x1, u16 y1, u16 color) {
+    if (capture_rendered_text) filled_rects.push_back({x0, y0, x1, y1, color});
+  }
   void DrawRect(u16 x0, u16 y0, u16 x1, u16 y1, u16) {
     if (capture_rendered_text) rendered_rects.push_back({x0, y0, x1, y1, screen});
   }
@@ -153,7 +161,7 @@ public:
   void PrintChar(u32 c, u8 style) {
     if (!capture_rendered_text) return;
     if (c >= 32)
-      rendered_glyphs.push_back({c, pen_x, pen_y, screen, style, GetAdvance(c), GetHeight()});
+      rendered_glyphs.push_back({c, pen_x, pen_y, screen, style, GetAdvance(c), GetHeight(), usefgcolor, fgcolor});
     if (c > 32 && c < 127) {
       if (pen_y <= LogicalHeight() - margin.bottom &&
           pen_x + GetAdvance(c) <= LogicalWidth() - margin.right)

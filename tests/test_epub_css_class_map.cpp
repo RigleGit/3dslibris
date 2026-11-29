@@ -377,6 +377,32 @@ void TestParseCssClassTextDecoration() {
   test::ExpectTrue("merged overline", merged.overline);
 }
 
+void TestParseCssClassColors() {
+  const char *css =
+      "span.BLACK-OUT{color:#000000;background:#000000;text-decoration:line-through solid .8em}\n"
+      "span.CharOverride-2{color:#634182;font-style:italic}\n"
+      "p.MIRROR{color:#7bbcb1;margin-top:0}\n"
+      "body{color:#000106}\n"
+      ".CharOverride-1{color:#ffffff;font-size:58%}\n"
+      ".both{background-color:red}\n";
+  CssClassMap out;
+  epub_css_class_map::ParseCssIntoClassMap(css, std::strlen(css), &out);
+  const unsigned F = TEXT_COLOR_FLAG;
+  test::ExpectEq("black-out colour", (int)out["BLACK-OUT"].color, (int)F);
+  test::ExpectEq("black-out bg", (int)out["BLACK-OUT"].bg_color, (int)F);
+  test::ExpectTrue("black-out strike", out["BLACK-OUT"].strikethrough);
+  test::ExpectEq("purple", (int)out["CharOverride-2"].color, (int)(F | 0x634182));
+  test::ExpectEq("teal on p.class", (int)out["MIRROR"].color, (int)(F | 0x7bbcb1));
+  test::ExpectEq("body tag colour", (int)out["*body"].color, (int)(F | 0x000106));
+  test::ExpectEq("white footnote", (int)out["CharOverride-1"].color, (int)(F | 0xFFFFFF));
+  test::ExpectEq("bg only", (int)out["both"].bg_color, (int)(F | 0xFF0000));
+  test::ExpectEq("bg only has no text colour", (int)out["both"].color, 0);
+  CssClassMargins merged;
+  epub_css_class_map::LookupAllForClassAttr("CharOverride-2 both", out, &merged);
+  test::ExpectEq("merged colour", (int)merged.color, (int)(F | 0x634182));
+  test::ExpectEq("merged bg", (int)merged.bg_color, (int)(F | 0xFF0000));
+}
+
 void TestLookupResetFlagFunctions() {
   CssClassMap map;
   map["nd"].no_underline = true;
@@ -541,7 +567,7 @@ void TestParseCssIntoClassMapHandlesElementSelectors() {
       "h1 { font-size: 24px; }\n"
       "blockquote { margin-left: 16px; margin-right: 16px; }\n"
       ".override { text-align: center; }\n"
-      "span { color: red; }\n";  // color unsupported → no entry
+      "span { z-index: 3; }\n";  // unsupported property → no entry
 
   CssClassMap out;
   epub_css_class_map::ParseCssIntoClassMap(css, std::strlen(css), &out);
@@ -770,6 +796,7 @@ int main() {
   TestLookupSuperSubForClassAttr();
   TestParseCssIntoClassMapDetectsResetFlags();
   TestParseCssClassTextDecoration();
+  TestParseCssClassColors();
   TestLookupResetFlagFunctions();
   TestParseCssIntoClassMapDetectsTextIndentAndTransform();
   TestLookupTextIndentAndTransformFunctions();

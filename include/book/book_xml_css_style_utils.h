@@ -59,6 +59,16 @@ struct InlineStyleFlags {
 
 void ParseInlineStyleFlags(const char *style, InlineStyleFlags *out);
 
+// Parses one CSS colour value (#rgb, #rrggbb, rgb()/rgba(), basic names).
+// Returns TEXT_COLOR_FLAG | 0xRRGGBB, or 0 for transparent/inherit/initial,
+// fully transparent colours and anything unrecognised.
+unsigned int ParseCssColorValue(const char *value, size_t len);
+// Finds the `color` declaration in a declaration block / style attribute.
+// Returns 0 when absent or not a usable colour.
+unsigned int ParseCssTextColor(const char *style);
+// `background-color`, or the first colour of the `background` shorthand.
+unsigned int ParseCssBackgroundColor(const char *style);
+
 enum class TextAlign { Left, Center, Right, Justify };
 
 TextAlign ParseTextAlign(const char *style);

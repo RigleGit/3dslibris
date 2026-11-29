@@ -5,6 +5,7 @@
 
 #include "shared/string_utils.h"
 
+#include <cstring>
 #include <string>
 
 namespace book_xml_css_style_utils {
@@ -90,7 +91,191 @@ int RoundDivInt(int num, int den) {
   return (num - den / 2) / den;
 }
 
+int HexDigitValue(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+struct NamedColor { const char *name; unsigned int rgb; };
+const NamedColor kNamedColors[] = {
+    {"black", 0x000000}, {"white", 0xFFFFFF}, {"red", 0xFF0000},
+    {"green", 0x008000}, {"blue", 0x0000FF}, {"yellow", 0xFFFF00},
+    {"orange", 0xFFA500}, {"purple", 0x800080}, {"gray", 0x808080},
+    {"grey", 0x808080}, {"silver", 0xC0C0C0}, {"maroon", 0x800000},
+    {"olive", 0x808000}, {"lime", 0x00FF00}, {"aqua", 0x00FFFF},
+    {"cyan", 0x00FFFF}, {"teal", 0x008080}, {"navy", 0x000080},
+    {"fuchsia", 0xFF00FF}, {"magenta", 0xFF00FF}, {"brown", 0xA52A2A},
+    {"pink", 0xFFC0CB}, {"gold", 0xFFD700}, {"crimson", 0xDC143C},
+    {"darkred", 0x8B0000}, {"darkgreen", 0x006400}, {"darkblue", 0x00008B},
+    {"darkgray", 0xA9A9A9}, {"darkgrey", 0xA9A9A9}, {"lightgray", 0xD3D3D3},
+    {"lightgrey", 0xD3D3D3}, {"indigo", 0x4B0082}, {"violet", 0xEE82EE},
+};
+
+// Reads one rgb() channel at *pos; advances past the number, an optional '%'
+// and any separators. Returns -1 on a parse error.
+int ParseRgbChannel(const std::string &s, size_t *pos) {
+  size_t p = *pos;
+  while (p < s.size() && (s[p] == ' ' || s[p] == ',' || s[p] == '/')) p++;
+  if (p >= s.size() || s[p] == ')') return -1;
+  int whole = 0, frac = 0, frac_digits = 0;
+  bool any = false;
+  while (p < s.size() && s[p] >= '0' && s[p] <= '9') {
+    whole = whole * 10 + (s[p] - '0');
+    if (whole > 100000) whole = 100000;
+    any = true;
+    p++;
+  }
+  if (p < s.size() && s[p] == '.') {
+    p++;
+    while (p < s.size() && s[p] >= '0' && s[p] <= '9') {
+      if (frac_digits < 2) { frac = frac * 10 + (s[p] - '0'); frac_digits++; }
+      p++;
+    }
+    if (frac_digits == 1) frac *= 10;
+  }
+  if (!any && frac_digits == 0) return -1;
+  int x100 = whole * 100 + frac;
+  if (p < s.size() && s[p] == '%') {
+    p++;
+    x100 = x100 * 255 / 100;
+  }
+  *pos = p;
+  int v = (x100 + 50) / 100;
+  return v > 255 ? 255 : v;
+}
+
+// Extracts the value of the last `prop:` declaration at a property boundary
+// (so `color` never matches `background-color`). Value is lowercased and cut
+// at ';', '}' or '!'.
+bool FindDeclarationValue(const char *style, const char *prop,
+                          std::string *out) {
+  if (!style || !prop || !out)
+    return false;
+  const std::string lc = ToLowerAscii(std::string(style));
+  const size_t plen = strlen(prop);
+  bool found = false;
+  size_t pos = 0;
+  while ((pos = lc.find(prop, pos)) != std::string::npos) {
+    const size_t at = pos;
+    pos += plen;
+    if (at > 0) {
+      const char before = lc[at - 1];
+      if (before != ';' && before != '{' && before != ' ' && before != '\t' &&
+          before != '\n' && before != '\r')
+        continue;
+    }
+    size_t v = pos;
+    while (v < lc.size() && (lc[v] == ' ' || lc[v] == '\t')) v++;
+    if (v >= lc.size() || lc[v] != ':')
+      continue;
+    v++;
+    size_t end = v;
+    int depth = 0;
+    while (end < lc.size()) {
+      const char c = lc[end];
+      if (c == '(') depth++;
+      else if (c == ')' && depth > 0) depth--;
+      else if (depth == 0 && (c == ';' || c == '}' || c == '!')) break;
+      end++;
+    }
+    *out = lc.substr(v, end - v);
+    found = true;
+  }
+  return found;
+}
+
 } // namespace
+
+unsigned int ParseCssColorValue(const char *value, size_t len) {
+  if (!value || len == 0)
+    return 0;
+  std::string s = ToLowerAscii(std::string(value, len));
+  size_t b = 0, e = s.size();
+  while (b < e && (s[b] == ' ' || s[b] == '\t' || s[b] == '\n' || s[b] == '\r')) b++;
+  while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\n' || s[e - 1] == '\r')) e--;
+  s = s.substr(b, e - b);
+  if (s.empty())
+    return 0;
+  if (s[0] == '#') {
+    const size_t n = s.size() - 1;
+    int d[8];
+    if (n != 3 && n != 4 && n != 6 && n != 8)
+      return 0;
+    for (size_t i = 0; i < n; i++) {
+      d[i] = HexDigitValue(s[1 + i]);
+      if (d[i] < 0) return 0;
+    }
+    unsigned int r, g, bl;
+    int alpha = 15;
+    if (n == 3 || n == 4) {
+      r = d[0] * 17; g = d[1] * 17; bl = d[2] * 17;
+      if (n == 4) alpha = d[3];
+    } else {
+      r = d[0] * 16 + d[1]; g = d[2] * 16 + d[3]; bl = d[4] * 16 + d[5];
+      if (n == 8) alpha = d[6] * 16 + d[7];
+    }
+    if (alpha == 0)
+      return 0;
+    return TEXT_COLOR_FLAG | (r << 16) | (g << 8) | bl;
+  }
+  if (s.compare(0, 4, "rgb(") == 0 || s.compare(0, 5, "rgba(") == 0) {
+    size_t pos = s.find('(') + 1;
+    int c[3];
+    for (int i = 0; i < 3; i++) {
+      c[i] = ParseRgbChannel(s, &pos);
+      if (c[i] < 0) return 0;
+    }
+    // Optional alpha: a zero alpha is invisible, treat as no colour.
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == ',' || s[pos] == '/')) pos++;
+    if (pos < s.size() && s[pos] != ')') {
+      const int a = ParseRgbChannel(s, &pos);
+      if (a == 0) return 0;
+    }
+    return TEXT_COLOR_FLAG | ((unsigned int)c[0] << 16) |
+           ((unsigned int)c[1] << 8) | (unsigned int)c[2];
+  }
+  for (size_t i = 0; i < sizeof(kNamedColors) / sizeof(kNamedColors[0]); i++)
+    if (s == kNamedColors[i].name)
+      return TEXT_COLOR_FLAG | kNamedColors[i].rgb;
+  return 0;
+}
+
+unsigned int ParseCssTextColor(const char *style) {
+  std::string v;
+  if (!FindDeclarationValue(style, "color", &v))
+    return 0;
+  return ParseCssColorValue(v.c_str(), v.size());
+}
+
+unsigned int ParseCssBackgroundColor(const char *style) {
+  std::string v;
+  if (FindDeclarationValue(style, "background-color", &v))
+    return ParseCssColorValue(v.c_str(), v.size());
+  if (!FindDeclarationValue(style, "background", &v))
+    return 0;
+  // Shorthand: first whitespace-separated token (outside parentheses) that is
+  // a colour. url(...) and gradients are skipped.
+  size_t i = 0;
+  while (i < v.size()) {
+    while (i < v.size() && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n')) i++;
+    size_t start = i;
+    int depth = 0;
+    while (i < v.size()) {
+      if (v[i] == '(') depth++;
+      else if (v[i] == ')' && depth > 0) depth--;
+      else if (depth == 0 && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n')) break;
+      i++;
+    }
+    if (i > start) {
+      const unsigned int col = ParseCssColorValue(v.c_str() + start, i - start);
+      if (col)
+        return col;
+    }
+  }
+  return 0;
+}
 
 void ParseInlineStyleFlags(const char *style, InlineStyleFlags *out) {
   if (!style || !out)

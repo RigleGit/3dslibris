@@ -1,3 +1,4 @@
+#include <cstring>
 #include "book/book_xml_css_style_utils.h"
 
 #include "test_assert.h"
@@ -647,7 +648,58 @@ void TestParseFloatAndClear() {
 
 } // namespace
 
+void TestParseCssColors() {
+  using namespace book_xml_css_style_utils;
+  const unsigned F = TEXT_COLOR_FLAG;
+  struct Case { const char *css; unsigned expected; } cases[] = {
+      {"#fff", F | 0xFFFFFF}, {"#000", F | 0x000000},
+      {"#634182", F | 0x634182}, {"#7BBCB1", F | 0x7bbcb1},
+      {"#f008", F | 0xFF0000}, {"#ff000000", 0}, {"#12", 0}, {"#gggggg", 0},
+      {"rgb(1, 2, 3)", F | 0x010203}, {"rgb(100%,0%,0%)", F | 0xFF0000},
+      {"rgba(255,0,0,0.5)", F | 0xFF0000}, {"rgba(255,0,0,0)", 0},
+      {"rgb(1 2 3 / 50%)", F | 0x010203}, {"rgb(300,0,0)", F | 0xFF0000},
+      {"rgb(1,2)", 0}, {"red", F | 0xFF0000}, {"  Teal ", F | 0x008080},
+      {"transparent", 0}, {"inherit", 0}, {"initial", 0},
+      {"currentcolor", 0}, {"nonsense", 0}, {"", 0}};
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    test::ExpectEq(cases[i].css,
+                   (int)ParseCssColorValue(cases[i].css, strlen(cases[i].css)),
+                   (int)cases[i].expected);
+
+  test::ExpectEq("color declaration", (int)ParseCssTextColor("color:#634182;margin:0"),
+                 (int)(F | 0x634182));
+  test::ExpectEq("color with spaces and !important",
+                 (int)ParseCssTextColor("margin:0; color : #fff !important"),
+                 (int)(F | 0xFFFFFF));
+  test::ExpectEq("background-color is not color",
+                 (int)ParseCssTextColor("background-color:#000"), 0);
+  test::ExpectEq("border-color is not color",
+                 (int)ParseCssTextColor("border-color:#000;x:y"), 0);
+  test::ExpectEq("last color wins",
+                 (int)ParseCssTextColor("color:#111;color:#222"), (int)(F | 0x222222));
+  test::ExpectEq("inherit gives no colour", (int)ParseCssTextColor("color:inherit"), 0);
+  test::ExpectEq("black out text colour",
+                 (int)ParseCssTextColor("color:#000000;background:#000000;"
+                                        "text-decoration:line-through solid .8em"),
+                 (int)(F | 0));
+  test::ExpectEq("background shorthand colour",
+                 (int)ParseCssBackgroundColor("color:#000000;background:#000000;"
+                                              "text-decoration:line-through solid .8em"),
+                 (int)(F | 0));
+  test::ExpectEq("background shorthand skips url",
+                 (int)ParseCssBackgroundColor("background: url(a.png) no-repeat #123456"),
+                 (int)(F | 0x123456));
+  test::ExpectEq("background none", (int)ParseCssBackgroundColor("background:none"), 0);
+  test::ExpectEq("background-color wins",
+                 (int)ParseCssBackgroundColor("background:#111;background-color:#222"),
+                 (int)(F | 0x222222));
+  test::ExpectEq("background transparent",
+                 (int)ParseCssBackgroundColor("background:transparent"), 0);
+  test::ExpectEq("no declaration", (int)ParseCssBackgroundColor("margin:0"), 0);
+}
+
 int main() {
+  TestParseCssColors();
   TestDetectsOverlineDecoration();
   TestDetectsUnderlineRegardlessOfDecorationOrder();
   TestDetectsDashedAndDottedUnderlineStyles();

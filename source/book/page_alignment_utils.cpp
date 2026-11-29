@@ -103,6 +103,8 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
     case TEXT_HR_BOUNDS:
       return line_width;
     case TEXT_UNDERLINE_STYLE:
+    case TEXT_COLOR:
+    case TEXT_BG_COLOR:
     case TEXT_FONT_SIZE:
     case TEXT_IMAGE_ALIGN:
     case TEXT_RTL_LINE_PX:
@@ -192,6 +194,8 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
     case TEXT_HR_BOUNDS:
       return line_width;
     case TEXT_UNDERLINE_STYLE:
+    case TEXT_COLOR:
+    case TEXT_BG_COLOR:
     case TEXT_FONT_SIZE:
     case TEXT_IMAGE_ALIGN:
     case TEXT_RTL_LINE_PX:
@@ -278,6 +282,8 @@ JustifyLineScan ScanJustifyLine(const uint32_t *buf, size_t length,
     case TEXT_IMAGE_CONTEXT_DEFAULT:
       continue;
     case TEXT_UNDERLINE_STYLE:
+    case TEXT_COLOR:
+    case TEXT_BG_COLOR:
     case TEXT_LINK_START:
       ++i;
       continue;

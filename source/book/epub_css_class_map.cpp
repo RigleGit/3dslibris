@@ -125,6 +125,9 @@ void ParseCssIntoClassMap(const char *css_text, size_t len, CssClassMap *out) {
         book_xml_css_style_utils::HasPageBreakInsideAvoid(b);
     book_xml_css_style_utils::InlineStyleFlags isf{};
     book_xml_css_style_utils::ParseInlineStyleFlags(b, &isf);
+    const unsigned int css_color = book_xml_css_style_utils::ParseCssTextColor(b);
+    const unsigned int css_bg_color =
+        book_xml_css_style_utils::ParseCssBackgroundColor(b);
     const bool no_underline = isf.no_underline;
     const bool force_bold   = isf.bold;
     const bool force_italic = isf.italic;
@@ -152,6 +155,7 @@ void ParseCssIntoClassMap(const char *css_text, size_t len, CssClassMap *out) {
         is_superscript || is_subscript ||
         has_page_break_before || has_page_break_after ||
         has_page_break_inside_avoid ||
+        css_color || css_bg_color ||
         no_underline || isf.underline || isf.overline || isf.strikethrough ||
         force_bold || force_italic ||
         reset_bold || reset_italic ||
@@ -205,6 +209,10 @@ void ParseCssIntoClassMap(const char *css_text, size_t len, CssClassMap *out) {
           entry.underline = true;
           entry.underline_style = isf.underline_style;
         }
+        if (css_color)
+          entry.color = css_color;
+        if (css_bg_color)
+          entry.bg_color = css_bg_color;
         if (isf.overline)
           entry.overline = true;
         if (isf.strikethrough)
@@ -462,6 +470,8 @@ bool LookupAllForClassAttr(const char *class_attr,
     if (src.no_underline) out->no_underline = true;
     if (src.underline) { out->underline = true; out->underline_style = src.underline_style; }
     if (src.overline) out->overline = true;
+    if (src.color) out->color = src.color;
+    if (src.bg_color) out->bg_color = src.bg_color;
     if (src.strikethrough) out->strikethrough = true;
     if (src.force_bold) out->force_bold = true;
     if (src.force_italic) out->force_italic = true;

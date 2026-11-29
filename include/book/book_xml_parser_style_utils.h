@@ -237,12 +237,48 @@ inline void RestoreParsedInlineFontSizeMarker(parsedata_t *p) {
   }
 }
 
+// Writes TEXT_COLOR / TEXT_BG_COLOR when the effective publisher colour (the
+// innermost open element that sets one) differs from what the page already
+// carries. Safe to call after every push and pop.
+inline void SyncParsedColorMarkers(parsedata_t *p) {
+  if (!p)
+    return;
+  u32 want_color = 0;
+  u32 want_bg = 0;
+  for (int i = (int)p->stacksize - 1; i >= 0; --i) {
+    if (!want_color && p->style_color_stack[i])
+      want_color = p->style_color_stack[i];
+    if (!want_bg && p->style_bg_color_stack[i])
+      want_bg = p->style_bg_color_stack[i];
+    if (want_color && want_bg)
+      break;
+  }
+  if (want_color != p->emitted_color) {
+    parse_append_page_byte(p, TEXT_COLOR);
+    parse_append_page_byte(p, want_color);
+    p->emitted_color = want_color;
+  }
+  if (want_bg != p->emitted_bg_color) {
+    parse_append_page_byte(p, TEXT_BG_COLOR);
+    parse_append_page_byte(p, want_bg);
+    p->emitted_bg_color = want_bg;
+  }
+}
+
 inline void RestoreParsedStyleMarkers(parsedata_t *p) {
   if (!p)
     return;
   RestoreParsedParagraphAlignmentMarker(p);
   RestoreParsedHeadingFontSizeMarker(p);
   RestoreParsedInlineFontSizeMarker(p);
+  if (p->emitted_color) {
+    parse_append_page_byte(p, TEXT_COLOR);
+    parse_append_page_byte(p, p->emitted_color);
+  }
+  if (p->emitted_bg_color) {
+    parse_append_page_byte(p, TEXT_BG_COLOR);
+    parse_append_page_byte(p, p->emitted_bg_color);
+  }
   if (parse_in(p, TAG_PRE))
     parse_append_page_byte(p, TEXT_PRE_ON);
   if (p->superscript)

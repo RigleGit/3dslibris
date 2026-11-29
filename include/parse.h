@@ -116,6 +116,10 @@ struct parsedata_t {
 	u8 style_white_space_stack[32];
 	u8 style_font_size_stack[32];        // applied px for inline font-size at this depth; 0 = no change
 	u8 style_font_size_restore_stack[32]; // pre-change px to restore on element close; 0 = no change
+	u32 style_color_stack[32];    // publisher text colour at this depth; 0 = none
+	u32 style_bg_color_stack[32]; // inline background colour at this depth; 0 = none
+	u32 emitted_color;            // last TEXT_COLOR argument written to the page
+	u32 emitted_bg_color;         // last TEXT_BG_COLOR argument written to the page
 	bool text_transform_word_start;
 	u8 base_font_size_px;
 	u8 css_px_baseline; // publisher's body font-size px (default 16 = CSS standard)

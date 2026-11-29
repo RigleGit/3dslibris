@@ -112,7 +112,10 @@ void TestCountSelectableItemsInBuffer() {
       TEXT_IMAGE, TEXT_IMAGE};
   ExpectEq("parameters and truncated image are not targets",
            (int)CountSelectableItemsInBuffer(parameters, 8), 0);
-
+  const uint32_t colors[] = {TEXT_LINK_START, 3, TEXT_COLOR, TEXT_COLOR_FLAG | 'a',
+      'a', TEXT_BG_COLOR, TEXT_COLOR_FLAG | 'b', 'b', TEXT_LINK_END};
+  ExpectEq("colour arguments are not text fragments",
+           (int)CountSelectableItemsInBuffer(colors, 9), 1);
 }
 
 } // namespace

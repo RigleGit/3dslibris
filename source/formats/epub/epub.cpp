@@ -898,8 +898,8 @@ bool Preparation::Begin(Book *book, const std::string &source,
     u16 version = 0;
     fread(&magic, 1, 4, fp);
     fread(&version, 1, 2, fp);
-    s.legacy = magic == 0x45504347U && version == 28;
-    indexed = magic == 0x45504347U && version == 29;
+    s.legacy = magic == 0x45504347U && version == 29;
+    indexed = magic == 0x45504347U && version == 30;
     fclose(fp);
   }
   if (indexed && residency_budget) {

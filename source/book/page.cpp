@@ -36,6 +36,7 @@
 #include "shared/debug_log.h"
 #include "shared/app_flow_utils.h"
 #include "shared/orientation_utils.h"
+#include "shared/publisher_color_utils.h"
 #include "shared/text_render_layout_utils.h"
 #include <algorithm>
 #include <list>
@@ -182,14 +183,18 @@ u8 ScriptPixelSize(u8 base) {
   return (u8)std::max(6, (int)(base * 0.70f));
 }
 
-void PrintStyledGlyph(Text *ts, u32 c, bool mono) {
+u8 ResolveGlyphStyle(const Text *ts, bool mono) {
   // Index by mono/bold/italic without relying on numeric spacing of style IDs.
   static const u8 styles[2][2][2] = {
       {{TEXT_STYLE_REGULAR, TEXT_STYLE_ITALIC},
        {TEXT_STYLE_BOLD, TEXT_STYLE_BOLDITALIC}},
       {{TEXT_STYLE_MONO, TEXT_STYLE_MONO_ITALIC},
        {TEXT_STYLE_MONO_BOLD, TEXT_STYLE_MONO_BOLDITALIC}}};
-  ts->PrintChar(c, styles[mono][ts->bold][ts->italic]);
+  return styles[mono][ts->bold][ts->italic];
+}
+
+void PrintStyledGlyph(Text *ts, u32 c, bool mono) {
+  ts->PrintChar(c, ResolveGlyphStyle(ts, mono));
 }
 
 } // namespace
@@ -316,6 +321,10 @@ struct Page::DrawState {
   int script_normal_height = 0;
   u8 script_saved_pixelsize = 0;
   bool mono = false;
+  // Publisher colour (TEXT_COLOR / TEXT_BG_COLOR) and its resolved form.
+  u32 pub_color_arg = 0;
+  u32 pub_bg_arg = 0;
+  publisher_color_utils::GlyphColors pub_colors = {false, 0, false, 0};
   bool link_active = false;
   u16 active_link_href_id = 0;
   int active_link_render_index = -1;
@@ -377,6 +386,7 @@ struct Page::DrawState {
   void PrepareJustifiedLine();
   int MeasureAlignedWidth();
   void DrawGlyph(u32 c);
+  void ResolvePublisherColors();
   void DrawHighlights();
   void DrawDecorations(int glyph_x0, int glyph_x1);
   bool AdvanceToNextScreen();
@@ -609,6 +619,16 @@ void Page::DrawState::DrawTokens() {
 #endif
       i += 2;
       continue;
+    } else if (c == TEXT_COLOR || c == TEXT_BG_COLOR) {
+      if (i + 1 < length) {
+        if (c == TEXT_COLOR)
+          pub_color_arg = buf[i + 1];
+        else
+          pub_bg_arg = buf[i + 1];
+        ResolvePublisherColors();
+      }
+      i += (i + 1 < length) ? 2 : 1;
+      continue;
     } else if (c == TEXT_IMAGE_ALIGN) {
       if (i + 1 < length)
         next_image_align = (u8)buf[i + 1];
@@ -724,6 +744,7 @@ void Page::DrawState::DrawTokens() {
       // the preceding and following text rather than within the ascender zone.
       const int y = std::max(ts->margin.top,
                              ts->GetPenY() - std::max(1, ts->GetHeight() / 3));
+      ts->ClearTextColorOverride();
       ts->FillRect(x0, y, x1, y + 1, ts->GetFgColor());
       if (!ts->PrintNewLine()) {
         // Screen 0 is full; advance to screen 1 so that any content the
@@ -739,6 +760,7 @@ void Page::DrawState::DrawTokens() {
                                    : ts->LogicalWidth() - ts->margin.right;
       const int y = std::max(ts->margin.top,
                              ts->GetPenY() - std::max(1, ts->GetHeight() / 3));
+      ts->ClearTextColorOverride();
       ts->FillRect(x0, y, x1, y + 1, ts->GetFgColor());
       if (!ts->PrintNewLine()) {
         if (!AdvanceToNextScreen())
@@ -1124,6 +1146,17 @@ void Page::DrawState::AlignGlyph() {
   }
 }
 
+void Page::DrawState::ResolvePublisherColors() {
+  if (!pub_color_arg && !pub_bg_arg) {
+    pub_colors = {false, 0, false, 0};
+    return;
+  }
+  ts->ClearTextColorOverride();
+  pub_colors = publisher_color_utils::Resolve(pub_color_arg, pub_bg_arg,
+                                              ts->GetBgColor(),
+                                              ts->GetFgColor());
+}
+
 void Page::DrawState::DrawGlyph(u32 c) {
   i++;
   next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
@@ -1136,6 +1169,8 @@ void Page::DrawState::DrawGlyph(u32 c) {
   AppendRenderChar(c);
   if (link_active)
     ts->SetTextColorOverride(LinkTextColor(ts));
+  else if (pub_colors.glyph_override)
+    ts->SetTextColorOverride(pub_colors.glyph_color);
   else
     ts->ClearTextColorOverride();
   if (superscript || subscript) {
@@ -1146,6 +1181,18 @@ void Page::DrawState::DrawGlyph(u32 c) {
                     : std::max(2, ref_h / 4);
     const int shifted_y = std::max(0, base_pen_y + y_offset);
     ts->SetPen((u16)glyph_x0, (u16)shifted_y);
+  }
+  if (pub_colors.bar_active) {
+    // Inline background: fill the glyph cell (advance x line box, the same
+    // vertical extent as search highlights) before the glyph is drawn.
+    int bar_w = (int)ts->GetAdvance(c, ResolveGlyphStyle(ts, mono));
+    if (justify_line_active && c == ' ' && justify_gap_index < justify_gaps)
+      bar_w += justify_base + (justify_gap_index < justify_remainder ? 1 : 0);
+    const int bar_y0 = std::max(0, (int)ts->GetPenY() - ts->GetHeight());
+    const int bar_y1 = (int)ts->GetPenY() + 2;
+    if (bar_w > 0 && bar_y1 > bar_y0)
+      ts->FillRect((u16)glyph_x0, (u16)bar_y0, (u16)(glyph_x0 + bar_w),
+                   (u16)bar_y1, pub_colors.bar_color);
   }
   PrintStyledGlyph(ts, c, mono);
   if (justify_line_active && c == ' ' && justify_gap_index < justify_gaps) {

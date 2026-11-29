@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <title>Publisher colours</title>
+  <link rel="stylesheet" type="text/css" href="../styles/stylesheet.css"/>
+  <style type="text/css">
+    body { color: #000106; }
+    span.CharOverride-2 { color: #634182; }
+    span.CharOverride-3 { color: #7eb540; }
+    p.MIRROR { color: #7bbcb1; }
+    span.BLACK-OUT { color: #000000; background: #000000; text-decoration: line-through solid .8em; }
+    span.CharOverride-1 { color: #ffffff; font-size: 58%; vertical-align: super; }
+    span.CharOverride-5 { font-size: 1em; text-decoration: line-through; }
+    span.MARK { background-color: #ffff99; }
+  </style>
+</head>
+<body>
+  <h1 id="qa-colors">Publisher colours</h1>
+
+  <p>CO-A. Plain body text, then <span class="CharOverride-2">purple words</span> and <span class="CharOverride-3">green words</span> inside the same paragraph, then plain text again.</p>
+
+  <p class="MIRROR">CO-B. This whole paragraph is teal, including <em>emphasised words</em> and a <span class="CharOverride-2">nested purple span</span> that must hand the colour back to teal.</p>
+
+  <p>CO-C. The censored word xxxx<span class="BLACK-OUT">xxxx6</span> must show as a solid bar, hidden text and a strike drawn inside the bar.</p>
+
+  <p>CO-D. A footnote reference<span class="CharOverride-1">1</span> is white on the page and must still be readable. A <span class="CharOverride-5">struck out phrase</span> follows.</p>
+
+  <p>CO-E. A pale <span class="MARK">highlighted phrase</span> must stay readable, not turn into a black bar.</p>
+
+  <p>CO-F. A coloured span that crosses a page break: <span class="CharOverride-2">alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu</span> and plain text after it.</p>
+</body>
+</html>
