@@ -23,6 +23,7 @@
 #include "shared/string_utils.h"
 #include "shared/text_unicode_utils.h"
 #include "ui/text.h"
+#include "shared/book_ext_utils.h"
 
 namespace {
 
@@ -521,7 +522,7 @@ bool ChapterMenu::ResolveTargetPage(u16 index, u16 *page_out) {
   }
 
   // EPUB v23 persists targets resolved during complete pagination.
-  if (book->HasReflowPageCache() && !HasExtCI(book->GetFileName(), ".mobi"))
+  if (book->HasReflowPageCache() && !book_ext_utils::IsMobiFamily(book->GetFileName()))
     return true;
   TocQuality q = book->GetTocQuality();
   if (q == TOC_QUALITY_UNKNOWN) {

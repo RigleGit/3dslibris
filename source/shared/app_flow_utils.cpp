@@ -2,6 +2,7 @@
 
 #include "shared/debug_runtime_mode.h"
 #include "shared/string_utils.h"
+#include "shared/book_ext_utils.h"
 
 namespace app_flow_utils {
 
@@ -26,10 +27,10 @@ format_t DetectBookFormat(const char *filename) {
   if (HasExtCI(filename, ".cbz"))
     return CbzSupportEnabled() ? FORMAT_CBZ
                                : FORMAT_UNDEF;
-  if (HasExtCI(filename, ".fb2") || HasExtCI(filename, ".txt") ||
+  if (book_ext_utils::IsFb2Family(filename) || HasExtCI(filename, ".txt") ||
       HasExtCI(filename, ".md") || HasExtCI(filename, ".markdown") ||
       HasExtCI(filename, ".rtf") || HasExtCI(filename, ".odt") ||
-      HasExtCI(filename, ".mobi")) {
+      book_ext_utils::IsMobiFamily(filename)) {
     return FORMAT_XHTML;
   }
   return FORMAT_UNDEF;

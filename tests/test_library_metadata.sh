@@ -25,6 +25,11 @@ epub('large-title.epub',opf('x'*4097))
 epub('large-xml.epub',opf()+' '*(4*1024*1024))
 fb2='<FictionBook><description><title-info><book-title>El océano</book-title><author><first-name>José</first-name><last-name>Pérez</last-name></author></title-info></description><body><intentionally invalid'
 for name in ('sample.fb2','uncached.fb2'): (p/name).write_text(fb2)
+with zipfile.ZipFile(p/'sample.fbz','w',compression=zipfile.ZIP_DEFLATED) as z:
+ z.writestr('cover.jpg','not the book')
+ z.writestr('sample.fb2',fb2)
+with zipfile.ZipFile(p/'sample.fb2.zip','w') as z:
+ z.writestr('sample.fb2',fb2)
 (p/'bad.fb2').write_text('<FictionBook><description>')
 (p/'entity.fb2').write_text('<!DOCTYPE FictionBook [<!ENTITY x SYSTEM "file:///etc/passwd">]><FictionBook><body/></FictionBook>')
 with zipfile.ZipFile(p/'sample.cbz','w') as z:
@@ -57,6 +62,7 @@ cd "$TASK_TMP"
 build_test test_library_metadata \
  "$TEST_ROOT/tests/test_library_metadata.cpp" \
  "$TEST_ROOT/source/formats/common/library_metadata.cpp" \
+ "$TEST_ROOT/source/formats/fb2/fb2_source.cpp" \
  "$TEST_ROOT/source/formats/common/library_metadata_mupdf.cpp" \
  "$TEST_ROOT/source/formats/common/book_meta_cache.cpp" \
  "$TEST_ROOT/source/formats/common/binary_io_utils.cpp" \

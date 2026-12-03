@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <sys/param.h>
 #include <sys/stat.h>
+#include "shared/book_ext_utils.h"
 
 namespace {
 
@@ -73,7 +74,7 @@ uint8_t ParseOdt(Book *book, const char *path, bool) {
 }
 
 bool CanParseMobi(Book *book, bool fulltext) {
-  return fulltext && IsExt(book, ".mobi");
+  return fulltext && book_ext_utils::IsMobiFamily(book->GetFileName());
 }
 
 uint8_t ParseMobi(Book *book, const char *path, bool) {
@@ -99,7 +100,7 @@ uint8_t ParseCbz(Book *book, const char *path, bool) {
 }
 
 bool CanParseFb2(Book *book, bool fulltext) {
-  return fulltext && IsExt(book, ".fb2");
+  return fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
 }
 
 uint8_t ParseFb2(Book *book, const char *path, bool fulltext) {
@@ -153,7 +154,7 @@ uint8_t OpenPrepared(Book *book) {
   DBG_LOG(book->GetStatusReporter(), logmsg);
 
   uint8_t err = 1;
-  if (HasExtCI(book->GetFileName(), ".mobi") || HasExtCI(book->GetFileName(), ".fb2")) {
+  if (book_ext_utils::IsMobiFamily(book->GetFileName()) || book_ext_utils::IsFb2Family(book->GetFileName())) {
     ReflowPreparation preparation;
     if (!preparation.Begin(book, path)) return 1;
     ReflowPreparation::Result result;

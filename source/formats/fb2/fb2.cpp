@@ -15,6 +15,7 @@
 #include "formats/common/image_base64_utils.h"
 #include "shared/cover_decode_utils.h"
 #include "formats/common/xml_parse_utils.h"
+#include "formats/fb2/fb2_source.h"
 #include "stb_image.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -158,8 +159,8 @@ static bool ParsePass(const std::string &path, void *userData,
                       XML_StartElementHandler start, XML_EndElementHandler end,
                       XML_CharacterDataHandler chardata,
                       bool (*done_check)(void *)) {
-  FILE *fp = fopen(path.c_str(), "rb");
-  if (!fp)
+  fb2_source::Reader source;
+  if (!source.Open(path.c_str()))
     return false;
 
   xml_parse_utils::XmlParserOptions options;
@@ -168,8 +169,8 @@ static bool ParsePass(const std::string &path, void *userData,
   options.character_data = chardata;
   options.user_data = userData;
   xml_parse_utils::XmlParseResult result =
-      xml_parse_utils::ParseXmlFileStream(fp, options, 8192, done_check);
-  fclose(fp);
+      xml_parse_utils::ParseXmlReadStream(fb2_source::ReadCallback, &source,
+                                          options, 8192, done_check);
   return result.ok;
 }
 

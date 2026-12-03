@@ -43,6 +43,7 @@
 #include "shared/home_button_guard.h"
 #include "shared/string_utils.h"
 #include "ui/text.h"
+#include "shared/book_ext_utils.h"
 
 #ifndef BROWSER_COVER_TRACE
 #define BROWSER_COVER_TRACE 0
@@ -79,7 +80,7 @@ static bool SupportsBrowserCoverWarmup(const App &app, format_t format,
         app.IsNew3dsDevice());
   if (format != FORMAT_XHTML || !filename)
     return false;
-  return HasExtCI(filename, ".fb2") || HasExtCI(filename, ".mobi") ||
+  return book_ext_utils::IsFb2Family(filename) || book_ext_utils::IsMobiFamily(filename) ||
          HasExtCI(filename, ".txt") || HasExtCI(filename, ".md") ||
          HasExtCI(filename, ".markdown") || HasExtCI(filename, ".rtf") ||
          HasExtCI(filename, ".odt");

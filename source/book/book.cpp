@@ -38,6 +38,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/param.h>
+#include "shared/book_ext_utils.h"
 
 namespace {
 static bool HasExtCaseInsensitive(const std::string &name, const char *ext) {
@@ -879,8 +880,8 @@ bool Book::StartReflowPageCache(const std::string &path, size_t budget) {
   if (!reflow_cache_reader_)
     return false;
   if (reflow_cache_reader_->Begin(this, path, budget, false,
-          HasExtCI(GetFileName(), ".mobi") ? reflow_block_cache::Mobi :
-          HasExtCI(GetFileName(), ".fb2") ? reflow_block_cache::Fb2 : reflow_block_cache::Epub) !=
+          book_ext_utils::IsMobiFamily(GetFileName()) ? reflow_block_cache::Mobi :
+          book_ext_utils::IsFb2Family(GetFileName()) ? reflow_block_cache::Fb2 : reflow_block_cache::Epub) !=
       reflow_block_cache::Pending) {
     delete reflow_cache_reader_;
     reflow_cache_reader_ = NULL;
@@ -1043,7 +1044,7 @@ void Book::ResetCbzFailureState() {
 }
 
 bool Book::IsMobiFile() const {
-  return HasExtCaseInsensitive(filename, ".mobi");
+  return book_ext_utils::IsMobiFamily(filename.c_str());
 }
 
 bool Book::GetMobiLineWrapFix() const {

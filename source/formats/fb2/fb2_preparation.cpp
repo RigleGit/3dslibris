@@ -1,4 +1,5 @@
 #include "formats/fb2/fb2_preparation.h"
+#include "formats/fb2/fb2_source.h"
 #include "formats/common/reflow_open_clock.h"
 #include "book/book.h"
 #include "book/book_parse_deps.h"
@@ -10,16 +11,13 @@
 #include <algorithm>
 #include <memory>
 #include <new>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace fb2_parser {
 struct Preparation::State {
   Book *book = NULL;
   parsedata_t data;
   XML_Parser parser = NULL;
-  int fd = -1;
+  fb2_source::Reader source;
   size_t size = 0, read_bytes = 0, fed = 0, capacity = 65536, cursor = 0,
          available = 0;
   std::unique_ptr<char[]> buffer;
@@ -35,8 +33,6 @@ struct Preparation::State {
   ~State() {
     if (parser)
       XML_ParserFree(parser);
-    if (fd >= 0)
-      close(fd);
   }
   void MaybePause() {
     if (!paused)
@@ -99,17 +95,16 @@ bool Preparation::Begin(Book *book, const std::string &source) {
     return false;
   State &s = *state_;
   s.book = book;
-  s.fd = open(source.c_str(), O_RDONLY);
-  struct stat info;
-  if (s.fd < 0 || fstat(s.fd, &info) != 0) {
+  // Plain .fb2 or the FB2 entry of a ZIP (.fbz, .fb2.zip).
+  if (!s.source.Open(source.c_str())) {
     s.result = ReflowPreparation::IoError;
     return false;
   }
-  if (info.st_size < 0 || (uint64_t)info.st_size > 0xffffffffU) {
+  if (s.source.Size() > 0xffffffffU) {
     s.result = ReflowPreparation::Failed;
     return false;
   }
-  s.size = info.st_size;
+  s.size = (size_t)s.source.Size();
   s.buffer.reset(new (std::nothrow) char[s.capacity]);
   if (!s.buffer) {
     s.capacity = 16384;
@@ -193,8 +188,8 @@ ReflowPreparation::Result Preparation::StepPhase() {
     } else {
       if (s.cursor == s.available && s.read_bytes < s.size) {
         const size_t n = std::min(s.capacity, s.size - s.read_bytes);
-        const ssize_t got = read(s.fd, s.buffer.get(), n);
-        if (got != (ssize_t)n)
+        const long got = s.source.Read(s.buffer.get(), n);
+        if (got != (long)n)
           return s.result = ReflowPreparation::IoError;
         s.read_bytes += n;
         s.cursor = 0;
@@ -218,8 +213,7 @@ ReflowPreparation::Result Preparation::StepPhase() {
     if (s.final) {
       XML_ParserFree(s.parser);
       s.parser = NULL;
-      close(s.fd);
-      s.fd = -1;
+      s.source.Close();
       s.buffer.reset();
       if (!s.book->GetPageCount())
         return s.result = ReflowPreparation::Failed;

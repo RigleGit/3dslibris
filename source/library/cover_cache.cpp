@@ -39,6 +39,7 @@
 #include "shared/path_constants.h"
 #include "shared/path_utils.h"
 #include "shared/string_utils.h"
+#include "shared/book_ext_utils.h"
 
 #ifndef BROWSER_COVER_TRACE
 #define BROWSER_COVER_TRACE 0
@@ -489,10 +490,10 @@ static bool Load(Book *book, const std::string &book_path, bool allow_fallback) 
         if (book->metadataIndexTried && !book->coverImagePath.empty())
           src_rc = epub_parser::ExtractCover(book, book_path);
       } else if (book->format == FORMAT_XHTML &&
-                 HasExtCI(book->GetFileName(), ".fb2")) {
+                 book_ext_utils::IsFb2Family(book->GetFileName())) {
         src_rc = fb2_parser::ExtractCover(book, book_path);
       } else if (book->format == FORMAT_XHTML &&
-                 HasExtCI(book->GetFileName(), ".mobi")) {
+                 book_ext_utils::IsMobiFamily(book->GetFileName())) {
         src_rc = mobi_parser::ExtractCover(book, book_path);
       } else if (book->format == FORMAT_PDF) {
         src_rc = pdf_parser::ExtractCover(book, book_path);

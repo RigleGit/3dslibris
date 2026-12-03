@@ -23,6 +23,7 @@
 #include <vector>
 #include "shared/app_flow_utils.h"
 #include "shared/string_utils.h"
+#include "shared/book_ext_utils.h"
 #include "shared/debug_runtime_mode.h"
 #include "shared/stb_image_gif_utils.h"
 #include "shared/cover_decode_utils.h"

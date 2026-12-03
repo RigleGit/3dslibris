@@ -90,6 +90,7 @@ done
   "$TEST_ROOT/source/formats/common/plain_text_perf_utils.cpp" \
   "$TEST_ROOT/source/formats/common/text_helpers.cpp" \
   "$TEST_ROOT/source/formats/common/xml_book_parser.cpp" \
+  "$TEST_ROOT/source/formats/fb2/fb2_source.cpp" \
   "$TEST_ROOT/source/formats/common/xml_parse_utils.cpp" \
   "$TEST_ROOT/source/formats/common/file_read_utils.cpp" \
   "$TEST_ROOT/source/formats/common/binary_io_utils.cpp" \

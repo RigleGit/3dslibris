@@ -54,7 +54,14 @@ struct XmlParseResult {
         bytes_consumed(0) {}
 };
 
+// Reads up to n bytes into buf: returns the count, 0 at end, -1 on error.
+typedef long (*XmlReadFn)(void *ctx, void *buf, size_t n);
+
 XmlParseResult ParseXmlFileStream(FILE *fp, const XmlParserOptions &options,
+                                  size_t chunk_size,
+                                  XmlShouldStopFn should_stop = NULL);
+XmlParseResult ParseXmlReadStream(XmlReadFn read, void *read_ctx,
+                                  const XmlParserOptions &options,
                                   size_t chunk_size,
                                   XmlShouldStopFn should_stop = NULL);
 XmlParseResult ParseXmlBuffer(const char *xml, size_t size,

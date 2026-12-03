@@ -196,6 +196,11 @@ struct ReaderController {
   void RunImageViewerFrame(const FrameInput &);
   void SuspendImageViewer();
 };
+// Mirrors shared/book_ext_utils.h on top of this file's HasExtCI stub.
+namespace book_ext_utils {
+inline bool IsMobiFamily(const char *n) { return HasExtCI(n, ".mobi"); }
+inline bool IsFb2Family(const char *n) { return HasExtCI(n, ".fb2"); }
+}
 #include "image_viewer_under_test.inc"
 
 struct Fixture {

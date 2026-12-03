@@ -5,6 +5,7 @@
 #include "formats/common/plain_text_perf_utils.h"
 #include "formats/common/book_error.h"
 #include "formats/common/xml_parse_utils.h"
+#include "formats/fb2/fb2_source.h"
 #include "parse.h"
 #include "shared/open_cancel_poll.h"
 #include "shared/parser_limits.h"
@@ -13,6 +14,7 @@
 #include <stdio.h>
 #include <memory>
 #include <new>
+#include "shared/book_ext_utils.h"
 
 namespace xml_book_parser {
 namespace {
@@ -48,19 +50,18 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
                     SetTocConfidenceFn set_toc_confidence) {
   if (!book || !path)
     return 255;
-  FILE *fp = fopen(path, "r");
-  if (!fp)
+  // A zipped FB2 (.fbz, .fb2.zip) streams its entry through the same reader.
+  fb2_source::Reader source;
+  if (!source.Open(path))
     return 255;
 
   u8 rc = 0;
   std::unique_ptr<parsedata_t> parsedata_owner(new (std::nothrow) parsedata_t);
-  if (!parsedata_owner) {
-    fclose(fp);
+  if (!parsedata_owner)
     return XML_ERROR_NO_MEMORY;
-  }
   parsedata_t &parsedata = *parsedata_owner;
   InitParsedataWithDeps(&parsedata, book, deps);
-  parsedata.fb2_mode = fulltext && HasExtCI(book->GetFileName(), ".fb2");
+  parsedata.fb2_mode = fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
 #ifdef DSLIBRIS_DEBUG
   const u64 xml_parse_begin = osGetTime();
   const u16 xml_pages_before = book->GetPageCount();
@@ -91,13 +92,14 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
     options.character_data = xml::book::metadata::chardata;
   }
   xml_parse_utils::XmlParseResult parse_result =
-      xml_parse_utils::ParseXmlFileStream(
-          fp, options, parser_limits::kXmlStreamBufferSize,
+      xml_parse_utils::ParseXmlReadStream(
+          fb2_source::ReadCallback, &source, options,
+          parser_limits::kXmlStreamBufferSize,
           [](void *user_data) {
             parsedata_t *parsedata = static_cast<parsedata_t *>(user_data);
             return parsedata && parsedata->status;
           });
-  fclose(fp);
+  source.Close();
   if (!parse_result.ok) {
     if (parse_result.error_code == XML_ERROR_ABORTED) {
       rc = BOOK_ERR_CANCELLED;

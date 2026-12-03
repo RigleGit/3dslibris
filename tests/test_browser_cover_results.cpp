@@ -25,6 +25,7 @@
 #include "shared/home_button_guard.h"
 #include "shared/status_reporter.h"
 #include "shared/string_utils.h"
+#include "shared/book_ext_utils.h"
 #include <cassert>
 #include <climits>
 #include <cstdio>

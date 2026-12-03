@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <new>
+#include "shared/book_ext_utils.h"
 
 namespace {
 // Preserve reader text state, since closing the viewer must not change layout.
@@ -176,7 +177,7 @@ void ReaderController::OpenImageViewer() {
   Book *book = app_.GetCurrentBook();
   if (!book ||
       (!HasExtCI(book->GetFileName(), ".epub") && !book->IsMobiFile() &&
-       !HasExtCI(book->GetFileName(), ".fb2")) ||
+       !book_ext_utils::IsFb2Family(book->GetFileName())) ||
       !book->GetPageCount() || book->IsAsyncReflowOpenPending() ||
       app_.ShouldAbortWork() || app_.BookNeedsRelayout(book))
     return;

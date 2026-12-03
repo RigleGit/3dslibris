@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 #include <memory>
 #include <new>
+#include "shared/book_ext_utils.h"
+#include "formats/fb2/fb2_source.h"
 
 namespace library_metadata {
 namespace {
@@ -231,15 +233,16 @@ Status XpsMetadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
   unzClose(zip);return ok ? Status::Ready : Status::Error;
 }
 Status Fb2Metadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
-  FILE *fp=fopen(path.c_str(),"rb");if(!fp) return Status::Error;
+  fb2_source::Reader source;if(!source.Open(path.c_str())) return Status::Error;
   Xml xml(XmlKind::Fb2,*entry);bool ok=xml.Init();size_t read=0;char buffer[4096];
   while(ok && !xml.done) {
-    const size_t count=fread(buffer,1,sizeof(buffer),fp);
-    if(count>kReadLimit-read || ferror(fp)) {ok=false;break;}
+    const long got=source.Read(buffer,sizeof(buffer));
+    if(got<0 || (size_t)got>kReadLimit-read) {ok=false;break;}
+    const size_t count=(size_t)got;
     read+=count;ok=xml.Feed(buffer,(int)count,count==0);
     if(count==0) break;
   }
-  fclose(fp);return ok && xml.seen && !xml.failed ? Status::Ready : Status::Error;
+  source.Close();return ok && xml.seen && !xml.failed ? Status::Ready : Status::Error;
 }
 uint32_t Be32(const unsigned char *p) {return (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3];}
 bool MobiField(const unsigned char *p,size_t length,uint32_t encoding,std::string *out) {
@@ -299,8 +302,8 @@ Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *cont
   if(!out) return Status::Error;
   *out=Value();
   if(cancelled && cancelled(context)) return Status::Cancelled;
-  const bool epub=HasExtCI(path.c_str(),".epub"),fb2=HasExtCI(path.c_str(),".fb2"),
-      mobi=HasExtCI(path.c_str(),".mobi") || HasExtCI(path.c_str(),".azw") || HasExtCI(path.c_str(),".azw3"),
+  const bool epub=HasExtCI(path.c_str(),".epub"),fb2=book_ext_utils::IsFb2Family(path.c_str()),
+      mobi=book_ext_utils::IsMobiFamily(path.c_str()),
       cbz=HasExtCI(path.c_str(),".cbz"),xps=HasExtCI(path.c_str(),".xps") || HasExtCI(path.c_str(),".oxps"),
       pdf=HasExtCI(path.c_str(),".pdf") || xps;
   if(!epub && !fb2 && !mobi && !cbz && !pdf) return Status::Unsupported;

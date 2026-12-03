@@ -97,6 +97,11 @@ struct ChapterMenu : PagedListMenu {
   std::vector<int> approx_page_cache = {-1};
   bool ResolveTargetPage(u16, u16 *);
 };
+// Mirrors shared/book_ext_utils.h on top of this file's HasExtCI stub.
+namespace book_ext_utils {
+inline bool IsMobiFamily(const char *n) { return HasExtCI(n, ".mobi"); }
+inline bool IsFb2Family(const char *n) { return HasExtCI(n, ".fb2"); }
+}
 #include "chapter_resolution_owner.inc"
 int main() {
   Book book;

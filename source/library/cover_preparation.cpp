@@ -11,6 +11,7 @@
 #include "shared/home_button_guard.h"
 #include "shared/string_utils.h"
 #include <3ds.h>
+#include "shared/book_ext_utils.h"
 namespace library_cover {
 Result Prepare(Book *book,const std::string &path,bool is_new,bool selected,bool cache_only) {
   if(!book || path.empty()) return {Status::Absent,0,false};
@@ -30,7 +31,7 @@ Result Prepare(Book *book,const std::string &path,bool is_new,bool selected,bool
       }
     } else if(book->format!=FORMAT_PDF && book->format!=FORMAT_CBZ &&
               !(book->format==FORMAT_XHTML &&
-                (HasExtCI(book->GetFileName(),".fb2") || HasExtCI(book->GetFileName(),".mobi")))) {
+                (book_ext_utils::IsFb2Family(book->GetFileName()) || book_ext_utils::IsMobiFamily(book->GetFileName())))) {
       book->coverAttempts=cover_cache::kMaxAttempts;
       return {Status::Unsupported,0,false};
     }
@@ -49,9 +50,9 @@ Result Prepare(Book *book,const std::string &path,bool is_new,bool selected,bool
         return {adjacent ? Status::Error : Status::Absent,adjacent ? 1 : 0,adjacent};
       }
       HomeButtonGuard guard;rc=epub_parser::ExtractCover(book,path);
-    } else if(book->format==FORMAT_XHTML && HasExtCI(book->GetFileName(),".fb2")) {
+    } else if(book->format==FORMAT_XHTML && book_ext_utils::IsFb2Family(book->GetFileName())) {
       HomeButtonGuard guard;rc=fb2_parser::ExtractCover(book,path);
-    } else if(book->format==FORMAT_XHTML && HasExtCI(book->GetFileName(),".mobi")) {
+    } else if(book->format==FORMAT_XHTML && book_ext_utils::IsMobiFamily(book->GetFileName())) {
       HomeButtonGuard guard;rc=mobi_parser::ExtractCover(book,path);
     } else if(book->format==FORMAT_PDF) {
       HomeButtonGuard guard;rc=pdf_parser::ExtractCover(book,path);
@@ -64,13 +65,13 @@ Result Prepare(Book *book,const std::string &path,bool is_new,bool selected,bool
     book->coverAttempts=cover_cache::kMaxAttempts;book->coverRetryAfterMs=0;
     return {cover_cache::Save(book,path) ? Status::Prepared : Status::WriteError,0,true};
   }
-  const bool fb2=book->format==FORMAT_XHTML && HasExtCI(book->GetFileName(),".fb2");
+  const bool fb2=book->format==FORMAT_XHTML && book_ext_utils::IsFb2Family(book->GetFileName());
   if(fb2 && !adjacent && !book->IsBrowserFolder() && browser_warmup_utils::IsDefinitiveFb2NoCover(rc)) {
     book->coverAttempts=cover_cache::kMaxAttempts;
     cover_cache::MarkAbsent(book,path);
     return {Status::Absent,0,true};
   }
-  const bool mobi=book->format==FORMAT_XHTML && HasExtCI(book->GetFileName(),".mobi");
+  const bool mobi=book->format==FORMAT_XHTML && book_ext_utils::IsMobiFamily(book->GetFileName());
   // MOBI rc 5 = no cover; PDF/XPS rc 3/8 = encrypted/too complex. All are
   // properties of the file, so persist them rather than retrying every session.
   const bool permanent=(mobi && browser_warmup_utils::IsDefinitiveMobiNoCover(rc)) ||

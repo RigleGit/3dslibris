@@ -37,6 +37,7 @@
 #include "shared/debug_runtime_mode.h"
 #include "ui/text.h"
 #include "ui/text_limits.h"
+#include "shared/book_ext_utils.h"
 
 using namespace reader_internal;
 
@@ -161,8 +162,8 @@ u8 ReaderController::OpenBook()
     return BOOK_ERR_CANCELLED;
   }
 
-  if (selected_book->format == FORMAT_EPUB || HasExtCI(selected_book->GetFileName(), ".mobi") ||
-      HasExtCI(selected_book->GetFileName(), ".fb2")) {
+  if (selected_book->format == FORMAT_EPUB || book_ext_utils::IsMobiFamily(selected_book->GetFileName()) ||
+      book_ext_utils::IsFb2Family(selected_book->GetFileName())) {
     app_.PauseBrowserJobs();
     DetachCurrentBookForSwitch(&app_, selected_book, session_id,
                                "reflow-preparation");

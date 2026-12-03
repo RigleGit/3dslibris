@@ -26,6 +26,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include "formats/common/book_error.h"
+#include "shared/book_ext_utils.h"
 
 namespace {
 // Temporary text of a stream-tier preparation that was interrupted (crash,
@@ -293,9 +295,9 @@ bool ReflowPreparation::Begin(Book *book, const std::string &source,
     s.result = IoError;
     return false;
   }
-  if (HasExtCI(book->GetFileName(), ".mobi"))
+  if (book_ext_utils::IsMobiFamily(book->GetFileName()))
     s.format = reflow_block_cache::Mobi;
-  else if (HasExtCI(book->GetFileName(), ".fb2"))
+  else if (book_ext_utils::IsFb2Family(book->GetFileName()))
     s.format = reflow_block_cache::Fb2;
   {
     reflow_open_profile::Inputs in;
@@ -697,6 +699,10 @@ const char *ReflowPreparation::Label() const {
     return "cannot save cache for this book";
   if (s.result == IoError)
     return "cannot read book or cache";
+  if (s.result == Failed && s.mobi) {
+    if (const char *reason = DescribeBookOpenError(s.mobi->FailureCode()))
+      return reason;
+  }
   if (s.result == Failed)
     return "cannot prepare book";
   if (s.result == Complete && s.persistence_failed)

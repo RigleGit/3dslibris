@@ -934,6 +934,64 @@ void TestDispatchContentAndCloseBetweenFormats() {
   book.Close();
 }
 
+void TestZippedFb2MatchesPlain() {
+  const char *folder = getenv("TEST_FB2_ZIP_DIR");
+  test::ExpectTrue("FB2 zip fixture directory exists", folder != nullptr);
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  book.SetFolderName(folder);
+  book.SetFileName("basic.fb2");
+  test::ExpectEq("plain FB2 opens", book_parser::Open(&book), 0);
+  const std::string plain = BookText(&book);
+  const u16 plain_pages = book.GetPageCount();
+  test::ExpectStrContains("plain FB2 text", plain.c_str(), "tiny FB2 fixture");
+  book.Close();
+
+  for (const char *name : {"basic.fbz", "stored.fb2.zip"}) {
+    book.SetFileName(name);
+    book.format = FORMAT_UNDEF;
+    test::ExpectEq(name, book_parser::Open(&book), 0);
+    test::ExpectEq("zipped FB2 page count", book.GetPageCount(), plain_pages);
+    test::ExpectTrue("zipped FB2 text equals plain FB2", BookText(&book) == plain);
+    test::ExpectTrue("zipped FB2 keeps navigation", !book.GetChapters().empty());
+    test::ExpectStrEq("zipped FB2 chapter", book.GetChapters()[0].title.c_str(),
+                      "Chapter 1");
+    book.Close();
+    test::ExpectEq("zipped FB2 synchronous parse", book_parser::Parse(&book, true), 0);
+    test::ExpectTrue("zipped FB2 sync text equals plain", BookText(&book) == plain);
+    book.Close();
+  }
+
+  // Inline images and the cover come from the zipped document too.
+  unsigned image_counts[2] = {0, 0};
+  const char *image_books[2] = {"images.fb2", "images.fbz"};
+  for (int i = 0; i < 2; ++i) {
+    book.SetFileName(image_books[i]);
+    test::ExpectEq(image_books[i], book_parser::Open(&book), 0);
+    image_counts[i] = book.GetInlineImageCount();
+    book.Close();
+    cover_decode_calls = 0;
+    test::ExpectEq("zipped FB2 cover extracts",
+                   fb2_parser::ExtractCover(
+                       &book, std::string(folder) + "/" + image_books[i]),
+                   0);
+    test::ExpectEqU("zipped FB2 cover decodes once", cover_decode_calls, 1);
+    book.Close();
+  }
+  test::ExpectTrue("FB2 image fixture has images", image_counts[0] >= 3);
+  test::ExpectEqU("zipped FB2 inline images", image_counts[1], image_counts[0]);
+
+  for (const char *name : {"nofb2.fbz", "corrupt.fbz"}) {
+    book.SetFileName(name);
+    test::ExpectTrue(name, book_parser::Open(&book) != 0);
+    book.Close();
+    test::ExpectTrue(name, book_parser::Parse(&book, true) != 0);
+    book.Close();
+  }
+}
+
 void TestXmlAllocationFailureAndRecovery() {
   Text text;
   BookContext ctx;
@@ -2457,6 +2515,7 @@ int main(int argc, char **argv) {
   TestCoverHeaderPreflight();
   TestOdtAndPlainAllocationRecovery();
   TestXmlAllocationFailureAndRecovery();
+  TestZippedFb2MatchesPlain();
   TestReadingGeometryParserBoundaries();
   TestFb2ResourceStorageLimitsAndRecovery();
   TestInlineImageCacheRetainsDistinctDimensions();

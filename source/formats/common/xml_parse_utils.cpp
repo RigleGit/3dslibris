@@ -59,10 +59,30 @@ static bool ShouldAbortParse(const XmlParserOptions &options) {
 
 } // namespace
 
+static long ReadFileChunk(void *ctx, void *buf, size_t n) {
+  FILE *fp = static_cast<FILE *>(ctx);
+  const size_t got = fread(buf, 1, n, fp);
+  return got == 0 && ferror(fp) ? -1 : (long)got;
+}
+
 XmlParseResult ParseXmlFileStream(FILE *fp, const XmlParserOptions &options,
                                   size_t chunk_size,
                                   XmlShouldStopFn should_stop) {
-  if (!fp || chunk_size == 0) {
+  if (!fp) {
+    XmlParseResult result;
+    result.ok = false;
+    result.error_code = XML_ERROR_INVALID_ARGUMENT;
+    return result;
+  }
+  return ParseXmlReadStream(ReadFileChunk, fp, options, chunk_size,
+                            should_stop);
+}
+
+XmlParseResult ParseXmlReadStream(XmlReadFn read, void *read_ctx,
+                                  const XmlParserOptions &options,
+                                  size_t chunk_size,
+                                  XmlShouldStopFn should_stop) {
+  if (!read || chunk_size == 0) {
     XmlParseResult result;
     result.ok = false;
     result.error_code = XML_ERROR_INVALID_ARGUMENT;
@@ -86,13 +106,14 @@ XmlParseResult ParseXmlFileStream(FILE *fp, const XmlParserOptions &options,
       break;
     }
 
-    size_t bytes_read = fread(buffer, 1, chunk_size, fp);
-    if (bytes_read == 0 && ferror(fp)) {
+    const long got = read(read_ctx, buffer, chunk_size);
+    if (got < 0) {
       result =
           BuildCustomError(parser, XML_ERROR_EXTERNAL_ENTITY_HANDLING,
                            result.bytes_consumed);
       break;
     }
+    const size_t bytes_read = (size_t)got;
     enum XML_Status status =
         XML_ParseBuffer(parser, (int)bytes_read, bytes_read == 0);
     result.bytes_consumed += bytes_read;

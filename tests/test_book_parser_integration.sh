@@ -79,9 +79,10 @@ export TEST_EPUB_RECOVERY_DIR="$CBZ_TMP/epub"
 export TEST_ODT_READING_DIR="$CBZ_TMP/odt"
 export TEST_COVER_READING_DIR="$CBZ_TMP/covers"
 export TEST_INLINE_IMAGE_READING_DIR="$CBZ_TMP/inline-images"
+export TEST_FB2_ZIP_DIR="$CBZ_TMP/fb2zip"
 python3 "$TEST_ROOT/tests/fixtures/generate_epub_recovery.py" "$TEST_EPUB_RECOVERY_DIR"
 python3 "$TEST_ROOT/tests/fixtures/generate_mobi_reading.py" "$TEST_MOBI_READING_DIR"
-python3 - "$CBZ_TMP" <<'PYFIXTURE'
+python3 - "$CBZ_TMP" "$TEST_ROOT/tests/fixtures/books" <<'PYFIXTURE'
 import pathlib
 import base64
 import struct
@@ -172,6 +173,27 @@ for shared in (True, False):
     with zipfile.ZipFile(path) as archive:
         assert archive.testzip() is None
 (image_folder / 'cache').mkdir()
+fb2_folder = folder / 'fb2zip'
+fb2_folder.mkdir()
+fb2_bytes = (pathlib.Path(sys.argv[2]) / 'basic.fb2').read_bytes()
+(fb2_folder / 'basic.fb2').write_bytes(fb2_bytes)
+# The FB2 is not the first entry, so the reader must search the directory.
+with zipfile.ZipFile(fb2_folder / 'basic.fbz', 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr('readme.txt', 'not the book')
+    archive.writestr('book/Basic.FB2', fb2_bytes)
+with zipfile.ZipFile(fb2_folder / 'stored.fb2.zip', 'w', compression=zipfile.ZIP_STORED) as archive:
+    archive.writestr('basic.fb2', fb2_bytes)
+with zipfile.ZipFile(fb2_folder / 'nofb2.fbz', 'w') as archive:
+    archive.writestr('readme.txt', 'no FictionBook entry')
+images_fb2 = (folder / 'images' / 'images.fb2').read_bytes()
+(fb2_folder / 'images.fb2').write_bytes(images_fb2)
+with zipfile.ZipFile(fb2_folder / 'images.fbz', 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr('images.fb2', images_fb2)
+# Stored entry with one flipped byte in the data: same size, bad CRC.
+stored = bytearray((fb2_folder / 'stored.fb2.zip').read_bytes())
+body = stored.find(b'tiny FB2 fixture')
+stored[body] ^= 0x20
+(fb2_folder / 'corrupt.fbz').write_bytes(bytes(stored))
 PYFIXTURE
 
 # Count decode calls in the test executable while using the real implementation.
@@ -284,6 +306,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/common/plain_text_perf_utils.cpp" \
   "$TEST_ROOT/source/formats/common/text_helpers.cpp" \
   "$TEST_ROOT/source/formats/common/xml_book_parser.cpp" \
+  "$TEST_ROOT/source/formats/fb2/fb2_source.cpp" \
   "$TEST_ROOT/source/formats/common/xml_parse_utils.cpp" \
   "$TEST_ROOT/source/formats/common/file_read_utils.cpp" \
   "$TEST_ROOT/source/formats/common/binary_io_utils.cpp" \

@@ -9,7 +9,7 @@ using namespace library_metadata;
 static bool Cancel(void *) {return true;}
 int main() {
   const std::string base=".";
-  for(const char *name:{"sample.epub","sample.fb2","sample.mobi","sample.cbz","sample.xps","sample.oxps"}) {
+  for(const char *name:{"sample.epub","sample.fb2","sample.fbz","sample.fb2.zip","sample.mobi","sample.cbz","sample.xps","sample.oxps"}) {
     const std::string path=base+"/"+name;
     Value probe;assert(Prepare(path,&probe,nullptr,nullptr,true)==Status::NeedsPreparation && !probe.extracted);
     Value a;assert(Prepare(path,&a)==Status::Ready && a.extracted && a.cache_saved);
