@@ -20,6 +20,7 @@
 #include "formats/common/epub_image_utils.h"
 #include "formats/common/raster_image_decode.h"
 #include "formats/mobi/mobi.h"
+#include "formats/mobi/mobi_cover_utils.h"
 #include "formats/mobi/mobi_record_scan.h"
 #include "shared/orientation_utils.h"
 #include "shared/path_constants.h"
@@ -367,21 +368,25 @@ bool Book::LoadInlineImageSource(u16 image_id, image_memory::Bytes *out,
             fread(rec0,1,length,fp)==length;
         if(ok) {
           u32 text_count=mobi_record_scan::ReadBE16(rec0+8);
-          u32 first_non_book=0;
-          if(length>=24 && memcmp(rec0+16,"MOBI",4)==0) {
-            const u8 *mobi=rec0+16;
-            const u32 mobi_length=mobi_record_scan::ReadBE32(mobi+4);
-            if(mobi_length>=0x70 && length>=16+0x70)
-              mobi_first_image_index=mobi_record_scan::ReadBE32(mobi+0x6c);
-            if(mobi_length>=0x84 && length>=16+0x84)
-              first_non_book=mobi_record_scan::ReadBE32(mobi+0x80);
-          }
+          // Header fields are rec0-relative (see ParseMobiHeaderIndices).
+          u32 first_non_book=0xFFFFFFFFu,header_first_image=0xFFFFFFFFu;
+          mobi_cover_utils::ParseMobiHeaderIndices(rec0,length,&first_non_book,
+              &header_first_image,NULL);
+          if(first_non_book==0xFFFFFFFFu) first_non_book=0;
+          const bool header_no_images=header_first_image==0xFFFFFFFFu &&
+              length>=0x70 && memcmp(rec0+16,"MOBI",4)==0 &&
+              (size_t)mobi_record_scan::ReadBE32(rec0+20)+16>=0x70;
+          const bool header_image_valid=header_first_image>0 && header_first_image<records;
+          if(header_image_valid) mobi_first_image_index=header_first_image;
           const u32 max_text=records>1 ? records-2 : 0;
           if(!text_count || text_count>max_text) text_count=max_text;
           if(first_non_book>1 && first_non_book-1<text_count) text_count=first_non_book-1;
           const u32 probe_start=text_count+1;
           image_memory::Bytes prefix;
-          const u32 probe_end=probe_start+mobi_record_scan::FirstImageProbeLimit(
+          // A valid header index is authoritative; 0xFFFFFFFF means the book has
+          // no image records. Only an unknown/zero value falls back to probing.
+          const u32 probe_end=(header_image_valid || header_no_images) ? probe_start :
+              probe_start+mobi_record_scan::FirstImageProbeLimit(
               records>probe_start ? records-probe_start : 0);
           for(u32 record=probe_start;record<probe_end;++record) {
             const u32 begin=mobi_record_offsets[record],end=mobi_record_offsets[record+1];
@@ -394,7 +399,7 @@ bool Book::LoadInlineImageSource(u16 image_id, image_memory::Bytes *out,
               mobi_first_image_index=record;break;
             }
           }
-          if(!mobi_first_image_index && probe_start<records) mobi_first_image_index=probe_start;
+          if(!mobi_first_image_index && !header_no_images && probe_start<records) mobi_first_image_index=probe_start;
           if(mobi_first_image_index>=records) mobi_first_image_index=0;
         }
       }

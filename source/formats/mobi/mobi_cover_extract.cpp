@@ -37,8 +37,31 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef DSLIBRIS_TEST_HOOKS
+namespace mobi_cover_test_hooks {
+unsigned long long bytes_read = 0;
+unsigned long long open_count = 0;
+unsigned long long max_record_read = 0;
+} // namespace mobi_cover_test_hooks
+#define MOBI_TEST_COUNT_OPEN() (++mobi_cover_test_hooks::open_count)
+#define MOBI_TEST_COUNT_READ(n)                                                \
+  do {                                                                         \
+    mobi_cover_test_hooks::bytes_read += (n);                                  \
+    if ((unsigned long long)(n) > mobi_cover_test_hooks::max_record_read)      \
+      mobi_cover_test_hooks::max_record_read = (n);                            \
+  } while (0)
+#else
+#define MOBI_TEST_COUNT_OPEN() ((void)0)
+#define MOBI_TEST_COUNT_READ(n) ((void)0)
+#endif
+
 namespace {
 
+// Bytes inspected per record while scanning for image signatures, and the
+// larger retry window for JPEGs whose SOF marker sits behind big EXIF/ICC.
+static const size_t kMobiCoverProbePrefixBytes = 16 * 1024;
+static const size_t kMobiCoverProbeRetryBytes = 256 * 1024;
+static const u32 kMobiAbsent = 0xFFFFFFFFu;
 static const size_t kMobiCoverRecordMaxBytes = 8 * 1024 * 1024;
 static const int kMobiCoverMaxDimension = 2048;
 static const std::string &kMobiCoverMetaCacheBaseDir = paths::GetCacheBaseDir();
@@ -73,6 +96,7 @@ public:
     fp_ = fopen(path_.c_str(), "rb");
     if (!fp_)
       return false;
+    MOBI_TEST_COUNT_OPEN();
     if (fseek(fp_, 0L, SEEK_END) != 0) {
       fclose(fp_);
       fp_ = NULL;
@@ -100,6 +124,7 @@ public:
       out->clear();
       return false;
     }
+    MOBI_TEST_COUNT_READ(len);
     return true;
   }
 
@@ -115,39 +140,56 @@ public:
       out->clear();
       return false;
     }
+    MOBI_TEST_COUNT_READ(len);
     return true;
   }
 
+  // Reads a whole record (bounded by kMobiCoverRecordMaxBytes). Nothing is
+  // cached: callers own the buffer, so at most the winning record stays alive.
   bool GetRecord(const std::vector<u32> &offsets, u32 record_idx,
-                 const std::vector<u8> **out) {
+                 std::vector<u8> *out) {
     if (!out || record_idx + 1 >= offsets.size())
       return false;
-    std::unordered_map<u32, std::vector<u8>>::const_iterator it =
-        record_cache_.find(record_idx);
-    if (it != record_cache_.end()) {
-      *out = &it->second;
-      return true;
-    }
+    return ReadRange(offsets[(size_t)record_idx],
+                     offsets[(size_t)record_idx + 1], out);
+  }
 
-    std::vector<u8> record;
-    if (!ReadRange(offsets[(size_t)record_idx], offsets[(size_t)record_idx + 1],
-                   &record)) {
+  // Reads at most max_bytes from the start of a record. *record_len receives
+  // the full record length.
+  bool ReadRecordPrefix(const std::vector<u32> &offsets, u32 record_idx,
+                        size_t max_bytes, std::vector<u8> *out,
+                        size_t *record_len) {
+    if (!out || record_idx + 1 >= offsets.size() || !EnsureOpen())
+      return false;
+    const u32 start = offsets[(size_t)record_idx];
+    const u32 end = offsets[(size_t)record_idx + 1];
+    if (end <= start || end > file_size_)
+      return false;
+    const size_t len = (size_t)(end - start);
+    if (record_len)
+      *record_len = len;
+    const size_t want = std::min(len, max_bytes);
+    out->resize(want);
+    if (fseek(fp_, (long)start, SEEK_SET) != 0 ||
+        fread(out->data(), 1, want, fp_) != want) {
+      out->clear();
       return false;
     }
-
-    std::pair<std::unordered_map<u32, std::vector<u8>>::iterator, bool> inserted =
-        record_cache_.insert(
-            std::make_pair(record_idx, std::vector<u8>()));
-    inserted.first->second.swap(record);
-    *out = &inserted.first->second;
+    MOBI_TEST_COUNT_READ(want);
     return true;
   }
+
+  struct ProbeEntry {
+    bool is_candidate;
+    MobiCoverCandidate cand;
+  };
+  // Memoized per-record probe results: each record is scanned at most once.
+  std::unordered_map<u32, ProbeEntry> probe_cache_;
 
 private:
   std::string path_;
   FILE *fp_;
   size_t file_size_;
-  std::unordered_map<u32, std::vector<u8>> record_cache_;
 };
 
 static void EnsureMobiCoverMetaCacheDirs() {
@@ -213,6 +255,7 @@ static bool TryDecodeCachedCoverMeta(Book *book, const std::string &mobipath,
   if (!DecodeAndScaleToCover(book, image, image_len))
     return false;
 
+#ifdef DSLIBRIS_DEBUG
   if (reporter) {
     char msg[224];
     snprintf(msg, sizeof(msg),
@@ -221,6 +264,9 @@ static bool TryDecodeCachedCoverMeta(Book *book, const std::string &mobipath,
              (unsigned)meta.width, (unsigned)meta.height);
     reporter->PrintStatus(msg);
   }
+#else
+  (void)reporter;
+#endif
   return true;
 }
 
@@ -276,9 +322,9 @@ static bool ParseMobiCoverHints(const u8 *rec0, size_t rec0_len,
   if (text_rec_count)
     *text_rec_count = mobi_cover_utils::ReadBE16(rec0 + 8);
   if (first_non_book_index)
-    *first_non_book_index = 0;
+    *first_non_book_index = kMobiAbsent;
   if (first_image_index)
-    *first_image_index = 0;
+    *first_image_index = kMobiAbsent;
   if (cover_offset)
     *cover_offset = UINT_MAX;
   if (thumb_offset)
@@ -294,15 +340,16 @@ static bool ParseMobiCoverHints(const u8 *rec0, size_t rec0_len,
   if (mobi_len < 0x20 || rec0_len < 16 + (size_t)mobi_len)
     return false;
 
-  if (mobi_len >= 0x84 && rec0_len >= 16 + (size_t)0x84 && first_non_book_index)
-    *first_non_book_index = mobi_cover_utils::ReadBE32(mobi + 0x80);
-  if (mobi_len >= 0x70 && rec0_len >= 16 + (size_t)0x70 && first_image_index)
-    *first_image_index = mobi_cover_utils::ReadBE32(mobi + 0x6C);
+  // Header field offsets are relative to the start of record 0 (the 16-byte
+  // PalmDOC header precedes the MOBI header). kMobiAbsent means unavailable.
+  u32 exth_flags = kMobiAbsent;
+  mobi_cover_utils::ParseMobiHeaderIndices(rec0, rec0_len, first_non_book_index,
+                                           first_image_index, &exth_flags);
 
-  // EXTH records (when bit 0x40 is set in EXTH flags at 0x80)
+  // EXTH records (when bit 0x40 is set in EXTH flags at rec0+0x80)
   if (mobi_len >= 0x84) {
-    u32 exth_flags = mobi_cover_utils::ReadBE32(mobi + 0x80);
-    const bool flagged_exth = (exth_flags & 0x40) != 0;
+    const bool flagged_exth =
+        exth_flags != kMobiAbsent && (exth_flags & 0x40) != 0;
     const u8 *exth = mobi + mobi_len;
     size_t remain = rec0_len - (size_t)(exth - rec0);
     const bool looks_like_exth =
@@ -340,6 +387,39 @@ static bool ParseMobiCoverHints(const u8 *rec0, size_t rec0_len,
   return true;
 }
 
+// Records that are known not to hold a cover image (index/skeleton/source
+// sections and the end-of-file marker).
+static bool IsKnownNonImageRecord(const u8 *data, size_t len) {
+  if (!data || len < 4)
+    return false;
+  static const char *const kTags[] = {"FLIS", "FCIS", "SRCS", "INDX",
+                                      "BOUN", "RESC"};
+  for (size_t i = 0; i < sizeof(kTags) / sizeof(kTags[0]); i++) {
+    if (!memcmp(data, kTags[i], 4))
+      return true;
+  }
+  return data[0] == 0xE9 && data[1] == 0x8E && data[2] == '\r' &&
+         data[3] == '\n';
+}
+
+static u32 ReadLE32(const u8 *p) {
+  return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+// A BMP is only accepted at the very start of a record with a believable
+// BITMAPFILEHEADER and DIB header size; a bare "BM" is far too common.
+static bool LooksLikeBmpHeader(const u8 *data, size_t len) {
+  if (len < 26 || data[0] != 'B' || data[1] != 'M')
+    return false;
+  const u32 file_size = ReadLE32(data + 2);
+  const u32 pixel_off = ReadLE32(data + 10);
+  const u32 dib_size = ReadLE32(data + 14);
+  if (file_size < 26 || pixel_off < 26 || pixel_off > file_size)
+    return false;
+  return dib_size == 12 || dib_size == 40 || dib_size == 52 || dib_size == 56 ||
+         dib_size == 64 || dib_size == 108 || dib_size == 124;
+}
+
 static bool IsImageSigAt(const u8 *data, size_t len, size_t off) {
   if (!data || off >= len)
     return false;
@@ -353,13 +433,15 @@ static bool IsImageSigAt(const u8 *data, size_t len, size_t off) {
   if (off + 6 <= len &&
       (!memcmp(data + off, "GIF87a", 6) || !memcmp(data + off, "GIF89a", 6)))
     return true; // GIF
-  if (off + 2 <= len && data[off] == 'B' && data[off + 1] == 'M')
+  if (off == 0 && LooksLikeBmpHeader(data, len))
     return true; // BMP
   return false;
 }
 
 static size_t FindImageStartOffset(const u8 *data, size_t len) {
   if (!data || len < 8)
+    return SIZE_MAX;
+  if (IsKnownNonImageRecord(data, len))
     return SIZE_MAX;
   if (IsImageSigAt(data, len, 0))
     return 0;
@@ -404,6 +486,53 @@ static float ScoreCoverCandidate(const MobiCoverCandidate &c) {
   return ratio_score + orientation_score + area_score + tiny_penalty;
 }
 
+static bool ProbeRecordUncached(MobiRecordReader *reader,
+                                const std::vector<u32> &offsets,
+                                u32 record_idx, MobiCoverCandidate *out) {
+  std::vector<u8> prefix;
+  size_t len = 0;
+  if (!reader->ReadRecordPrefix(offsets, record_idx, kMobiCoverProbePrefixBytes,
+                                &prefix, &len))
+    return false;
+  if (len < 32 || len > kMobiCoverRecordMaxBytes)
+    return false;
+
+  size_t image_off = FindImageStartOffset(prefix.data(), prefix.size());
+  if (image_off == SIZE_MAX)
+    return false;
+
+  int info_w = 0, info_h = 0, info_c = 0;
+  bool info_ok =
+      stbi_info_from_memory(prefix.data() + image_off,
+                            (int)(prefix.size() - image_off), &info_w, &info_h,
+                            &info_c) != 0;
+  // A JPEG SOF marker can sit behind a large EXIF/ICC block: retry once with
+  // a wider prefix before giving up.
+  if (!info_ok && prefix[image_off] == 0xFF && len > prefix.size()) {
+    if (!reader->ReadRecordPrefix(offsets, record_idx,
+                                  kMobiCoverProbeRetryBytes, &prefix, &len) ||
+        image_off >= prefix.size())
+      return false;
+    info_ok = stbi_info_from_memory(prefix.data() + image_off,
+                                    (int)(prefix.size() - image_off), &info_w,
+                                    &info_h, &info_c) != 0;
+  }
+  if (!info_ok)
+    return false;
+  if (info_w <= 0 || info_h <= 0 || info_w > kMobiCoverMaxDimension ||
+      info_h > kMobiCoverMaxDimension)
+    return false;
+
+  out->record_idx = record_idx;
+  out->image_off = image_off;
+  out->image_len = len - image_off;
+  out->width = info_w;
+  out->height = info_h;
+  out->score = ScoreCoverCandidate(*out);
+  return true;
+}
+
+// Memoized: each record is signature-scanned and stbi_info'd at most once.
 static bool ProbeRecordAsCoverCandidate(MobiRecordReader *reader,
                                         const std::vector<u32> &offsets,
                                         u32 record_idx,
@@ -413,37 +542,18 @@ static bool ProbeRecordAsCoverCandidate(MobiRecordReader *reader,
   if (record_idx >= offsets.size() - 1)
     return false;
 
-  const std::vector<u8> *record = NULL;
-  if (!reader->GetRecord(offsets, record_idx, &record) || !record)
+  std::unordered_map<u32, MobiRecordReader::ProbeEntry>::const_iterator it =
+      reader->probe_cache_.find(record_idx);
+  if (it == reader->probe_cache_.end()) {
+    MobiRecordReader::ProbeEntry entry;
+    memset(&entry.cand, 0, sizeof(entry.cand));
+    entry.is_candidate = ProbeRecordUncached(reader, offsets, record_idx,
+                                             &entry.cand);
+    it = reader->probe_cache_.insert(std::make_pair(record_idx, entry)).first;
+  }
+  if (!it->second.is_candidate)
     return false;
-
-  const size_t len = record->size();
-  if (len < 32 || len > kMobiCoverRecordMaxBytes)
-    return false;
-
-  const u8 *data = record->data();
-  size_t image_off = FindImageStartOffset(data, len);
-  if (image_off == SIZE_MAX)
-    return false;
-
-  const u8 *image = data + image_off;
-  size_t image_len = len - image_off;
-  if (image_len == 0 || image_len > (size_t)INT_MAX)
-    return false;
-
-  int info_w = 0, info_h = 0, info_c = 0;
-  if (stbi_info_from_memory(image, (int)image_len, &info_w, &info_h, &info_c) == 0)
-    return false;
-  if (info_w <= 0 || info_h <= 0 || info_w > kMobiCoverMaxDimension ||
-      info_h > kMobiCoverMaxDimension)
-    return false;
-
-  out->record_idx = record_idx;
-  out->image_off = image_off;
-  out->image_len = image_len;
-  out->width = info_w;
-  out->height = info_h;
-  out->score = ScoreCoverCandidate(*out);
+  *out = it->second.cand;
   return true;
 }
 
@@ -462,32 +572,11 @@ static u32 FindFirstImageRecordIndex(MobiRecordReader *reader,
     end_idx = start_idx + max_probe_records;
 
   for (u32 i = start_idx; i < end_idx; i++) {
-    const std::vector<u8> *record = NULL;
-    if (!reader->GetRecord(offsets, i, &record) || !record)
+    MobiCoverCandidate c;
+    if (!ProbeRecordAsCoverCandidate(reader, offsets, i, &c))
       continue;
-
-    const size_t len = record->size();
-    if (len < 32 || len > kMobiCoverRecordMaxBytes)
+    if (c.width < 48 || c.height < 48)
       continue;
-
-    const u8 *data = record->data();
-    size_t image_off = FindImageStartOffset(data, len);
-    if (image_off == SIZE_MAX)
-      continue;
-
-    const u8 *image = data + image_off;
-    size_t image_len = len - image_off;
-    if (image_len == 0 || image_len > (size_t)INT_MAX)
-      continue;
-
-    int info_w = 0, info_h = 0, info_c = 0;
-    if (stbi_info_from_memory(image, (int)image_len, &info_w, &info_h,
-                              &info_c) == 0)
-      continue;
-    if (info_w < 48 || info_h < 48 || info_w > kMobiCoverMaxDimension ||
-        info_h > kMobiCoverMaxDimension)
-      continue;
-
     return i;
   }
 
@@ -508,6 +597,10 @@ struct MobiCoverHints {
   u32 cover_offset = UINT_MAX;
   u32 thumb_offset = UINT_MAX;
   u32 kf8_boundary = UINT_MAX;
+
+  // True when the header declares no image records and offers no EXTH
+  // 201/202 hint: every record scan can be skipped.
+  bool no_images = false;
 
   bool has_kf8 = false;
   u32 kf8_text_rec_count = 0;
@@ -531,8 +624,10 @@ static int TryDecodeCoverFromMetaCache(Book *book, const std::string &mobipath,
   if (!mobi_cover_meta_cache::Load(meta_cache_path, &cached_meta))
     return -1;
   if (cached_meta.kind == mobi_cover_meta_cache::kNoCover) {
+#ifdef DSLIBRIS_DEBUG
     if (reporter)
       reporter->PrintStatus("MOBI: cover meta cache none");
+#endif
     return 5;
   }
   if (TryDecodeCachedCoverMeta(book, mobipath, cached_meta, reporter))
@@ -551,12 +646,11 @@ static bool ParseAllMobiCoverHints(MobiRecordReader *reader,
   if (!reader || !out)
     return false;
   out->rec_count = rec_count;
-  const std::vector<u8> *rec0_buf = NULL;
-  if (!reader->GetRecord(offsets, 0, &rec0_buf) || !rec0_buf ||
-      rec0_buf->empty())
+  std::vector<u8> rec0_buf;
+  if (!reader->GetRecord(offsets, 0, &rec0_buf) || rec0_buf.empty())
     return false;
-  const u8 *rec0 = rec0_buf->data();
-  const size_t rec0_len = rec0_buf->size();
+  const u8 *rec0 = rec0_buf.data();
+  const size_t rec0_len = rec0_buf.size();
   ParseMobiCoverHints(rec0, rec0_len, &out->text_rec_count,
                       &out->first_non_book_index, &out->first_image_index,
                       &out->cover_offset, &out->thumb_offset,
@@ -564,6 +658,22 @@ static bool ParseAllMobiCoverHints(MobiRecordReader *reader,
 
   if (out->text_rec_count >= rec_count)
     out->text_rec_count = rec_count - 1;
+
+  // 0xFFFFFFFF in first_image means "no image records". Without an EXTH
+  // 201/202 hint (and no KF8 section carrying its own header) there is
+  // nothing to find, so skip all record scans.
+  if (out->first_image_index == kMobiAbsent && out->cover_offset == UINT_MAX &&
+      out->thumb_offset == UINT_MAX && out->kf8_boundary == UINT_MAX) {
+    out->no_images = true;
+    return true;
+  }
+  // Treat unavailable / out-of-range header indices as "unknown" (0).
+  if (out->first_image_index == kMobiAbsent ||
+      out->first_image_index >= rec_count)
+    out->first_image_index = 0;
+  if (out->first_non_book_index == kMobiAbsent ||
+      out->first_non_book_index >= rec_count)
+    out->first_non_book_index = 0;
 
   // Some MOBI files leave first_image at 0 even when EXTH cover offsets are
   // present. Fall back to "first non-text record" as the inferred base.
@@ -583,6 +693,7 @@ static bool ParseAllMobiCoverHints(MobiRecordReader *reader,
   if (out->first_image_index == 0 && out->detected_first_image_index > 0)
     out->inferred_image_base = out->detected_first_image_index;
 
+#ifdef DSLIBRIS_DEBUG
   if (reporter) {
     char msg[288];
     snprintf(msg, sizeof(msg),
@@ -597,26 +708,35 @@ static bool ParseAllMobiCoverHints(MobiRecordReader *reader,
              (out->kf8_boundary == UINT_MAX) ? -1 : (int)out->kf8_boundary);
     reporter->PrintStatus(msg);
   }
+#else
+  (void)reporter;
+#endif
 
   // KF8 combo files: parse the boundary record's MOBI header too.
   if (out->kf8_boundary != UINT_MAX && out->kf8_boundary > 0 &&
       out->kf8_boundary < rec_count) {
     const u32 rec_start = offsets[(size_t)out->kf8_boundary];
     const u32 rec_end = offsets[(size_t)out->kf8_boundary + 1];
-    const std::vector<u8> *kf8_record = NULL;
+    std::vector<u8> kf8_record;
     if (rec_end > rec_start &&
-        reader->GetRecord(offsets, out->kf8_boundary, &kf8_record) &&
-        kf8_record) {
+        reader->GetRecord(offsets, out->kf8_boundary, &kf8_record)) {
       u32 kf8_nested = UINT_MAX;
       out->has_kf8 = ParseMobiCoverHints(
-          kf8_record->data(), kf8_record->size(), &out->kf8_text_rec_count,
+          kf8_record.data(), kf8_record.size(), &out->kf8_text_rec_count,
           &out->kf8_first_non_book, &out->kf8_first_image,
           &out->kf8_cover_offset, &out->kf8_thumb_offset, &kf8_nested);
       if (out->has_kf8) {
+        if (out->kf8_first_image == kMobiAbsent ||
+            out->kf8_first_image >= rec_count)
+          out->kf8_first_image = 0;
+        if (out->kf8_first_non_book == kMobiAbsent ||
+            out->kf8_first_non_book >= rec_count)
+          out->kf8_first_non_book = 0;
         out->kf8_inferred_base = out->kf8_first_image;
         if (out->kf8_inferred_base == 0 &&
             out->kf8_text_rec_count + 1 < rec_count)
           out->kf8_inferred_base = out->kf8_text_rec_count + 1;
+#ifdef DSLIBRIS_DEBUG
         if (reporter) {
           char msg[256];
           snprintf(msg, sizeof(msg),
@@ -633,6 +753,7 @@ static bool ParseAllMobiCoverHints(MobiRecordReader *reader,
                        : (int)out->kf8_thumb_offset);
           reporter->PrintStatus(msg);
         }
+#endif
       }
     }
   }
@@ -646,15 +767,18 @@ static bool TryDecodeCoverCandidate(Book *book, MobiRecordReader *reader,
                                     IStatusReporter *reporter) {
   if (!book || !reader || cand.record_idx >= offsets.size() - 1)
     return false;
-  const std::vector<u8> *record = NULL;
-  if (!reader->GetRecord(offsets, cand.record_idx, &record) || !record)
+  // Only the candidate actually being decoded is read in full; the buffer is
+  // released on return.
+  std::vector<u8> record;
+  if (!reader->GetRecord(offsets, cand.record_idx, &record))
     return false;
-  if (cand.image_off >= record->size())
+  if (cand.image_off >= record.size())
     return false;
-  const u8 *image = record->data() + cand.image_off;
-  size_t image_len = record->size() - cand.image_off;
+  const u8 *image = record.data() + cand.image_off;
+  size_t image_len = record.size() - cand.image_off;
   if (!DecodeAndScaleToCover(book, image, image_len))
     return false;
+#ifdef DSLIBRIS_DEBUG
   if (reporter) {
     char msg[224];
     snprintf(msg, sizeof(msg),
@@ -664,6 +788,9 @@ static bool TryDecodeCoverCandidate(Book *book, MobiRecordReader *reader,
              (int)cand.score);
     reporter->PrintStatus(msg);
   }
+#else
+  (void)reporter;
+#endif
   return true;
 }
 
@@ -674,8 +801,10 @@ int mobi_extract_cover(Book *book, const std::string &mobipath) {
     return 1;
 
   IStatusReporter *reporter = book->GetStatusReporter();
+#ifdef DSLIBRIS_DEBUG
   if (reporter)
     reporter->PrintStatus("MOBI: cover scan begin");
+#endif
 
   std::string meta_cache_path;
   BuildMobiCoverMetaCachePath(mobipath, &meta_cache_path);
@@ -712,6 +841,15 @@ int mobi_extract_cover(Book *book, const std::string &mobipath) {
   MobiCoverHints hints;
   if (!ParseAllMobiCoverHints(&reader, offsets, rec_count, reporter, &hints))
     return 4;
+
+  if (hints.no_images) {
+    SaveMobiCoverMetaMiss(meta_cache_path);
+#ifdef DSLIBRIS_DEBUG
+    if (reporter)
+      reporter->PrintStatus("MOBI: cover scan none (no image records)");
+#endif
+    return 5;
+  }
 
   // Expose hint fields under the names the scoring code below has always
   // used, so the formula-set call sites stay one-to-one with the original
@@ -872,6 +1010,7 @@ int mobi_extract_cover(Book *book, const std::string &mobipath) {
   };
 
   if (!meta_ranked.empty()) {
+#ifdef DSLIBRIS_DEBUG
     if (reporter) {
       // Log the top-5 by score before iterating, so a wrong winner is easy to
       // diagnose from the user's log without rebuilding with a deeper trace.
@@ -888,6 +1027,7 @@ int mobi_extract_cover(Book *book, const std::string &mobipath) {
         reporter->PrintStatus(meta_msg);
       }
     }
+#endif
     if (try_decode_ranked(meta_ranked))
       return 0;
   }
@@ -923,8 +1063,10 @@ int mobi_extract_cover(Book *book, const std::string &mobipath) {
     return 0;
 
   SaveMobiCoverMetaMiss(meta_cache_path);
+#ifdef DSLIBRIS_DEBUG
   if (reporter)
     reporter->PrintStatus("MOBI: cover scan none");
+#endif
   return 5;
 }
 
