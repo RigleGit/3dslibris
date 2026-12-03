@@ -29,6 +29,9 @@ public:
   unsigned ReleasableEnd(unsigned written) const;
   // True when at least one page buffer was actually freed.
   bool ReleasePages(unsigned end, int keep);
+  // Book error code (book_error.h) when a Failed result has a reason worth
+  // showing (DRM, KF8-only, corrupt header); 0 otherwise.
+  int FailureCode() const;
   // Uncompressed text length from record 0; 0 until the header was parsed.
   unsigned long long TextLength() const;
 

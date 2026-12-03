@@ -12,6 +12,8 @@ constexpr uint32_t kNullIndex = 0xFFFFFFFFu;
 
 struct MobiRecord0Header {
   uint16_t compression;
+  // PalmDOC encryption type: 0 none, 1 legacy Mobipocket, 2 Mobipocket DRM.
+  uint16_t encryption;
   uint32_t text_len;
   uint32_t text_rec_count;
   uint32_t encoding;
@@ -22,6 +24,8 @@ struct MobiRecord0Header {
   uint32_t num_huffcdic_records;
   uint32_t trailing_flags;
   uint32_t indx_index;
+  // MOBI header file version (6 = MOBI7/combo, 8 = KF8-only); 0 if absent.
+  uint32_t file_version;
 
   MobiRecord0Header();
 };

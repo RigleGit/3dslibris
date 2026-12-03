@@ -276,10 +276,10 @@ static bool DecodeTextRecord(const uint8_t *src, size_t src_len,
 } // namespace
 
 MobiRecord0Header::MobiRecord0Header()
-    : compression(0), text_len(0), text_rec_count(0), encoding(1252),
-      resource_start(0), title_offset(0), title_length(0),
+    : compression(0), encryption(0), text_len(0), text_rec_count(0),
+      encoding(1252), resource_start(0), title_offset(0), title_length(0),
       huffcdic_record_index(0), num_huffcdic_records(0), trailing_flags(0),
-      indx_index(kNullIndex) {}
+      indx_index(kNullIndex), file_version(0) {}
 
 bool ParseRecord0Header(const uint8_t *rec0, size_t rec0_len,
                         MobiRecord0Header *out) {
@@ -290,12 +290,15 @@ bool ParseRecord0Header(const uint8_t *rec0, size_t rec0_len,
   out->compression = ReadBE16(rec0 + 0);
   out->text_len = ReadBE32(rec0 + 4);
   out->text_rec_count = ReadBE16(rec0 + 8);
+  out->encryption = ReadBE16(rec0 + 12);
 
   if (rec0_len < 20 || memcmp(rec0 + 16, "MOBI", 4) != 0)
     return true;
 
   if (rec0_len >= 32)
     out->encoding = ReadBE32(rec0 + 28);
+  if (rec0_len >= 40)
+    out->file_version = ReadBE32(rec0 + 36);
   if (rec0_len >= 92) {
     out->title_offset = ReadBE32(rec0 + 84);
     out->title_length = ReadBE32(rec0 + 88);

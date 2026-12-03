@@ -4,6 +4,9 @@
 #include "formats/mobi/mobi_text_decode.h"
 #include "book/book.h"
 #include "test_assert.h"
+#include "formats/common/book_error.h"
+
+#include <string.h>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -151,9 +154,38 @@ void CheckFile(const std::string &path) {
   test::ExpectTrue("adopted read", a == b);
   close(fd);
 }
+// Builds record 0 for the rejection checks: PalmDOC header, MOBI header with
+// file version, and a three-record table so the header parser accepts it.
+unsigned char ParseSyntheticRecord0(uint16_t encryption, uint32_t version) {
+  std::string rec0(256, '\0');
+  rec0[1] = 2; // PalmDOC compression
+  rec0[11] = 1; // one text record
+  rec0[12] = (char)(encryption >> 8);
+  rec0[13] = (char)(encryption & 0xFF);
+  memcpy(&rec0[16], "MOBI", 4);
+  rec0[39] = (char)version;
+  mobi_parser_core::MobiHeaderInfo header;
+  header.offsets.push_back(0);
+  header.offsets.push_back(256);
+  header.offsets.push_back(512);
+  header.offsets.push_back(768);
+  return mobi_parser_core::ParseMobiHeaderRecord0(
+      (const unsigned char *)rec0.data(), rec0.size(), &header);
+}
+
+void CheckRejectsDrmAndKf8Only() {
+  test::ExpectEq("plain MOBI7 accepted", ParseSyntheticRecord0(0, 6), 0);
+  test::ExpectEq("DRM MOBI rejected", ParseSyntheticRecord0(2, 6),
+                 BOOK_ERR_PASSWORD);
+  test::ExpectEq("legacy DRM rejected", ParseSyntheticRecord0(1, 6),
+                 BOOK_ERR_PASSWORD);
+  test::ExpectEq("KF8-only rejected", ParseSyntheticRecord0(0, 8),
+                 BOOK_ERR_UNSUPPORTED);
+}
 } // namespace
 
 int main() {
+  CheckRejectsDrmAndKf8Only();
   const char *dir = getenv("TEST_MOBI_FIXTURE_DIR");
   test::ExpectTrue("fixture directory", dir != nullptr);
   DIR *d = opendir(dir);

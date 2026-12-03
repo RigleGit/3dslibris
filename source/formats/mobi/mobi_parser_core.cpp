@@ -61,6 +61,13 @@ u8 ParseMobiHeaderRecord0(const u8 *rec0, size_t rec0_len,
   mobi_record_decode::MobiRecord0Header rec0_header;
   if (!mobi_record_decode::ParseRecord0Header(rec0, rec0_len, &rec0_header))
     return 254;
+  // DRM text cannot be decoded. A KF8-only book (no MOBI7 part) keeps its text
+  // as SKEL/FRAG flows that this parser does not reconstruct; combo files keep
+  // a MOBI7 header (version 6) in record 0 and are read normally.
+  if (rec0_header.encryption != 0)
+    return BOOK_ERR_PASSWORD;
+  if (rec0_header.file_version >= 8)
+    return BOOK_ERR_UNSUPPORTED;
   header->compression = rec0_header.compression;
   header->text_len = rec0_header.text_len;
   header->text_rec_count = rec0_header.text_rec_count;

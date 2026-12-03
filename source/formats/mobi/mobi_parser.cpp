@@ -324,7 +324,9 @@ u8 ParseFile(Book *book, const char *path, const Hooks &hooks) {
       return BOOK_ERR_CANCELLED;
     result = prep.Step();
   } while (result == ReflowPreparation::Pending);
-  return result == ReflowPreparation::Complete ? 0 : 1;
+  if (result == ReflowPreparation::Complete)
+    return 0;
+  return prep.FailureCode() ? (u8)prep.FailureCode() : 1;
 }
 
 // Parser-only cooperative preparation. Persistence and residency are owned by
@@ -378,6 +380,7 @@ struct Preparation::State {
     Done
   } phase = Read;
   ReflowPreparation::Result result = ReflowPreparation::Pending;
+  int failure_code = 0;
   ~State() {
     if (fd >= 0)
       close(fd);
@@ -554,8 +557,10 @@ ReflowPreparation::Result Preparation::StepPhase() {
       s.phase = State::Header;
     }
   } else if (s.phase == State::Header) {
-    if (mobi_parser_core::ParseMobiHeader(s.raw, &s.header) != 0)
+    if (const u8 rc = mobi_parser_core::ParseMobiHeader(s.raw, &s.header)) {
+      s.failure_code = DescribeBookOpenError(rc) ? rc : 0;
       return s.result = ReflowPreparation::Failed;
+    }
     mobi_text_decode::ApplyEmbeddedTitle(s.book, s.raw, s.header);
     mobi_record_decode::MobiRecord0Header h;
     h.compression = s.header.compression;
@@ -698,10 +703,13 @@ ReflowPreparation::Result Preparation::StepStream() {
         if (rs != mobi_record_reader::RecordReader::Ok)
           return s.result = R::Failed;
         s.header.offsets = s.reader.Offsets();
-        if (s.header.offsets.size() < 3 ||
-            mobi_parser_core::ParseMobiHeaderRecord0(
-                (const u8 *)rec0.data(), rec0.size(), &s.header) != 0)
+        if (s.header.offsets.size() < 3)
           return s.result = R::Failed;
+        if (const u8 rc = mobi_parser_core::ParseMobiHeaderRecord0(
+                (const u8 *)rec0.data(), rec0.size(), &s.header)) {
+          s.failure_code = DescribeBookOpenError(rc) ? rc : 0;
+          return s.result = R::Failed;
+        }
         mobi_text_decode::ApplyEmbeddedTitleFromRecord0(
             s.book, (const u8 *)rec0.data(), rec0.size(), s.header);
       }
@@ -957,6 +965,9 @@ ReflowPreparation::Result Preparation::StepToc() {
   s.result = s.book->GetPageCount() ? ReflowPreparation::Complete
                                     : ReflowPreparation::Failed;
   return s.result;
+}
+int Preparation::FailureCode() const {
+  return state_ ? state_->failure_code : 0;
 }
 const char *Preparation::Label() const {
   if (!state_)

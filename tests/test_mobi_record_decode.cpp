@@ -73,6 +73,8 @@ void TestParseRecord0HeaderUsesWholeRecordOffsets() {
   ExpectEqU32("huffcdic_record_index", header.huffcdic_record_index, 0x21);
   ExpectEqU32("num_huffcdic_records", header.num_huffcdic_records, 3);
   ExpectEqU32("trailing_flags", header.trailing_flags, 7);
+  ExpectEqU32("encryption default", header.encryption, 0);
+  ExpectEqU32("file_version default", header.file_version, 0);
   ExpectEqU32("indx_index", header.indx_index, 0x28F);
 }
 
@@ -183,9 +185,33 @@ void TestBuildMergedTextWithHuffCdic() {
   ExpectEq("HUFF/CDIC decode", merged, "AAAAAAAA");
 }
 
+void TestParseRecord0HeaderReadsEncryptionAndVersion() {
+  std::string rec0(248, '\0');
+  WriteBE16(&rec0, 0, 2);
+  WriteBE16(&rec0, 12, 2);
+  memcpy(&rec0[16], "MOBI", 4);
+  WriteBE32(&rec0, 36, 8);
+  mobi_record_decode::MobiRecord0Header header;
+  Expect(mobi_record_decode::ParseRecord0Header((const uint8_t *)rec0.data(),
+                                                rec0.size(), &header),
+         "ParseRecord0Header should succeed");
+  ExpectEqU32("encryption", header.encryption, 2);
+  ExpectEqU32("file_version", header.file_version, 8);
+
+  // PalmDOC without a MOBI header still reports the PalmDOC encryption field.
+  std::string palm(16, '\0');
+  WriteBE16(&palm, 12, 1);
+  Expect(mobi_record_decode::ParseRecord0Header((const uint8_t *)palm.data(),
+                                                palm.size(), &header),
+         "ParseRecord0Header PalmDOC should succeed");
+  ExpectEqU32("palmdoc encryption", header.encryption, 1);
+  ExpectEqU32("palmdoc file_version", header.file_version, 0);
+}
+
 } // namespace
 
 int main() {
+  TestParseRecord0HeaderReadsEncryptionAndVersion();
   TestParseRecord0HeaderUsesWholeRecordOffsets();
   TestTrailingEntryHelpers();
   TestBuildMergedTextWithTrailingFlags();
