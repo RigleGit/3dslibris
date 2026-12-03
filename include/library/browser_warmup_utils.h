@@ -101,6 +101,11 @@ inline bool IsPermanentCoverFailure(int rc) {
   return rc == 3 || rc == 8;
 }
 
+// mobi_parser::ExtractCover: 5 = the book has no usable cover image.
+inline bool IsDefinitiveMobiNoCover(int rc) {
+  return rc == 5;
+}
+
 // fb2_extract_cover: 3 = no cover id in the document, 5 = its binary is
 // missing. Both are properties of the file; other codes may be transient.
 inline bool IsDefinitiveFb2NoCover(int rc) {

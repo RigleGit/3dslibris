@@ -266,6 +266,34 @@ static void TestAbsentMarker() {
     Expect(result.status==library_cover::Status::Error && absent_writes==0 && fb2.coverAttempts==1,
            "FB2 parse or decode failures stay retryable and unrecorded");
   }
+  // MOBI reports "no cover" with 5 (cached by the extractor); 2/4 may be transient.
+  Book mobi{BookContext()};
+  mobi.format=FORMAT_XHTML; mobi.filename="novel.mobi";
+  expected_extraction_book=&mobi; expected_extraction_path="/library/novel.mobi";
+  extraction_rc=5; extraction_calls=0; absent_writes=0; absent_marked=false; mobi.coverAttempts=0;
+  result=library_cover::Prepare(&mobi,"/library/novel.mobi",false,false);
+  Expect(result.status==library_cover::Status::Absent && absent_writes==1 && mobi.coverAttempts==3,
+         "MOBI without a cover is recorded as absent");
+  for(int code : {2,4,6}) {
+    extraction_rc=code; extraction_calls=0; absent_writes=0; absent_marked=false; mobi.coverAttempts=0;
+    result=library_cover::Prepare(&mobi,"/library/novel.mobi",false,false);
+    Expect(result.status==library_cover::Status::Error && absent_writes==0 && mobi.coverAttempts==1,
+           "MOBI parse or decode failures stay retryable and unrecorded");
+  }
+  // PDF encrypted (3) / too complex (8) are properties of the file: persist them.
+  Book pdf{BookContext()};
+  pdf.format=FORMAT_PDF; pdf.filename="locked.pdf";
+  expected_extraction_book=&pdf; expected_extraction_path="/library/locked.pdf";
+  for(int code : {3,8}) {
+    extraction_rc=code; extraction_calls=0; absent_writes=0; absent_marked=false; pdf.coverAttempts=0;
+    result=library_cover::Prepare(&pdf,"/library/locked.pdf",false,false);
+    Expect(result.status==library_cover::Status::Absent && absent_writes==1 && pdf.coverAttempts==3,
+           "PDF permanent failures write the absent marker");
+  }
+  extraction_rc=6; extraction_calls=0; absent_writes=0; absent_marked=false; pdf.coverAttempts=0;
+  result=library_cover::Prepare(&pdf,"/library/locked.pdf",false,false);
+  Expect(result.status==library_cover::Status::Error && absent_writes==0 && pdf.coverAttempts==1,
+         "PDF transient failures are not recorded");
   expected_extraction_book=nullptr;
   puts("PASS: absent-cover marker skips repeated extraction without hiding errors");
 }

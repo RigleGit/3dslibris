@@ -70,6 +70,16 @@ Result Prepare(Book *book,const std::string &path,bool is_new,bool selected,bool
     cover_cache::MarkAbsent(book,path);
     return {Status::Absent,0,true};
   }
+  const bool mobi=book->format==FORMAT_XHTML && HasExtCI(book->GetFileName(),".mobi");
+  // MOBI rc 5 = no cover; PDF/XPS rc 3/8 = encrypted/too complex. All are
+  // properties of the file, so persist them rather than retrying every session.
+  const bool permanent=(mobi && browser_warmup_utils::IsDefinitiveMobiNoCover(rc)) ||
+                       (book->format==FORMAT_PDF && browser_warmup_utils::IsPermanentCoverFailure(rc));
+  if(permanent && !adjacent && !book->IsBrowserFolder()) {
+    book->coverAttempts=cover_cache::kMaxAttempts;
+    cover_cache::MarkAbsent(book,path);
+    return {Status::Absent,0,true};
+  }
   if(rc!=0) {
     if(book->IsBrowserFolder() || (book->format==FORMAT_PDF && browser_warmup_utils::IsPermanentCoverFailure(rc))) book->coverAttempts=cover_cache::kMaxAttempts;
     else ++book->coverAttempts;
