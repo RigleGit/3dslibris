@@ -18,6 +18,9 @@ extern "C" {
 #include "mupdf/pdf.h"
 }
 
+// Largest RGB565 bitmap RenderMuPdfBitmap will allocate (16M px = 32 MB).
+static const size_t kMaxRgb565OutputPixels = 16u * 1024u * 1024u;
+
 // Heap growth across the most recent display-list build: a conservative
 // estimate (it also counts fonts/images the build pulled into the store).
 static size_t g_last_display_list_bytes = 0;
@@ -451,6 +454,9 @@ bool RenderMuPdfBitmap(fz_context *ctx, fz_document *doc, int page_index,
         if (!out->native_pixels)
           fz_throw(ctx, FZ_ERROR_SYSTEM, "optional RGB565 allocation failed");
       } else {
+        // vector growth aborts under -fno-exceptions; refuse absurd sizes.
+        if (output_pixels > kMaxRgb565OutputPixels)
+          fz_throw(ctx, FZ_ERROR_SYSTEM, "pdf bitmap too large");
         out->pixels.resize(output_pixels);
       }
       DBG_LOGF_CAT(
