@@ -67,3 +67,33 @@ for compression, name in ((1, 'raw.mobi'), (2, 'palmdoc.mobi')):
 (folder / 'cache').mkdir()
 
 (folder / 'lookahead.mobi').write_bytes(build_book(1, ('<html><body><p>' + 'lookahead ' * 6000 + '<br/>FINALLOOKAHEAD</p></body></html>').encode()))
+
+
+def build_midpara_markup():
+    """MOBI7 whose second chapter opens in the middle of one long paragraph.
+
+    Every page the paragraph fills shares the paragraph's start cursor, so the
+    TOC position of "Chapter Two" lies inside a multi-page run of pages.
+    """
+    front = ('<html><body><nav><a filepos="0000000000">Chapter One</a>'
+             '<a filepos="0000000001">Chapter Two</a>'
+             '<a filepos="0000000002">Chapter Three</a>'
+             '<a filepos="0000000003">Chapter Four</a></nav>')
+    head = '<h1>Chapter One</h1><p>' + ' '.join(
+        'ALPHA%04d' % i for i in range(1, 5000)) + ' '
+    chapter2 = '<b>Chapter Two</b> MIDCHAPTER ' + ' '.join(
+        'BETA%04d' % i for i in range(1, 3000)) + '</p>'
+    chapter3 = '<h1>Chapter Three</h1><p>' + ' '.join(
+        'GAMMA%04d' % i for i in range(1, 400)) + '</p>'
+    chapter4 = '<h1>Chapter Four</h1><p>' + ' '.join(
+        'DELTA%04d' % i for i in range(1, 100)) + '</p></body></html>'
+    off1 = len(front.encode('utf-8'))
+    off2 = off1 + len(head.encode('utf-8'))
+    off3 = off2 + len(chapter2.encode('utf-8'))
+    off4 = off3 + len(chapter3.encode('utf-8'))
+    for n, off in enumerate((off1, off2, off3, off4)):
+        front = front.replace('000000000%d' % n, '%010d' % off, 1)
+    return (front + head + chapter2 + chapter3 + chapter4).encode('utf-8')
+
+
+(folder / 'midpara.mobi').write_bytes(build_book(1, build_midpara_markup()))

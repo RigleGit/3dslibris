@@ -2172,8 +2172,8 @@ static void TestSharedReflowPreparation() {
       WriteFileBytes(source,migration_source);utime(source.c_str(),&migration_times);
       test::ExpectTrue("restart v28 migration",prep.Begin(&book,source,512*1024));
       while(prep.Step()==ReflowPreparation::Pending) {}
-      test::ExpectTrue("v28 becomes resident v29",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
-      test::ExpectEq("published cache is v29",(unsigned char)ReadFileBytes(file)[4],29);
+      test::ExpectTrue("v28 becomes resident v30",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
+      test::ExpectEq("published cache is v30",(unsigned char)ReadFileBytes(file)[4],30);
       book.Close();
     }
     // Cancel a fresh layout after it has produced pages; the original cache survives.
@@ -2774,6 +2774,93 @@ void TestKf8Reading() {
   printf("PASS: KF8/AZW3 text, chapters, image, cover, cache key and corrupt files\n");
 }
 
+
+// A chapter whose TOC position lies inside a paragraph that fills several
+// pages: all those pages share the paragraph's start cursor, so the chapter
+// must be placed by its offset inside the run, on both tiers (MOBI7).
+int FirstPageWithText(const PageData &pages, const char *needle) {
+  const size_t n = strlen(needle);
+  for (size_t p = 0; p < pages.size(); ++p)
+    for (size_t i = 0; i + n <= pages[p].size(); ++i) {
+      size_t k = 0;
+      while (k < n && pages[p][i + k] == (u32)(unsigned char)needle[k])
+        ++k;
+      if (k == n)
+        return (int)p;
+    }
+  return -1;
+}
+
+void TestMobi7ChapterInsideMultiPageParagraph() {
+  const char *folder = getenv("TEST_MOBI_READING_DIR");
+  test::ExpectTrue("MOBI fixture folder supplied", folder != nullptr);
+  const std::string cache_dir = std::string(folder) + "/cache-midpara";
+  mkdir(cache_dir.c_str(), 0777);
+  mobi_page_cache::SetCacheDirForTest(cache_dir.c_str());
+  const std::string path = std::string(folder) + "/midpara.mobi";
+  for (int stream = 0; stream < 2; ++stream) {
+    const StreamOutcome o = OpenMobiTier(path, stream != 0, false, path + ".scratch");
+    const char *tier = stream ? "stream" : "safe";
+    test::ExpectEq((std::string(tier) + ": midpara opens").c_str(), o.result, 0);
+    const int marker = FirstPageWithText(o.pages, "MIDCHAPTER");
+    test::ExpectTrue((std::string(tier) + ": paragraph spans several pages").c_str(),
+                     marker >= 3);
+    test::ExpectEq((std::string(tier) + ": midpara chapters").c_str(),
+                   (int)o.chapters.size(), 4);
+    if (o.chapters.size() == 4) {
+      // Chapter One's heading opens the same long chunk as the paragraph that
+      // follows; it belongs on the page where that chunk starts.
+      const int first = FirstPageWithText(o.pages, "ALPHA0001");
+      test::ExpectTrue((std::string(tier) + ": chapter one at its heading page").c_str(),
+                       first >= 0 && (o.chapters[0].page == first ||
+                                      o.chapters[0].page + 1 == first));
+      test::ExpectTrue((std::string(tier) + ": chapter two at its heading page").c_str(),
+                       o.chapters[1].page == marker || o.chapters[1].page + 1 == marker);
+    }
+  }
+  // A cache written by the previous release holds the old chapter pages: it
+  // must be rejected and rebuilt once, and the rebuilt one must be reused.
+  {
+    Text text;
+    CancelReporter reporter;
+    BookContext ctx;
+    ctx.text = &text;
+    ctx.status_reporter = &reporter;
+    for (const std::string &old : CacheFiles(cache_dir))
+      remove(old.c_str());
+    int chapter_two[3] = {-1, -1, -1};
+    std::string cache_file;
+    for (int pass = 0; pass < 3; ++pass) {
+      if (pass == 2) {
+        // Pretend the file is the previous indexed version.
+        std::string bytes = ReadFileBytes(cache_file);
+        test::ExpectEq("rebuilt cache is the new indexed version",
+                       (unsigned char)bytes[4], 30);
+        bytes[4] = 29;
+        WriteFileBytes(cache_file, bytes);
+      }
+      Book book(ctx);
+      book.SetFolderName(folder);
+      book.SetFileName("midpara.mobi");
+      test::ExpectEq("midpara opens", book_parser::Open(&book), 0);
+      if (book.GetChapters().size() == 4)
+        chapter_two[pass] = book.GetChapters()[1].page;
+      book.Close();
+      const std::vector<std::string> files = CacheFiles(cache_dir);
+      test::ExpectEq("one cache file", (int)files.size(), 1);
+      if (files.size() == 1)
+        cache_file = files[0];
+    }
+    test::ExpectTrue("cold, warm and re-prepared chapter pages agree",
+                     chapter_two[0] >= 0 && chapter_two[0] == chapter_two[1] &&
+                         chapter_two[1] == chapter_two[2]);
+    test::ExpectEq("stale cache rebuilt at the new version",
+                   (unsigned char)ReadFileBytes(cache_file)[4], 30);
+  }
+  mobi_page_cache::SetCacheDirForTest(nullptr);
+  printf("PASS: MOBI7 chapter inside a multi-page paragraph, both tiers\n");
+}
+
 int main(int argc, char **argv) {
   if(argc==2) {
     if(std::string(argv[1])=="mobi-lookahead") TestMobiLookaheadEnd();
@@ -2792,6 +2879,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="mobi-diagnostics") TestMobiParseCloseCachedReopenAndRecovery();
     else if(std::string(argv[1])=="mobi-stream") TestMobiStreamIdentity();
     else if(std::string(argv[1])=="kf8") TestKf8Reading();
+    else if(std::string(argv[1])=="mobi7-midpara") TestMobi7ChapterInsideMultiPageParagraph();
     else if(std::string(argv[1])=="stream-persistence") TestStreamPersistenceFailure();
     else if(std::string(argv[1])=="page-alignment") {
       TestPageAlignmentRedrawMeasurements();
@@ -2832,6 +2920,7 @@ int main(int argc, char **argv) {
   TestCancelledOpenAndRecovery();
   TestMobiParseCloseCachedReopenAndRecovery();
   TestKf8Reading();
+  TestMobi7ChapterInsideMultiPageParagraph();
   TestEpubInterruptedSpineAndRecovery();
   TestEpubXmlRecoveryAndZipFailure();
   TestWarmEpubTocRepairIsDeferred();

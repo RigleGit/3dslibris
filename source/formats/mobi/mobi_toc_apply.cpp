@@ -292,6 +292,7 @@ size_t BuildChaptersFromStructuredToc(
       *direct_out = 0;
     return 0;
   }
+  session.SetRunInterpolation(true);
   while (!session.Step()) {
   }
   if (direct_out)

@@ -444,12 +444,20 @@ bool Preparation::ReleasePages(unsigned end, int keep) {
   for (unsigned p = s.released; p < end && p < s.book->GetPageCount(); ++p) {
     if ((int)p == keep)
       continue;
-    // Needed when some entry maps to a page within four of this one.
+    // Needed when some entry maps to a page within four of this one. An entry
+    // inside a multi-page chunk may land on any page of that chunk's run, so
+    // the upper bound is the first cursor past the run holding page p + 4.
     bool needed = false;
     if (!s.toc_text_pos.empty() && p < cursor.size()) {
       const u32 low = cursor[p >= 4 ? p - 4 : 0];
-      const unsigned high_page = p + 5;
-      const u32 high = high_page < cursor.size() ? cursor[high_page] : 0xffffffffu;
+      const unsigned probe_page = p + 4;
+      u32 high = 0xffffffffu;
+      if (probe_page < cursor.size()) {
+        const std::vector<u32>::const_iterator past = std::upper_bound(
+            cursor.begin() + probe_page, cursor.end(), cursor[probe_page]);
+        if (past != cursor.end())
+          high = *past;
+      }
       const std::vector<u32>::const_iterator it = std::lower_bound(
           s.toc_text_pos.begin(), s.toc_text_pos.end(), low);
       needed = it != s.toc_text_pos.end() && *it < high;
@@ -982,7 +990,7 @@ ReflowPreparation::Result Preparation::StepToc() {
                        &s.deferred.text_cursor_per_page, build))
         return s.result = ReflowPreparation::NoMemory;
       s.toc.SetPageLines(&s.page_lines);
-      s.toc.SetRunInterpolation(s.header.kf8);
+      s.toc.SetRunInterpolation(true);
       s.toc_started = true;
     }
     if (!s.toc.Step())
