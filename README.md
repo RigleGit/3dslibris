@@ -24,7 +24,7 @@ Nintendo 3DS homebrew ebook and manga reader based on the original Nintendo DS p
 - Reads ebooks and manga on Nintendo 3DS hardware and Azahar.
 - Library browser with folders, grid and list views, sorting options, custom covers, and touch navigation.
 - Six reading themes with matching splash screens and reader gradients.
-- Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `DOCX`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ` and `XPS`.
+- Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `DOCX`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ`, `XPS` and `DjVu` (`.djvu`, `.djv`; single-file documents).
 - `EPUB` reflow with TOC support, bookmarks, `go to page`, cached pagination, and broad inline/block formatting support.
 - Word and phrase search in reflowable books, with whole-word matching and next/previous results.
 - Zoom and pan illustrations in EPUB, MOBI and FB2, with pad and touch controls.
@@ -157,6 +157,7 @@ Experimental or best-effort:
 - `PDF`: viewer mode with zoomed reading area and full-page preview.
 - `CBZ`: viewer mode for manga and image-based books, with natural page ordering and chapter navigation from `ComicInfo.xml` when available.
 - `XPS`: viewer mode with the same fixed-layout reader controls.
+- `DjVu` (`.djvu`, `.djv`): scanned books in the CBZ viewer with zoom, pan and page navigation. Only single-file (bundled) documents open; multi-file DjVu is not supported.
 
 ## Reading Manga and Comics
 
