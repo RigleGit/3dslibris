@@ -24,6 +24,14 @@ Local changes
   libdjvu/GURL.cpp      expand_name() (under __3DS__) accepts libctru device
                         paths such as "sdmc:/dir/file" as absolute instead of
                         prefixing the working directory.
+  libdjvu/DataPool.cpp  OpenFiles::stream_released() parks the last stream no
+                        pool uses any more (idle_file) instead of closing it,
+                        and request_stream() reuses it for the same URL.
+                        Without this every component read of a bundled
+                        document reopened the book file (30 to 170 fopen calls
+                        per page, each an SD file open on the 3DS).
+                        OpenFiles::close_all() (run by ddjvu_cache_clear)
+                        releases it.
   No other source file is modified.
 
 Build

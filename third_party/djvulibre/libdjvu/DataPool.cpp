@@ -131,6 +131,9 @@ private:
    static OpenFiles	* global_ptr;
 
    GPList<DataPool::OpenFiles_File>		files_list;
+   // 3dslibris: the last stream no pool uses any more stays open here, so a
+   // page decode does not reopen the book file for every component.
+   GP<DataPool::OpenFiles_File>		idle_file;
    GCriticalSection	files_lock;
 public:
    static OpenFiles	* get(void);
@@ -259,6 +262,20 @@ DataPool::OpenFiles::request_stream(const GURL &url, GP<DataPool> pool)
       }
    }
 
+   if (!file && idle_file)
+   {
+      if (idle_file->url==url)
+         file=idle_file;
+      else
+         idle_file=0;
+      if (file)
+      {
+         // Reuse the parked stream (3dslibris).
+         idle_file=0;
+         files_list.append(file);
+      }
+   }
+
       // No? Open the stream, but check, that there are not
       // too many streams open
    if (!file)
@@ -286,7 +303,11 @@ DataPool::OpenFiles::stream_released(GP<ByteStream> &stream, GP<DataPool> pool)
      GP<DataPool::OpenFiles_File> f=files_list[dpos];
      if ((ByteStream *)(f->stream) == (ByteStream *)stream)
        if (f->del_pool(pool)==0)
+       {
+         // 3dslibris: park the unused stream instead of closing it.
+         idle_file=f;
          files_list.del(dpos);
+       }
    }
 }
 
@@ -301,6 +322,7 @@ DataPool::OpenFiles::close_all(void)
   DEBUG_MAKE_INDENT(3);
   GCriticalSectionLock lock(&files_lock);
   files_list.empty();
+  idle_file=0;
 }
 
 //****************************************************************************
