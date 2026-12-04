@@ -24,7 +24,7 @@ Nintendo 3DS homebrew ebook and manga reader based on the original Nintendo DS p
 - Reads ebooks and manga on Nintendo 3DS hardware and Azahar.
 - Library browser with folders, grid and list views, sorting options, custom covers, and touch navigation.
 - Six reading themes with matching splash screens and reader gradients.
-- Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ` and `XPS`.
+- Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `DOCX`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ` and `XPS`.
 - `EPUB` reflow with TOC support, bookmarks, `go to page`, cached pagination, and broad inline/block formatting support.
 - Word and phrase search in reflowable books, with whole-word matching and next/previous results.
 - Zoom and pan illustrations in EPUB, MOBI and FB2, with pad and touch controls.
@@ -149,6 +149,7 @@ Good support:
 - `Markdown` (`.md` and `.markdown`): headings, emphasis, lists, blockquotes, and code spans in the reflowable reader.
 - `RTF`
 - `ODT`
+- `DOCX`: text, headings as chapters, lists and tables; no pictures or text styles yet.
 
 Experimental or best-effort:
 
@@ -175,7 +176,7 @@ If 3dslibris crashes, include as much of the following as possible when opening 
 - **Install type:** `.3dsx` or `.cia`
 - **Console model:** Old 3DS, New 3DS, 2DS, New 2DS XL, etc.
 - **Luma3DS version** and system version/region if relevant
-- **Book format:** EPUB, PDF, CBZ, MOBI, AZW3, FB2, TXT, Markdown, RTF, ODT, XPS
+- **Book format:** EPUB, PDF, CBZ, MOBI, AZW3, FB2, TXT, Markdown, RTF, ODT, DOCX, XPS
 - **Steps to reproduce**
 - **Crash dump, log file, or screenshots** if available
 
