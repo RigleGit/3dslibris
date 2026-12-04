@@ -158,6 +158,24 @@ Experimental or best-effort:
 - `CBZ`: viewer mode for manga and image-based books, with natural page ordering and chapter navigation from `ComicInfo.xml` when available.
 - `XPS`: viewer mode with the same fixed-layout reader controls.
 
+## Reading Manga and Comics
+
+`CBZ` is the recommended format for manga and comics. Each page is a JPEG or PNG image that the 3DS decodes when you turn to it, and on a New 3DS most of a page turn is spent decoding the image, so the way the images are encoded matters.
+
+- **Prefer baseline JPEG over progressive JPEG.** Many digital releases use progressive JPEG. Progressive pages take longer to decode on the 3DS, and that time is spent on every page turn. To check a page, run `file page.jpg`: it reports `progressive` or `baseline`.
+- **Convert without losing quality.** `jpegtran` (part of libjpeg-turbo) rewrites progressive JPEGs as baseline without re-compressing them, so the pixels stay exactly the same. The files grow slightly, typically by a few percent. On macOS or Linux:
+
+  ```sh
+  book="My Manga 01.cbz"
+  mkdir pages && unzip -q "$book" -d pages
+  find pages -type f \( -iname '*.jpg' -o -iname '*.jpeg' \) | while IFS= read -r f; do
+    jpegtran -copy none -optimize -outfile "$f.tmp" "$f" && mv "$f.tmp" "$f"
+  done
+  (cd pages && zip -q -0 -r "../${book%.cbz}-baseline.cbz" .)
+  ```
+
+  This keeps every file in the archive, including `ComicInfo.xml`, and stores the pages uncompressed (`zip -0`): JPEG images do not get smaller in a ZIP, so compressing them only adds work when a page is read.
+
 ## Limitations
 
 - No DRM support. DRM-protected Kindle books show an error instead of opening.
