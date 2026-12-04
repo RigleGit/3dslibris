@@ -17,6 +17,11 @@ struct CbzDecodedPage {
 };
 
 const char *GetLastCbzDecodeError();
+// Output size DecodeCbz* uses for a source of src_width x src_height at the
+// zoom index (fit to the target box, never above the source size).
+void ComputeCbzDecodeTarget(int src_width, int src_height, int zoom_index,
+                            int target_width, int target_height,
+                            int *out_width, int *out_height);
 bool DecodeCbzPageImage(const std::vector<unsigned char> &bytes,
                         int max_zoom_index, int target_width,
                         int target_height, CbzDecodedPage *out);

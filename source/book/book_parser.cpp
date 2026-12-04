@@ -5,6 +5,7 @@
 #include "book/book_parse_deps.h"
 #include "formats/cbz/cbz_parser.h"
 #include "formats/docx/docx_parser.h"
+#include "formats/djvu/djvu_parser.h"
 #include "formats/common/book_error.h"
 #include "formats/common/book_meta_cache.h"
 #include "formats/common/library_metadata.h"
@@ -108,6 +109,14 @@ uint8_t ParseCbz(Book *book, const char *path, bool) {
   return cbz_parser::Parse(book, path);
 }
 
+bool CanParseDjvu(Book *book, bool fulltext) {
+  return fulltext && book_ext_utils::IsDjvu(book->GetFileName());
+}
+
+uint8_t ParseDjvu(Book *book, const char *path, bool) {
+  return djvu_parser::Parse(book, path);
+}
+
 bool CanParseFb2(Book *book, bool fulltext) {
   return fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
 }
@@ -126,6 +135,7 @@ static const BookParserEntry kBookParsers[] = {
     {"mobi", CanParseMobi, ParseMobi},
     {"pdf", CanParsePdf, ParsePdf},
     {"cbz", CanParseCbz, ParseCbz},
+    {"djvu", CanParseDjvu, ParseDjvu},
     {"fb2", CanParseFb2, ParseFb2},
 };
 

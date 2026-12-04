@@ -27,6 +27,9 @@ format_t DetectBookFormat(const char *filename) {
   if (HasExtCI(filename, ".cbz"))
     return CbzSupportEnabled() ? FORMAT_CBZ
                                : FORMAT_UNDEF;
+  // DjVu pages are shown by the fixed-layout CBZ viewer.
+  if (book_ext_utils::IsDjvu(filename))
+    return FORMAT_CBZ;
   if (book_ext_utils::IsFb2Family(filename) || HasExtCI(filename, ".txt") ||
       HasExtCI(filename, ".md") || HasExtCI(filename, ".markdown") ||
       HasExtCI(filename, ".rtf") || HasExtCI(filename, ".odt") ||

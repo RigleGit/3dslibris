@@ -141,6 +141,48 @@ EOF
   done
 }
 
+# Host build of the vendored DjVuLibre decoder, cached in TEST_OUTDIR.
+# Unlike the app (-fno-exceptions) libdjvu needs C++ exceptions, so it is
+# compiled separately and linked into the tests that exercise DjVu.
+# Prints the archive path; DJVU_HOST_LDLIBS holds the extra link libraries.
+DJVU_HOST_LDLIBS="-lpthread"
+if [ "$(uname -s)" = Darwin ]; then
+  DJVU_HOST_LDLIBS="-lpthread -framework CoreFoundation"
+fi
+build_djvu_host_lib() {
+  local dir="$TEST_OUTDIR/djvu-host"
+  local archive="$dir/libdjvu.a"
+  local src="$TEST_ROOT/third_party/djvulibre"
+  mkdir -p "$dir"
+  if [ ! -f "$archive" ]; then
+    local -a flags
+    flags=()
+    while IFS= read -r flag; do
+      [ -n "$flag" ] || continue
+      flags+=("$flag")
+    done <<DJVUFLAGS
+$(split_flags "${CXXFLAGS:-}")
+DJVUFLAGS
+    local f name
+    for f in "$src"/libdjvu/*.cpp; do
+      name="$(basename "$f" .cpp)"
+      "$CXX_BIN" -std=gnu++11 ${flags[@]+"${flags[@]}"} -fexceptions -w -O1 \
+        -DHAVE_CONFIG_H -I"$src" -I"$src/libdjvu" -c "$f" -o "$dir/$name.o" &
+      # Keep at most 8 compiles in flight.
+      while [ "$(jobs -r | wc -l)" -ge 8 ]; do sleep 0.1; done
+    done
+    wait
+    if [ "$(ls "$dir"/*.o | wc -l)" -ne "$(ls "$src"/libdjvu/*.cpp | wc -l)" ]; then
+      echo "djvulibre host build failed" >&2
+      return 1
+    fi
+    rm -f "$archive.tmp"
+    ar rcs "$archive.tmp" "$dir"/*.o
+    mv "$archive.tmp" "$archive"
+  fi
+  printf '%s\n' "$archive"
+}
+
 build_test() {
   local name="$1"
   shift

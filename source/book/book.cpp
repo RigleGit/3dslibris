@@ -691,7 +691,7 @@ bool Book::IsFixedLayout() const {
 
 const char *Book::GetFixedLayoutLabel() const {
   if (IsCbz())
-    return "CBZ";
+    return cbz_state && cbz_state->djvu ? "DJVU" : "CBZ";
   if (IsPdf() && mupdf_state) {
     return app_flow_utils::GetMuPdfDocumentLabel(mupdf_state->document_kind);
   }

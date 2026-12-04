@@ -6,6 +6,7 @@
 #include "formats/cbz/cbz_parser.h"
 #include "formats/mobi/mobi_parser.h"
 #include "formats/docx/docx_parser.h"
+#include "formats/djvu/djvu_parser.h"
 #include "formats/odt/odt_parser.h"
 #include "formats/pdf/pdf_parser.h"
 
@@ -42,4 +43,11 @@ uint8_t Index(Book *, const char *) { return 1; }
 int ExtractCover(Book *, const std::string &) { return -1; }
 } // namespace cbz_parser
 
+#endif
+
+#ifndef DSLIBRIS_REAL_DJVU_TEST
+namespace djvu_parser {
+uint8_t Parse(Book *, const char *) { return 1; }
+int ExtractCover(Book *, const std::string &) { return -1; }
+} // namespace djvu_parser
 #endif

@@ -166,6 +166,10 @@ void InitCbzWorker(Book::CbzState *cbz_state) {
   }
   if (!cbz_state || !cbz_state->is_new_3ds)
     return;
+  // The preload worker reads archive entries; DjVu pages are decoded on the
+  // main thread from the open document.
+  if (cbz_state->djvu)
+    return;
   cbz_state->worker_init_attempted = true;
 
   Book::CbzState::CbzWorker *w = new Book::CbzState::CbzWorker();

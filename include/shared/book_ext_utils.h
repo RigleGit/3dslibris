@@ -19,6 +19,11 @@ inline bool IsZippedFb2(const char *name) {
   return HasExtCI(name, ".fbz") || HasExtCI(name, ".fb2.zip");
 }
 
+// DjVu documents (.djvu, .djv). Opened through the fixed-layout CBZ viewer.
+inline bool IsDjvu(const char *name) {
+  return HasExtCI(name, ".djvu") || HasExtCI(name, ".djv");
+}
+
 // Any FictionBook file, plain or zipped.
 inline bool IsFb2Family(const char *name) {
   return HasExtCI(name, ".fb2") || IsZippedFb2(name);

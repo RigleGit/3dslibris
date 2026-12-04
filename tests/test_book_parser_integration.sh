@@ -86,6 +86,10 @@ python3 "$TEST_ROOT/tests/fixtures/generate_epub_recovery.py" "$TEST_EPUB_RECOVE
 python3 "$TEST_ROOT/tests/fixtures/generate_mobi_reading.py" "$TEST_MOBI_READING_DIR"
 # KF8 fixtures are committed calibre output; copy them so scratch files and
 # caches never land in the repository.
+export TEST_DJVU_READING_DIR="$CBZ_TMP/djvu"
+mkdir -p "$TEST_DJVU_READING_DIR"
+cp "$TEST_ROOT"/tests/fixtures/djvu/*.djvu "$TEST_DJVU_READING_DIR"/
+DJVU_LIB="$(build_djvu_host_lib)"
 export TEST_KF8_DIR="$CBZ_TMP/kf8"
 mkdir -p "$TEST_KF8_DIR"
 cp "$TEST_ROOT"/tests/fixtures/kf8/*.azw3 "$TEST_ROOT"/tests/fixtures/kf8/*.mobi "$TEST_KF8_DIR"/
@@ -213,7 +217,7 @@ PYFIXTURE
 "$CXX_BIN" -std=c++11 ${IMAGE_ALLOC_FLAGS[@]+"${IMAGE_ALLOC_FLAGS[@]}"} \
   ${CXXFLAGS:-} \
   -DunzOpen=ObserveInlineZipOpen -DunzClose=ObserveInlineZipClose -DunzReadCurrentFile=ObserveInlineZipRead \
-  -DDSLIBRIS_HOST_TEST -DDSLIBRIS_REAL_CBZ_TEST -DDSLIBRIS_REAL_MOBI_TEST -DDSLIBRIS_REAL_ODT_TEST -DDSLIBRIS_REAL_DOCX_TEST \
+  -DDSLIBRIS_HOST_TEST -DDSLIBRIS_REAL_CBZ_TEST -DDSLIBRIS_REAL_MOBI_TEST -DDSLIBRIS_REAL_ODT_TEST -DDSLIBRIS_REAL_DOCX_TEST -DDSLIBRIS_REAL_DJVU_TEST \
   -include "$TEST_ROOT/tests/stubs/cbz_platform.h" \
   "-I$TEST_ROOT/tests/stubs" \
   "-I$TEST_ROOT/include" \
@@ -222,6 +226,7 @@ PYFIXTURE
   "-I$ZLIB_DIR" \
   "-I$ZLIB_DIR/contrib" \
   "-I$TEST_ROOT/third_party/stb" \
+  "-I$TEST_ROOT/third_party/djvulibre" \
   -DTEST_FIXTURES_DIR=\""$TEST_ROOT/tests/fixtures"\" \
   "$TEST_ROOT/tests/test_book_parser_integration.cpp" \
   "$TEST_ROOT/source/book/text_search.cpp" \
@@ -295,6 +300,8 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/cbz/cbz_decode.cpp" \
   "$TEST_ROOT/source/formats/cbz/cbz_view.cpp" \
   "$TEST_ROOT/source/formats/cbz/cbz_worker.cpp" \
+  "$TEST_ROOT/source/formats/djvu/djvu_parser.cpp" \
+  "$TEST_ROOT/source/formats/djvu/djvu_document.cpp" \
   "$TEST_ROOT/source/formats/common/pdf_view_utils.cpp" \
   "$TEST_ROOT/source/formats/common/fixed_layout_blit_utils.cpp" "$TEST_ROOT/source/formats/common/fixed_layout_surface.cpp" \
   "$TEST_ROOT/source/formats/common/fixed_layout_preview_panel.cpp" \
@@ -370,7 +377,9 @@ PYFIXTURE
   "${THIRD_PARTY_OBJS[@]}" \
   "${EXPAT_OBJS[@]}" \
   "${ZLIB_MINIZIP_OBJS[@]}" \
+  "$DJVU_LIB" \
   ${LDFLAGS:-} \
+  $DJVU_HOST_LDLIBS \
   -lz \
   -o "$TEST_OUTDIR/test_book_parser_integration"
 

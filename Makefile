@@ -50,6 +50,7 @@ SOURCES		:=	source \
 			source/formats/mobi \
 			source/formats/pdf \
 			source/formats/cbz \
+			source/formats/djvu \
 			source/formats/txt \
 			source/formats/markdown \
 			source/formats/rtf \
@@ -74,7 +75,7 @@ EXTRA_CPPFILES	:=	source/book/book_xml_parser.cpp \
 
 DATA		:=
 INCLUDES	:=	include third_party/stb third_party/utf8proc third_party/libunibreak/src \
-			third_party/mupdf/include
+			third_party/mupdf/include third_party/djvulibre
 GRAPHICS	:=
 ifneq ($(wildcard $(TOPDIR)/gfx),)
 GRAPHICS	:=	gfx
@@ -120,6 +121,11 @@ MUPDF_OUT	:=	$(MUPDF_ROOT)/build/3ds-minimal
 MUPDF_LIB_A	:=	$(MUPDF_OUT)/libmupdf.a
 MUPDF_LIB_THIRD_A := $(MUPDF_OUT)/libmupdf-third.a
 MUPDF_STAMP	:=	$(MUPDF_OUT)/.built-stamp
+
+DJVU_ROOT	:=	third_party/djvulibre
+DJVU_OUT	:=	$(DJVU_ROOT)/build/3ds
+DJVU_LIB_A	:=	$(DJVU_OUT)/libdjvu.a
+DJVU_STAMP	:=	$(DJVU_OUT)/.built-stamp
 
 #---------------------------------------------------------------------------------
 # CIA build settings
@@ -224,7 +230,7 @@ LDFLAGS	=	-specs=3dsx.specs $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
 # Also cover the SD descriptors owned internally by libctru/newlib and fonts.
 LDFLAGS += -Wl,--wrap=FSFILE_Close,--wrap=FSDIR_Close
 
-LIBS	:= -lmupdf -lmupdf-third -lfreetype -lpng -lbz2 -lminizip -lz -lm -lcitro2d -lcitro3d -lctru
+LIBS	:= -lmupdf -lmupdf-third -ldjvu -lfreetype -lpng -lbz2 -lminizip -lz -lm -lcitro2d -lcitro3d -lctru
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -293,7 +299,7 @@ export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
 			-I$(CURDIR)/$(BUILD)
 
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib) \
-			-L$(CURDIR)/$(MUPDF_OUT)
+			-L$(CURDIR)/$(MUPDF_OUT) -L$(CURDIR)/$(DJVU_OUT)
 
 export _3DSXDEPS	:=	$(if $(NO_SMDH),,$(OUTPUT).smdh)
 
@@ -318,10 +324,10 @@ ifneq ($(ROMFS),)
 	export _3DSXFLAGS += --romfs=$(CURDIR)/$(ROMFS)
 endif
 
-.PHONY: all clean clean-build package-sdmc zip-sdmc source-release debug-3dsx debug-cia debug-safe-cia cia stage-romfs mupdf-minimal test-host coverage-host
+.PHONY: all clean clean-build package-sdmc zip-sdmc source-release debug-3dsx debug-cia debug-safe-cia cia stage-romfs mupdf-minimal djvulibre-3ds test-host coverage-host
 
 #---------------------------------------------------------------------------------
-all: stage-romfs mupdf-minimal $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
+all: stage-romfs mupdf-minimal djvulibre-3ds $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
 $(BUILD):
@@ -366,11 +372,23 @@ $(MUPDF_STAMP): $(CURDIR)/scripts/build_mupdf_minimal.sh
 $(MUPDF_LIB_A) $(MUPDF_LIB_THIRD_A): $(MUPDF_STAMP)
 	@true
 
+# DjVuLibre decoder (third_party/djvulibre). Built with -fexceptions in its own
+# static library; see scripts/build_djvulibre.sh.
+djvulibre-3ds: $(DJVU_STAMP)
+
+$(DJVU_STAMP): $(CURDIR)/scripts/build_djvulibre.sh $(CURDIR)/$(DJVU_ROOT)/config.h $(wildcard $(CURDIR)/$(DJVU_ROOT)/libdjvu/*.cpp $(CURDIR)/$(DJVU_ROOT)/libdjvu/*.h $(CURDIR)/$(DJVU_ROOT)/shim/*.cpp)
+	@echo building djvulibre ...
+	@sh "$(CURDIR)/scripts/build_djvulibre.sh"
+	@touch "$@"
+
+$(DJVU_LIB_A): $(DJVU_STAMP)
+	@true
+
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
 	@rm -fr $(BUILD) $(DEBUG_BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf \
-		$(GFXBUILD) $(DISTDIR) $(MUPDF_OUT) build-tests/mupdf build-tests/host-cache \
+		$(GFXBUILD) $(DISTDIR) $(MUPDF_OUT) $(DJVU_OUT) build-tests/mupdf build-tests/host-cache \
 		$(BASE_TARGET).3dsx $(BASE_TARGET).smdh $(BASE_TARGET).elf \
 		$(BASE_TARGET).cia $(BASE_TARGET)-debug.cia $(BASE_TARGET)-debug-safe.cia \
 		$(DEBUG_TARGET).3dsx $(DEBUG_TARGET).smdh $(DEBUG_TARGET).elf
@@ -506,7 +524,7 @@ else
 #---------------------------------------------------------------------------------
 $(OUTPUT).3dsx	:	$(OUTPUT).elf $(_3DSXDEPS)
 
-$(OUTPUT).elf	:	$(TOPDIR)/$(MUPDF_LIB_A) $(TOPDIR)/$(MUPDF_LIB_THIRD_A)
+$(OUTPUT).elf	:	$(TOPDIR)/$(MUPDF_LIB_A) $(TOPDIR)/$(MUPDF_LIB_THIRD_A) $(TOPDIR)/$(DJVU_LIB_A)
 
 $(OFILES_SOURCES) : $(HFILES)
 

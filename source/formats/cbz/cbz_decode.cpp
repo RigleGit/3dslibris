@@ -390,6 +390,17 @@ bool ScaleCbzBitmap(const CbzBitmap &src, int dst_width, int dst_height,
   return true;
 }
 
+void ComputeCbzDecodeTarget(int src_width, int src_height, int zoom_index,
+                            int target_width, int target_height,
+                            int *out_width, int *out_height) {
+  const CbzDecodeTargetSize size = ComputeDecodeTargetSize(
+      src_width, src_height, zoom_index, target_width, target_height);
+  if (out_width)
+    *out_width = size.width;
+  if (out_height)
+    *out_height = size.height;
+}
+
 const char *GetLastCbzDecodeError() {
   return g_last_cbz_decode_error;
 }

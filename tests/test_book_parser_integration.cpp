@@ -14,6 +14,7 @@
 #include "book/page.h"
 #include "formats/common/page_text_extract_utils.h"
 #include "formats/common/book_error.h"
+#include "formats/djvu/djvu_parser.h"
 #include "formats/common/plain_parser.h"
 #include "expat.h"
 #include "formats/mobi/mobi_text_decode.h"
@@ -1646,6 +1647,86 @@ void TestCbzReadPageZoomCloseAndReopen() {
   book.Close(); book.SetFileName("missing.cbz");
   assert(book_parser::Open(&book) != 0 && book.GetPageCount() == 0);
   book.Close();
+}
+
+void TestDjvuReadPageZoomCloseAndReopen() {
+  const char *folder=getenv("TEST_DJVU_READING_DIR"); assert(folder);
+  Text text; text.display.width=240; text.display.height=240;
+  std::vector<u16> top(240 * 400 + 2, 0xbeef), bottom(240 * 320 + 2, 0xbeef);
+  text.screenleft=top.data()+1; text.screenright=bottom.data()+1;
+  BookContext ctx; ctx.text=&text; Book book(ctx);
+  assert(app_flow_utils::DetectBookFormat("A Scan.DJVU") == FORMAT_CBZ);
+  assert(app_flow_utils::DetectBookFormat("scan.djv") == FORMAT_CBZ);
+  book.SetFolderName(folder); book.SetFileName("multipage.djvu");
+  book.format=FORMAT_CBZ; // LibraryController supplies the format before opening.
+  test::ExpectEq("DjVu opens through Book parser dispatch", book_parser::Open(&book), 0);
+  assert(book.IsCbz() && book.GetPageCount() == 3 && book.GetChapters().empty());
+  test::ExpectStrEq("DjVu label", book.GetFixedLayoutLabel(), "DJVU");
+  const int mid=1 + 200 * 240 + 120;
+  const auto channel=[&](int y,int x,int shift,int bits) { return (top[1 + y * 240 + x] >> shift) & ((1 << bits) - 1); };
+  // Page 1 (bitonal): white paper with a black block upper-left. The page is
+  // fit to the 240 px width (scale 1.2), centred in 400 rows (y offset 20).
+  book_renderer::DrawCurrentView(&book, &text);
+  assert(top[1 + 116 * 240 + 72] == 0x0000 && "block is black");
+  assert(top[1 + 116 * 240 + 200] == 0xffff && "paper is white");
+  assert(book_renderer::ChangeFixedLayoutZoom(&book, 1));
+  assert(book_renderer::TranslateFixedLayoutViewport(&book, .1f, .1f));
+  book_renderer::SetFixedLayoutViewportInteraction(&book, true);
+  book_renderer::DrawCurrentView(&book, &text);
+  book_renderer::SetFixedLayoutViewportInteraction(&book, false);
+  book_renderer::DrawCurrentView(&book, &text);
+  assert(top[1 + 5 * 240 + 120] != 0xbeef && "zoomed redraw still paints the screen");
+  // Page 2 (colour, IW44): red upper half, blue lower half.
+  book.SetPosition(1); book_renderer::ResetFixedLayoutViewportForNavigation(&book);
+  book_renderer::DrawCurrentView(&book, &text);
+  assert(channel(120,120,11,5) > 20 && channel(120,120,0,5) < 10 && "page 2 upper half is red");
+  assert(channel(280,120,0,5) > 20 && channel(280,120,11,5) < 10 && "page 2 lower half is blue");
+  // Page 3 (bitonal, mostly black).
+  book.SetPosition(2); book_renderer::DrawCurrentView(&book, &text);
+  assert(top[1 + 60 * 240 + 20] == 0x0000 && "page 3 is black outside its window");
+  assert(top[1 + 250 * 240 + 120] == 0xffff && "page 3 window is white");
+  // Suspend-style reset drops the document; a missing file is reported on the
+  // next draw instead of reusing an old handle, and recovers once it is back.
+  book.ResetCbzTransientViewState(true);
+  const std::string original=std::string(folder) + "/multipage.djvu", moved=original + ".moved";
+  assert(rename(original.c_str(), moved.c_str()) == 0);
+  text.printed_strings.clear();
+  book.SetPosition(1); book_renderer::DrawCurrentView(&book, &text);
+  assert(std::find(text.printed_strings.begin(), text.printed_strings.end(), "DjVu page unavailable") != text.printed_strings.end());
+  assert(rename(moved.c_str(), original.c_str()) == 0);
+  book.ResetCbzTransientViewState(true); book_renderer::DrawCurrentView(&book, &text);
+  assert(channel(120,120,11,5) > 20 && "page 2 renders again after the file returns");
+  assert(top.front() == 0xbeef && top.back() == 0xbeef);
+  assert(bottom.front() == 0xbeef && bottom.back() == 0xbeef);
+  book.Close(); assert(book.GetPageCount() == 0);
+  // Cover: first page at thumbnail size, aspect preserved (200x300 -> 77x115).
+  assert(djvu_parser::ExtractCover(&book, std::string(folder) + "/multipage.djvu") == 0);
+  assert(book.coverPixels && book.coverWidth > 0 && book.coverWidth <= 85 && book.coverHeight == 115);
+  assert(book.coverPixels[(book.coverHeight / 4) * book.coverWidth + book.coverWidth / 5] == 0x0000);
+  // Damaged and unsupported files fail with a clean error, then recover.
+  book.SetFileName("indirect.djvu");
+  test::ExpectEq("indirect DjVu is unsupported", book_parser::Open(&book), BOOK_ERR_UNSUPPORTED);
+  assert(book.GetPageCount() == 0); book.Close();
+  book.SetFileName("garbage.djvu");
+  test::ExpectEq("garbage DjVu is corrupt", book_parser::Open(&book), BOOK_ERR_CORRUPT);
+  book.Close(); book.SetFileName("missing.djvu");
+  assert(book_parser::Open(&book) != 0 && book.GetPageCount() == 0);
+  book.Close(); book.SetFileName("truncated.djvu");
+  const int truncated=book_parser::Open(&book);
+  if (truncated == 0) {
+    // Open may succeed on a cut file; drawing the damaged page must not crash.
+    for (int page = 0; page < book.GetPageCount(); ++page) {
+      book.SetPosition(page); book_renderer::DrawCurrentView(&book, &text);
+    }
+  } else {
+    test::ExpectEq("truncated DjVu is corrupt", truncated, BOOK_ERR_CORRUPT);
+  }
+  book.Close(); book.SetFileName("bitonal.djvu");
+  assert(book_parser::Open(&book) == 0 && book.GetPageCount() == 1);
+  book.SetPosition(0); book_renderer::DrawCurrentView(&book, &text);
+  assert(top[1 + 116 * 240 + 72] == 0x0000);
+  book.Close();
+  (void)mid;
 }
 
 void TestDecodeCp1252() {
@@ -3434,6 +3515,7 @@ int main(int argc, char **argv) {
   TestOpenErrorMessages();
   TestEpubMetadataOpenCloseRecovery();
   TestCbzReadPageZoomCloseAndReopen();
+  TestDjvuReadPageZoomCloseAndReopen();
   TestCancelledOpenAndRecovery();
   TestMobiParseCloseCachedReopenAndRecovery();
   TestKf8Reading();

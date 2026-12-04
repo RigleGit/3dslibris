@@ -7,6 +7,7 @@
 #include "formats/cbz/cbz_archive.h"
 #include "formats/cbz/cbz_decode.h"
 #include "formats/cbz/cbz_worker.h"
+#include "formats/djvu/djvu_document.h"
 #include "formats/common/book_error.h"
 #include "formats/common/format_limits.h"
 #include "formats/common/pdf_view_utils.h"
@@ -59,6 +60,8 @@ bool ReplaceBookCoverPixels(Book *book, const CbzBitmap &bitmap) {
   return true;
 }
 
+} // namespace
+
 bool AssignCoverFromCbzBitmap(Book *book, const CbzBitmap &bitmap) {
   if (!book || !IsValidCbzBitmap(bitmap))
     return false;
@@ -75,6 +78,8 @@ bool AssignCoverFromCbzBitmap(Book *book, const CbzBitmap &bitmap) {
 
   return ReplaceBookCoverPixels(book, scaled);
 }
+
+namespace {
 
 bool IndexCbzEntriesWithLog(Book *book, const char *path,
                             std::vector<CbzPageEntry> *entries,
@@ -118,13 +123,15 @@ void Book::ResetCbzState() {
 
   ShutdownCbzWorker(cbz_state);
   ResetCbzDecodeContext(&cbz_state->decode_context);
+  delete cbz_state->djvu;
   delete cbz_state;
   cbz_state = NULL;
 }
 
 void Book::InitCbzView(const std::string &archive_path,
                        const std::vector<CbzPageEntry> &entries,
-                       bool is_new_3ds, CbzArchiveReader *reader) {
+                       bool is_new_3ds, CbzArchiveReader *reader,
+                       DjvuDocument *djvu) {
   ResetCbzState();
 
   cbz_state = new CbzState();
@@ -135,6 +142,8 @@ void Book::InitCbzView(const std::string &archive_path,
   cbz_state->archive_path = archive_path;
   if (reader)
     cbz_state->archive_reader.Swap(*reader);
+  // DjVu books reuse this viewer; the state takes ownership of the document.
+  cbz_state->djvu = djvu;
   cbz_state->entries = entries;
   cbz_state->page_count = (u16)std::min<size_t>(entries.size(), 65535);
   cbz_state->is_new_3ds = is_new_3ds;

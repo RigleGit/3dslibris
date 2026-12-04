@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+class DjvuDocument;
+
 struct Book::CbzState {
   struct BitmapCache : fixed_layout_bitmap_cache::Base {
     BitmapCache() : Base() {}
@@ -70,6 +72,9 @@ struct Book::CbzState {
 
   // Main-thread reader; background/cover reads keep their own handles.
   CbzArchiveReader archive_reader;
+  // Set for DjVu books, which reuse this viewer: pages then come from the
+  // document instead of archive entries (entries only carry the page count).
+  DjvuDocument *djvu;
   fz_context *decode_context;
   std::string archive_path;
   int target_top_width;
@@ -98,7 +103,7 @@ struct Book::CbzState {
   bool wide_top_screen = false;
 
   CbzState()
-      : decode_context(NULL), archive_path(), target_top_width(240), target_top_height(400),
+      : djvu(NULL), decode_context(NULL), archive_path(), target_top_width(240), target_top_height(400),
         target_bottom_width(240), target_bottom_height(320), entries(),
         page_count(0), is_new_3ds(false),
         viewport(), page_width(1.0f), page_height(1.0f),

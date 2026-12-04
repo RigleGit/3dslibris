@@ -1,6 +1,7 @@
 #include "formats/common/fixed_layout_gpu_upload.h"
 #include "formats/cbz/cbz_decode.h"
 #include "formats/cbz/cbz_state.h"
+#include "formats/djvu/djvu_document.h"
 #include "formats/common/format_limits.h"
 #include "formats/common/pdf_view_utils.h"
 #include "formats/common/fixed_layout_preview_constants.h"
@@ -39,6 +40,8 @@ bool ScaleCbzBitmap(const CbzBitmap &, int w, int h, bool, CbzBitmap *o) {
   if (fail_scale) return false;
   o->width=w; o->height=h; o->pixels.assign(w*h,42); return true;
 }
+// DjVu is not exercised here; the archive path under test never sets djvu.
+bool DecodeDjvuPage(DjvuDocument *, int, int, int, int, CbzDecodedPage *, int *) { return false; }
 #include "cbz_source_under_test.inc"
 static void TestInitialFitKeepsEveryCorner() {
   Book::CbzState state;

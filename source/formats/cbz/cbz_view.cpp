@@ -5,6 +5,7 @@
 #include "formats/cbz/cbz_archive.h"
 #include "formats/cbz/cbz_decode.h"
 #include "formats/cbz/cbz_worker.h"
+#include "formats/djvu/djvu_document.h"
 #include "formats/common/format_limits.h"
 #include "formats/common/fixed_layout_blit_utils.h"
 #include "formats/common/fixed_layout_preview_constants.h"
@@ -161,7 +162,7 @@ bool DecodeCbzPageImageWithFallback(const std::vector<unsigned char> &bytes,
 }
 
 void DrawCbzLoadFailure(Book *book, Text *ts, int page_index,
-                        const std::string &reason) {
+                        const std::string &reason, bool djvu) {
   if (!book || !ts)
     return;
 
@@ -172,7 +173,7 @@ void DrawCbzLoadFailure(Book *book, Text *ts, int page_index,
   ts->SetScreen(ts->screenleft);
   ts->ClearScreen();
   ts->SetPen(14, 28);
-  ts->PrintString("CBZ page unavailable");
+  ts->PrintString(djvu ? "DjVu page unavailable" : "CBZ page unavailable");
   ts->SetPen(14, 52);
   char page_msg[48];
   snprintf(page_msg, sizeof(page_msg), "page %d", page_index + 1);
@@ -252,7 +253,9 @@ bool EnsureCbzSourceLoaded(Book::CbzState *cbz_state, int page_index,
 
   fixed_perf::Timer perf_read(&cbz_state->entries, page_index, zoom_index, "cbz.read_zip");
   std::vector<unsigned char> bytes;
-  if (!cbz_state->archive_reader.Read(cbz_state->archive_path,
+  // DjVu pages are decoded from the open document, not read from an archive.
+  if (!cbz_state->djvu &&
+      !cbz_state->archive_reader.Read(cbz_state->archive_path,
                                 cbz_state->entries[(size_t)page_index], &bytes,
                                 format_limits::kMaxCbzPageEntryBytes)) {
     perf_read.End(0);
@@ -277,15 +280,22 @@ bool EnsureCbzSourceLoaded(Book::CbzState *cbz_state, int page_index,
   const int decode_zoom_index = debug_runtime::ForceSynchronousCbzDecode()
                                     ? std::max(zoom_index, 4)
                                     : zoom_index;
-  if (!DecodeCbzPageImageWithFallback(
-          bytes, decode_zoom_index, cbz_state->target_top_width,
-          cbz_state->target_top_height, &decoded,
-                                      &used_zoom_index,
-                                      &cbz_state->decode_context,
-                                      gpu_text && debug_runtime::ForceSynchronousCbzDecode()
-                                          ? &sink : NULL)) {
+  const bool decoded_ok =
+      cbz_state->djvu
+          ? DecodeDjvuPage(cbz_state->djvu, page_index, decode_zoom_index,
+                           cbz_state->target_top_width,
+                           cbz_state->target_top_height, &decoded,
+                           &used_zoom_index)
+          : DecodeCbzPageImageWithFallback(
+                bytes, decode_zoom_index, cbz_state->target_top_width,
+                cbz_state->target_top_height, &decoded, &used_zoom_index,
+                &cbz_state->decode_context,
+                gpu_text && debug_runtime::ForceSynchronousCbzDecode() ? &sink
+                                                                       : NULL);
+  if (!decoded_ok) {
     perf_decode.End(0, bytes.size());
-    cbz_state->last_error = GetLastCbzDecodeError();
+    cbz_state->last_error = cbz_state->djvu ? cbz_state->djvu->LastError()
+                                            : GetLastCbzDecodeError();
     cbz_state->failed_page = page_index;
     return false;
   }
@@ -534,6 +544,8 @@ void Book::ResetCbzTransientViewState(bool restart_worker) {
   ResetCbzDecodeContext(&cbz_state->decode_context);
   // Reopen lazily after HOME/resume instead of reusing an old SD handle.
   cbz_state->archive_reader.Close();
+  if (cbz_state->djvu)
+    cbz_state->djvu->Suspend();
   InitCbzWorker(cbz_state);
 }
 
@@ -603,7 +615,8 @@ void Book::DrawCurrentCbzView(Text *ts) {
       DBG_LOGF(reporter, "CBZ load failed: showing fallback page=%d reason=%s",
                page_index, cbz_state->last_error.c_str());
     }
-    DrawCbzLoadFailure(this, ts, page_index, cbz_state->last_error);
+    DrawCbzLoadFailure(this, ts, page_index, cbz_state->last_error,
+                       cbz_state->djvu != NULL);
     return;
   }
 
