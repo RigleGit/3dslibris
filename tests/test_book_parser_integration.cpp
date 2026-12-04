@@ -2172,8 +2172,8 @@ static void TestSharedReflowPreparation() {
       WriteFileBytes(source,migration_source);utime(source.c_str(),&migration_times);
       test::ExpectTrue("restart v28 migration",prep.Begin(&book,source,512*1024));
       while(prep.Step()==ReflowPreparation::Pending) {}
-      test::ExpectTrue("v28 becomes resident v30",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
-      test::ExpectEq("published cache is v30",(unsigned char)ReadFileBytes(file)[4],30);
+      test::ExpectTrue("v28 becomes resident v31",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
+      test::ExpectEq("published cache is v31",(unsigned char)ReadFileBytes(file)[4],31);
       book.Close();
     }
     // Cancel a fresh layout after it has produced pages; the original cache survives.
@@ -2835,7 +2835,7 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
         // Pretend the file is the previous indexed version.
         std::string bytes = ReadFileBytes(cache_file);
         test::ExpectEq("rebuilt cache is the new indexed version",
-                       (unsigned char)bytes[4], 30);
+                       (unsigned char)bytes[4], 31);
         bytes[4] = 29;
         WriteFileBytes(cache_file, bytes);
       }
@@ -2855,10 +2855,184 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
                      chapter_two[0] >= 0 && chapter_two[0] == chapter_two[1] &&
                          chapter_two[1] == chapter_two[2]);
     test::ExpectEq("stale cache rebuilt at the new version",
-                   (unsigned char)ReadFileBytes(cache_file)[4], 30);
+                   (unsigned char)ReadFileBytes(cache_file)[4], 31);
   }
   mobi_page_cache::SetCacheDirForTest(nullptr);
   printf("PASS: MOBI7 chapter inside a multi-page paragraph, both tiers\n");
+}
+
+
+// Inline links of MOBI/AZW3 bodies: <a filepos=N> becomes a selectable link
+// whose target page comes from the same position map as the TOC.
+struct LinkOutcome {
+  int result = -1;
+  PageData pages;
+  std::vector<unsigned> link_counts;
+  std::vector<std::string> hrefs;
+  std::vector<int> target_pages; // -1: the href resolves to no page
+  bool from_cache = false;
+};
+
+void CollectLinks(Book *book, LinkOutcome *out) {
+  for (int p = 0; p < book->GetPageCount(); ++p)
+    out->link_counts.push_back(book->ReflowPageLinkCount(p));
+  for (unsigned i = 1; i <= book->GetInlineLinkHrefCount(); ++i) {
+    out->hrefs.push_back(*book->GetInlineLinkHref((u16)i));
+    u16 page = 0;
+    out->target_pages.push_back(
+        book->FindChapterAnchorPage(out->hrefs.back(), &page) ? (int)page : -1);
+  }
+}
+
+LinkOutcome PrepareLinks(const std::string &path, bool stream) {
+  LinkOutcome out;
+  Text text;
+  CancelReporter reporter;
+  BookContext ctx;
+  ctx.text = &text;
+  ctx.status_reporter = &reporter;
+  Book book(ctx);
+  const size_t slash = path.find_last_of('/');
+  book.SetFolderName(path.substr(0, slash).c_str());
+  book.SetFileName(path.substr(slash + 1).c_str());
+  book.PrepareForOpen();
+  book.CaptureEbookImageSetting();
+  mobi_parser::Preparation prep;
+  reflow_open_profile::Profile profile = stream
+                                             ? reflow_open_profile::StreamProfile()
+                                             : reflow_open_profile::SafeProfile();
+  if (!prep.Begin(&book, path))
+    return out;
+  prep.SetProfile(&profile);
+  prep.SetScratchBase(path + ".links-scratch");
+  ReflowPreparation::Result r;
+  unsigned steps = 0;
+  do {
+    r = prep.Step();
+  } while (r == ReflowPreparation::Pending && ++steps < 5000000);
+  out.result = r == ReflowPreparation::Complete ? 0 : (int)r + 1;
+  if (r == ReflowPreparation::Complete) {
+    out.pages = CapturePageData(&book);
+    CollectLinks(&book, &out);
+  }
+  return out;
+}
+
+LinkOutcome OpenLinks(const std::string &folder, const char *name, int pixel_size = 0) {
+  LinkOutcome out;
+  Text text;
+  if (pixel_size)
+    text.SetPixelSize((u8)pixel_size);
+  CancelReporter reporter;
+  BookContext ctx;
+  ctx.text = &text;
+  ctx.status_reporter = &reporter;
+  Book book(ctx);
+  book.SetFolderName(folder.c_str());
+  book.SetFileName(name);
+  out.result = book_parser::Open(&book);
+  if (out.result == 0) {
+    out.from_cache = book.HasReflowPageCache();
+    out.pages = CapturePageData(&book);
+    CollectLinks(&book, &out);
+  }
+  book.Close();
+  return out;
+}
+
+// One link on `from_page` (the page holding `link_text`) that resolves to the
+// page holding `target_text`.
+void ExpectLink(const std::string &label, const LinkOutcome &o,
+                const char *link_text, const char *target_text) {
+  test::ExpectEq((label + ": opens").c_str(), o.result, 0);
+  const int from = FirstPageWithText(o.pages, link_text);
+  const int to = FirstPageWithText(o.pages, target_text);
+  test::ExpectTrue((label + ": link and target pages exist").c_str(), from >= 0 && to >= 0);
+  if (from < 0 || to < 0)
+    return;
+  int starts = 0;
+  for (size_t i = 0; i < o.pages[from].size(); ++i)
+    if (o.pages[from][i] == TEXT_LINK_START)
+      ++starts;
+  test::ExpectEq((label + ": link tokens on the page of " + link_text).c_str(),
+                 starts, 1);
+  test::ExpectTrue((label + ": the page reports its selectable link").c_str(),
+                   o.link_counts[from] >= 1);
+  test::ExpectTrue((label + ": link target resolves").c_str(),
+                   !o.target_pages.empty());
+  // The link on that page: the id follows its start token.
+  int target = -2;
+  for (size_t i = 0; i + 1 < o.pages[from].size(); ++i)
+    if (o.pages[from][i] == TEXT_LINK_START) {
+      const u32 id = o.pages[from][i + 1];
+      target = id >= 1 && id <= o.target_pages.size() ? o.target_pages[id - 1] : -3;
+      break;
+    }
+  const bool found = target == to;
+  test::ExpectTrue((label + ": a link resolves to the page of " + target_text).c_str(), found);
+}
+
+void TestMobiInlineLinks() {
+  const char *folder = getenv("TEST_MOBI_READING_DIR");
+  const char *kf8 = getenv("TEST_KF8_DIR");
+  test::ExpectTrue("link fixture folders supplied", folder && kf8);
+  const std::string cache_dir = std::string(folder) + "/cache-links";
+  mkdir(cache_dir.c_str(), 0777);
+  mobi_page_cache::SetCacheDirForTest(cache_dir.c_str());
+  const std::string path = std::string(folder) + "/links.mobi";
+  for (int stream = 0; stream < 2; ++stream) {
+    const std::string tier = stream ? "stream links.mobi" : "safe links.mobi";
+    const LinkOutcome o = PrepareLinks(path, stream != 0);
+    ExpectLink(tier + " forward", o, "SEENOTE", "NOTETARGET");
+    ExpectLink(tier + " back", o, "BACKTOSTART", "Links");
+    unsigned total = 0;
+    for (size_t i = 0; i < o.link_counts.size(); ++i)
+      total += o.link_counts[i];
+    test::ExpectEq((tier + ": two links in the book").c_str(), (int)total, 2);
+    test::ExpectEq((tier + ": two hrefs").c_str(), (int)o.hrefs.size(), 2);
+  }
+  // Cold open through the parser writes the cache; the warm open reads it back.
+  const LinkOutcome cold = OpenLinks(folder, "links.mobi");
+  ExpectLink("cold links.mobi", cold, "SEENOTE", "NOTETARGET");
+  {
+    // A cache of the previous release (v30) has no link data: it is rebuilt
+    // once, the links appear and the rebuilt file is served afterwards.
+    const std::vector<std::string> files = CacheFiles(cache_dir);
+    test::ExpectEq("one links cache", (int)files.size(), 1);
+    if (files.size() == 1) {
+      std::string bytes = ReadFileBytes(files[0]);
+      test::ExpectEq("links cache is v31", (unsigned char)bytes[4], 31);
+      bytes[4] = 30;
+      WriteFileBytes(files[0], bytes);
+      const LinkOutcome rebuilt = OpenLinks(folder, "links.mobi");
+      ExpectLink("rebuilt links.mobi", rebuilt, "SEENOTE", "NOTETARGET");
+      test::ExpectFalse("v30 cache is not served", rebuilt.from_cache);
+      test::ExpectEq("rebuilt links cache is v31",
+                     (unsigned char)ReadFileBytes(CacheFiles(cache_dir)[0])[4], 31);
+    }
+  }
+  const LinkOutcome warm = OpenLinks(folder, "links.mobi");
+  ExpectLink("warm links.mobi", warm, "SEENOTE", "NOTETARGET");
+  test::ExpectTrue("warm links.mobi came from the page cache", warm.from_cache);
+  test::ExpectTrue("warm open keeps the links", warm.link_counts == cold.link_counts &&
+                                                     warm.hrefs == cold.hrefs &&
+                                                     warm.target_pages == cold.target_pages);
+  // The calibre books: chapter one links to the "Section Marker" of chapter two.
+  const std::string kf8_cache = std::string(kf8) + "/cache-links";
+  mkdir(kf8_cache.c_str(), 0777);
+  mobi_page_cache::SetCacheDirForTest(kf8_cache.c_str());
+  const char *books[2] = {"kf8-book.azw3", "kf8-book-old.mobi"};
+  for (int b = 0; b < 2; ++b) {
+    const LinkOutcome c = OpenLinks(kf8, books[b]);
+    ExpectLink(std::string("cold ") + books[b], c, "marker", "Section Marker");
+    const LinkOutcome w = OpenLinks(kf8, books[b]);
+    ExpectLink(std::string("warm ") + books[b], w, "marker", "Section Marker");
+    test::ExpectTrue((std::string("warm from cache ") + books[b]).c_str(), w.from_cache);
+    test::ExpectTrue((std::string("warm keeps links ") + books[b]).c_str(),
+                     w.link_counts == c.link_counts && w.target_pages == c.target_pages);
+  }
+  mobi_page_cache::SetCacheDirForTest(nullptr);
+  printf("PASS: MOBI7 and AZW3 inline links, both tiers, cold and warm\n");
 }
 
 int main(int argc, char **argv) {
@@ -2879,6 +3053,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="mobi-diagnostics") TestMobiParseCloseCachedReopenAndRecovery();
     else if(std::string(argv[1])=="mobi-stream") TestMobiStreamIdentity();
     else if(std::string(argv[1])=="kf8") TestKf8Reading();
+    else if(std::string(argv[1])=="mobi-links") TestMobiInlineLinks();
     else if(std::string(argv[1])=="mobi7-midpara") TestMobi7ChapterInsideMultiPageParagraph();
     else if(std::string(argv[1])=="stream-persistence") TestStreamPersistenceFailure();
     else if(std::string(argv[1])=="page-alignment") {
@@ -2921,6 +3096,7 @@ int main(int argc, char **argv) {
   TestMobiParseCloseCachedReopenAndRecovery();
   TestKf8Reading();
   TestMobi7ChapterInsideMultiPageParagraph();
+  TestMobiInlineLinks();
   TestEpubInterruptedSpineAndRecovery();
   TestEpubXmlRecoveryAndZipFailure();
   TestWarmEpubTocRepairIsDeferred();

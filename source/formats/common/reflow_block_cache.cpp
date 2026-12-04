@@ -27,7 +27,8 @@ uint32_t Magic(Format f) {
 unsigned Version(Format f) {
   // Old legacy and indexed layouts must both rebuild after the font fix.
   // MOBI 30: chapters inside multi-page paragraphs resolve to their own page.
-  return f == Mobi ? 30 : f == Fb2 ? 4 : 30;
+  // MOBI 31: pages carry inline link tokens and the link targets are stored.
+  return f == Mobi ? 31 : f == Fb2 ? 4 : 30;
 }
 struct Resource {
   std::string id;

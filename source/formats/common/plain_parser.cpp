@@ -1,5 +1,6 @@
 #include "formats/common/plain_parser.h"
 
+#include "book/book_xml_inline_state.h"
 #include "book/heading_layout.h"
 #include "book/page.h"
 #include "formats/common/book_error.h"
@@ -195,6 +196,7 @@ static void PlainAdvanceScreen(parsedata_t *p) {
       parse_append_page_byte(p, TEXT_ITALIC_ON);
     if (p->bold)
       parse_append_page_byte(p, TEXT_BOLD_ON);
+    book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
     p->screen = 0;
   } else {
     PlainAppendScreenBreakIfNeeded(p);
@@ -220,6 +222,7 @@ static bool PlainForceAdvancePageForBufferLimit(parsedata_t *p, void *ctx) {
     parse_append_page_byte(p, TEXT_ITALIC_ON);
   if (p->bold)
     parse_append_page_byte(p, TEXT_BOLD_ON);
+  book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
   p->screen = 0;
   p->pen.x = ts->margin.left;
   p->pen.y = ts->margin.top + ts->GetHeight();

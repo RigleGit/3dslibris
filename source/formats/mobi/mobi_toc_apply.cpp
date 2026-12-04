@@ -6,6 +6,7 @@
 
 #include "formats/mobi/mobi_toc_apply.h"
 
+#include <algorithm>
 #include <ctype.h>
 #include <set>
 #include <new>
@@ -123,6 +124,35 @@ int HtmlPosToPage(u32 html_pos,
     lo = pick;
   }
   return (int)lo;
+}
+
+int HtmlPosToLinkPage(u32 html_pos,
+                      const std::vector<std::pair<u32, u32>> &html_to_text_map,
+                      const std::vector<u32> &text_cursor_per_page,
+                      const std::vector<u32> &chunk_end_per_page) {
+  u32 text_pos = 0;
+  if (HtmlPosToPage(html_pos, html_to_text_map, text_cursor_per_page,
+                    &text_pos) < 0)
+    return -1;
+  const std::vector<u32> &c = text_cursor_per_page;
+  if (c.empty() || chunk_end_per_page.size() != c.size())
+    return -1;
+  if (text_pos < c[0])
+    return 0;
+  size_t lo = (size_t)(std::upper_bound(c.begin(), c.end(), text_pos) - c.begin()) - 1;
+  const u32 start = c[lo], end = chunk_end_per_page[lo];
+  if (text_pos >= end)
+    return (int)lo + 1; // past the chunk: on the page filling after it
+  size_t first = lo;
+  while (first > 0 && c[first - 1] == start)
+    --first;
+  // The chunk covers the pages of its run and the one filling after it.
+  const size_t pages = lo - first + 2;
+  const double frac = (double)(text_pos - start) / (double)(end - start);
+  size_t pick = first + (size_t)(frac * (double)pages);
+  if (pick > lo + 1)
+    pick = lo + 1;
+  return (int)pick;
 }
 
 struct Session::State {

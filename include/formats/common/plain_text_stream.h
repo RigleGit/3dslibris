@@ -45,6 +45,9 @@ struct State {
   bool curr_pending, next_pending;
   // Set by ContinueState when it stopped for lack of input (not budget).
   bool wants_data;
+  // Optional, set by the caller after init: for every entry ContinueState
+  // appends to text_cursor_per_page, the end offset of the same chunk.
+  std::vector<u32> *chunk_end_per_page;
   std::string curr_scratch;
   std::string next_scratch;
 };

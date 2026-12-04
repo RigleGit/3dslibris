@@ -97,3 +97,24 @@ def build_midpara_markup():
 
 
 (folder / 'midpara.mobi').write_bytes(build_book(1, build_midpara_markup()))
+
+
+def build_links_markup():
+    """MOBI7 with inline filepos links: a note link forward, a back link."""
+    head = '<html><body><h1>Links</h1><p>'
+    first = head + ' '.join('ALPHA%04d' % i for i in range(1, 500)) + \
+        ' see <a filepos="0000000000">SEENOTE</a> now '
+    first += ' '.join('BETA%04d' % i for i in range(1, 600)) + '</p><p>' + \
+        ' '.join('MIDDLE%04d' % i for i in range(1, 1200)) + '</p>'
+    target = '<p><b>NOTETARGET</b> ' + ' '.join(
+        'GAMMA%04d' % i for i in range(1, 600)) + \
+        ' back to <a filepos="0000000001">BACKTOSTART</a> end</p>'
+    markup = first + target + '</body></html>'
+    note = markup.index('<p><b>NOTETARGET')
+    start = markup.index('<h1>')
+    markup = markup.replace('0000000000', '%010d' % note, 1)
+    markup = markup.replace('0000000001', '%010d' % start, 1)
+    return markup.encode('utf-8')
+
+
+(folder / 'links.mobi').write_bytes(build_book(1, build_links_markup()))

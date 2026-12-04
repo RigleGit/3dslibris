@@ -34,6 +34,17 @@ int HtmlPosToPage(u32 html_pos,
                   u32 *text_pos_out = nullptr,
                   bool interpolate_runs = false);
 
+// The page that holds the text a link target (markup offset) leads to.
+// A page is recorded against the chunk (text line) during which it filled up,
+// so that chunk is split between that page, the pages of its run and the page
+// that is still filling after it: `chunk_end_per_page` gives where the chunk
+// ends. A position past that end lies on the page after the run. May return
+// the page count (the last page, which has no entry of its own).
+int HtmlPosToLinkPage(u32 html_pos,
+                      const std::vector<std::pair<u32, u32>> &html_to_text_map,
+                      const std::vector<u32> &text_cursor_per_page,
+                      const std::vector<u32> &chunk_end_per_page);
+
 class Session {
 public:
   Session();

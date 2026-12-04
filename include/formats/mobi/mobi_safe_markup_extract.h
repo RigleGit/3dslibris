@@ -10,9 +10,14 @@ namespace mobi_safe_markup_extract {
 
 struct InlineImageCallbacks {
   uint16_t (*register_inline_image)(void *user_data, const std::string &path);
+  // An <a filepos=N> link: the id its target N is registered under (0: none).
+  // The extractor marks the link text with link tokens (mobi_link_token.h).
+  uint16_t (*register_link)(void *user_data, uint32_t filepos);
   void *user_data;
 
-  InlineImageCallbacks() : register_inline_image(nullptr), user_data(nullptr) {}
+  InlineImageCallbacks()
+      : register_inline_image(nullptr), register_link(nullptr),
+        user_data(nullptr) {}
 };
 
 class Session {

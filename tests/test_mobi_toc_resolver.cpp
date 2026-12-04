@@ -373,6 +373,33 @@ void TestHtmlPosToPageMapping() {
                  mobi_toc_apply::HtmlPosToPage(3500u, map, runs, nullptr, true), 5);
 }
 
+// A page is recorded against the chunk during which it filled up, so a chunk
+// is shared by its run of pages and the page that keeps filling after it.
+void TestHtmlPosToLinkPage() {
+  std::vector<std::pair<u32, u32> > map;
+  map.push_back(std::make_pair(0u, 0u));
+  map.push_back(std::make_pair(4000u, 4000u));
+  const u32 starts[] = {0u, 1000u, 1000u, 1000u, 1000u, 3000u};
+  const u32 ends[] = {1000u, 3000u, 3000u, 3000u, 3000u, 3500u};
+  const std::vector<u32> cursors(starts, starts + 6);
+  const std::vector<u32> chunk_ends(ends, ends + 6);
+  test::ExpectEq("link: start of the first chunk",
+                 mobi_toc_apply::HtmlPosToLinkPage(100u, map, cursors, chunk_ends), 0);
+  test::ExpectEq("link: second half of a one page chunk is the next page",
+                 mobi_toc_apply::HtmlPosToLinkPage(600u, map, cursors, chunk_ends), 1);
+  test::ExpectEq("link: start of a run is its first page",
+                 mobi_toc_apply::HtmlPosToLinkPage(1010u, map, cursors, chunk_ends), 1);
+  test::ExpectEq("link: middle of a run",
+                 mobi_toc_apply::HtmlPosToLinkPage(2100u, map, cursors, chunk_ends), 3);
+  test::ExpectEq("link: end of a run is the page filling after it",
+                 mobi_toc_apply::HtmlPosToLinkPage(2990u, map, cursors, chunk_ends), 5);
+  test::ExpectEq("link: text after the last chunk of the run",
+                 mobi_toc_apply::HtmlPosToLinkPage(3500u, map, cursors, chunk_ends), 6);
+  test::ExpectEq("link: chunks end offsets must match the cursors",
+                 mobi_toc_apply::HtmlPosToLinkPage(100u, map, cursors,
+                                                   std::vector<u32>()), -1);
+}
+
 void TestHeadingHintFallbackGeneration() {
   BookContext ctx;
   Book book(ctx);
@@ -541,6 +568,7 @@ int main() {
   TestStructuredResolverAndInlineFallback();
   TestTruncatedPositionMapKeepsFallbackChapters();
   TestHtmlPosToPageMapping();
+  TestHtmlPosToLinkPage();
   TestHeadingHintFallbackGeneration();
   TestTocConfidenceScoringStrongMixedAndLow();
   return 0;

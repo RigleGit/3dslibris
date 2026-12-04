@@ -1,4 +1,5 @@
 #include "formats/mobi/mobi_parser.h"
+#include "formats/mobi/mobi_link_token.h"
 #include "formats/mobi/mobi_preparation.h"
 #include "formats/mobi/mobi_toc_apply.h"
 #include "formats/mobi/mobi_toc_finalize_policy.h"
@@ -73,6 +74,8 @@ struct MobiParseState {
       structured_toc;
   std::vector<std::pair<u32, u32>> html_to_text_map;
   std::vector<u32> text_cursor_per_page;
+  // End offset of the chunk behind each text_cursor_per_page entry.
+  std::vector<u32> chunk_end_per_page;
   bool have_structured_toc = false, structured_from_filepos = false,
        line_wrap_fix_applied = false;
   u32 text_len_for_pos = 0;
@@ -99,6 +102,55 @@ static __attribute__((noinline)) bool InitPlainTextStreamStateLocal(
   plain_text_stream::InitState(out, out->parsedata, text_utf8,
                                detect_heuristic_headings);
   return true;
+}
+
+// Inline links: the text carries link tokens (mobi_link_token.h) whose id is
+// the book's href id; the href names the raw markup offset of the target.
+static void ResetMobiLinks(Book *book) {
+  book->ClearInlineLinks();
+  book->ClearChapterAnchors();
+}
+
+static uint16_t RegisterMobiLink(void *user, uint32_t filepos) {
+  Book *book = static_cast<Book *>(user);
+  char href[32];
+  snprintf(href, sizeof(href), "%s%010lu", mobi_link_token::HrefPrefix(),
+           (unsigned long)filepos);
+  const std::string key(href);
+  if (book->GetInlineLinkHrefCount() >= mobi_link_token::kMaxLinkId) {
+    // Past the id range only already known targets can still be linked.
+    for (u32 i = 1; i <= book->GetInlineLinkHrefCount(); ++i)
+      if (*book->GetInlineLinkHref((u16)i) == key)
+        return (uint16_t)i;
+    return 0;
+  }
+  return book->RegisterInlineLinkHref(key);
+}
+
+// After pagination: every registered link target becomes an anchor of the
+// page its markup offset falls on, found as the TOC finds its entries.
+static void ResolveMobiLinkTargets(
+    Book *book, const std::vector<std::pair<u32, u32>> &map,
+    const std::vector<u32> &cursors, const std::vector<u32> &chunk_ends) {
+  if (!mobi_position_map::LooksUsableForToc(map, cursors))
+    return;
+  const size_t prefix = strlen(mobi_link_token::HrefPrefix());
+  for (u32 i = 1; i <= book->GetInlineLinkHrefCount(); ++i) {
+    const std::string &href = *book->GetInlineLinkHref((u16)i);
+    if (href.size() <= prefix)
+      continue;
+    const u32 pos = (u32)strtoul(href.c_str() + prefix, NULL, 10);
+    // A target without an id of its own is a bare tag offset: its text begins
+    // a few bytes later, after the paragraph break that precedes it.
+    static const u32 kBlockStartSlack = 24;
+    const int page = mobi_toc_apply::HtmlPosToLinkPage(
+        pos + kBlockStartSlack < pos ? pos : pos + kBlockStartSlack, map,
+        cursors, chunk_ends);
+    if (page >= 0 && page < book->GetPageCount())
+      book->SetChapterAnchorPage(href, (u16)page);
+    else if (page >= book->GetPageCount() && book->GetPageCount() > 0)
+      book->SetChapterAnchorPage(href, (u16)(book->GetPageCount() - 1));
+  }
 }
 
 static size_t MobiInlineTokenLengthAt(const std::string &text, size_t pos,
@@ -364,7 +416,7 @@ struct Preparation::State {
   std::string window;
   // Page release (stream tier): the text positions the structured TOC will
   // look at, and the lines of those pages captured before release.
-  bool release_ok = false;
+  bool release_ok = false, links_resolved = false;
   unsigned released = 0;
   std::vector<u32> toc_text_pos;
   std::map<u16, std::vector<std::string> > page_lines;
@@ -604,9 +656,11 @@ ReflowPreparation::Result Preparation::StepPhase() {
     if (s.decoder.Step()) {
       std::string().swap(s.merged);
       s.book->ClearInlineImages();
+      ResetMobiLinks(s.book);
       mobi_safe_markup_extract::InlineImageCallbacks images;
+      images.user_data = s.book;
+      images.register_link = RegisterMobiLink;
       if (s.book->GetEbookImagesEnabled()) {
-        images.user_data = s.book;
         images.register_inline_image = [](void *b, const std::string &path) {
           return static_cast<Book *>(b)->RegisterInlineImage(path);
         };
@@ -649,6 +703,7 @@ ReflowPreparation::Result Preparation::StepPhase() {
     if (!InitPlainTextStreamStateLocal(s.book, s.deferred.text_utf8, s.deps,
                                        false, &s.deferred.stream))
       return s.result = ReflowPreparation::Failed;
+    s.deferred.stream.chunk_end_per_page = &s.deferred.chunk_end_per_page;
     s.book->MarkMobiRenderSettingsApplied(s.deferred.line_wrap_fix_applied);
     s.phase = State::Pages;
   } else if (s.phase == State::Pages) {
@@ -788,8 +843,9 @@ ReflowPreparation::Result Preparation::StepStream() {
       setup.records = &s.records;
       setup.text_path = mobi_stream::RawPath(s.scratch_base);
       setup.map = &s.deferred.html_to_text_map;
+      setup.images.user_data = s.book;
+      setup.images.register_link = RegisterMobiLink;
       if (s.book->GetEbookImagesEnabled()) {
-        setup.images.user_data = s.book;
         setup.images.register_inline_image = [](void *b,
                                                 const std::string &path) {
           return static_cast<Book *>(b)->RegisterInlineImage(path);
@@ -797,6 +853,7 @@ ReflowPreparation::Result Preparation::StepStream() {
       }
       setup.on_convert = [](void *b) {
         static_cast<Book *>(b)->ClearInlineImages();
+        ResetMobiLinks(static_cast<Book *>(b));
       };
       setup.context = s.book;
       mobi_stream::RemoveScratch(s.scratch_base);
@@ -912,6 +969,7 @@ ReflowPreparation::Result Preparation::StepStream() {
     s.deferred.stream.parsedata.book = s.book;
     plain_text_stream::InitStateWindowed(&s.deferred.stream,
                                          s.deferred.stream.parsedata, false);
+    s.deferred.stream.chunk_end_per_page = &s.deferred.chunk_end_per_page;
     if (!s.stream_window.Begin(s.stream_cleaner.FinalPath(),
                                s.stream_cleaner.FinalSize()))
       return s.result = R::IoError;
@@ -970,6 +1028,12 @@ ReflowPreparation::Result Preparation::StepStream() {
 }
 ReflowPreparation::Result Preparation::StepToc() {
   State &s = *state_;
+  if (!s.links_resolved) {
+    ResolveMobiLinkTargets(s.book, s.deferred.html_to_text_map,
+                           s.deferred.text_cursor_per_page,
+                           s.deferred.chunk_end_per_page);
+    s.links_resolved = true;
+  }
   const auto callbacks = s.hooks.make_finalize_callbacks();
   const bool apply =
       s.deferred.have_structured_toc &&

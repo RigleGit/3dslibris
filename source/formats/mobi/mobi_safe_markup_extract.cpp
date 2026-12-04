@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "formats/common/html_entity_utils.h"
+#include "formats/mobi/mobi_link_token.h"
 #include "formats/mobi/mobi_position_map.h"
 #include "shared/text_token_constants.h"
 
@@ -101,6 +102,61 @@ static void AppendInlineImageToken(std::string *out, uint16_t image_id,
   out->push_back((char)(image_id & 0xFF));
 }
 
+static void AppendLinkToken(std::string *out, unsigned id) {
+  unsigned char hi, lo;
+  mobi_link_token::Encode(id, &hi, &lo);
+  out->push_back((char)mobi_link_token::kImageLead);
+  out->push_back((char)hi);
+  out->push_back((char)lo);
+}
+
+// Ends the open link. A link with no text at all (its start token is still
+// the last thing in `out`) leaves nothing behind.
+static void CloseLink(std::string *out, uint32_t link_id) {
+  unsigned char hi, lo;
+  mobi_link_token::Encode(link_id, &hi, &lo);
+  const size_t n = out->size();
+  if (n >= 3 && (unsigned char)(*out)[n - 3] == mobi_link_token::kImageLead &&
+      (unsigned char)(*out)[n - 2] == hi && (unsigned char)(*out)[n - 1] == lo)
+    out->resize(n - 3);
+  else
+    AppendLinkToken(out, 0);
+}
+
+// Value of the filepos attribute of an <a> tag (digits, quoted or not).
+static bool ParseFilepos(const std::string &tag_text, uint32_t *out) {
+  const std::string lower = LowerAscii(tag_text);
+  size_t at = 0;
+  for (;;) {
+    at = lower.find("filepos", at);
+    if (at == std::string::npos)
+      return false;
+    if (at == 0 || IsAsciiSpace(lower[at - 1]))
+      break;
+    at += 7;
+  }
+  size_t i = at + 7;
+  while (i < lower.size() && IsAsciiSpace(lower[i]))
+    i++;
+  if (i >= lower.size() || lower[i] != '=')
+    return false;
+  i++;
+  while (i < lower.size() && (IsAsciiSpace(lower[i]) || lower[i] == '"' ||
+                              lower[i] == '\''))
+    i++;
+  uint64_t value = 0;
+  size_t digits = 0;
+  while (i < lower.size() && lower[i] >= '0' && lower[i] <= '9' && digits < 10) {
+    value = value * 10 + (uint64_t)(lower[i] - '0');
+    i++;
+    digits++;
+  }
+  if (!digits || value > 0xffffffffULL)
+    return false;
+  *out = (uint32_t)value;
+  return true;
+}
+
 // Extraction state shared by the whole-buffer Session and the incremental
 // Stream. `out` holds the output not yet handed away; `out_base` counts the
 // bytes already drained, so map offsets stay absolute.
@@ -111,7 +167,8 @@ struct Core {
   std::vector<std::pair<uint32_t, uint32_t>> *map = nullptr;
   size_t interval = 0, next_sample = 0;
   bool in_script = false, in_style = false, pending_space = false,
-       at_paragraph_start = true;
+       at_paragraph_start = true, link_open = false;
+  uint32_t link_id = 0;
 };
 
 void BeginCore(Core *c, std::string *output, const InlineImageCallbacks &cb,
@@ -144,7 +201,8 @@ void Run(Core *c, const std::string &markup_utf8, size_t &i, size_t abs_base,
   size_t &next_sample = c->next_sample;
   bool &in_script = c->in_script, &in_style = c->in_style,
        &pending_space = c->pending_space,
-       &at_paragraph_start = c->at_paragraph_start;
+       &at_paragraph_start = c->at_paragraph_start, &link_open = c->link_open;
+  uint32_t &link_id = c->link_id;
   const size_t begin = i;
   *need_more = false;
   for (; i < markup_utf8.size() && i - begin < limit;) {
@@ -188,6 +246,25 @@ void Run(Core *c, const std::string &markup_utf8, size_t &i, size_t abs_base,
             }
             AppendInlineImageToken(&out, image_id, at_paragraph_start);
             at_paragraph_start = false;
+          }
+        } else if (tag_name == "a" && image_callbacks.register_link) {
+          if (link_open) {
+            CloseLink(&out, link_id);
+            link_open = false;
+          }
+          uint32_t filepos = 0;
+          if (!closing && ParseFilepos(tag_text, &filepos)) {
+            const uint16_t id =
+                image_callbacks.register_link(image_callbacks.user_data, filepos);
+            if (id != 0 && id <= mobi_link_token::kMaxLinkId) {
+              if (pending_space) {
+                AppendSingleSpace(&out);
+                pending_space = false;
+              }
+              AppendLinkToken(&out, id);
+              link_open = true;
+              link_id = id;
+            }
           }
         } else if (tag_name == "li" && !closing) {
           AppendParagraphBreak(&out);
@@ -264,7 +341,11 @@ void Run(Core *c, const std::string &markup_utf8, size_t &i, size_t abs_base,
   }
 }
 
-void FinishOutput(std::string *out) {
+void FinishOutput(Core *c, std::string *out) {
+  if (c->link_open) {
+    CloseLink(out, c->link_id);
+    c->link_open = false;
+  }
   TrimTrailingInlineWhitespace(out);
   while (!out->empty() && out->back() == '\n')
     out->pop_back();
@@ -316,7 +397,7 @@ bool Session::Step(size_t bytes) {
   Run(&s.core, markup_utf8, s.cursor, 0, bytes, true, &need_more);
   if (s.cursor < markup_utf8.size())
     return false;
-  FinishOutput(&out);
+  FinishOutput(&s.core, &out);
   s.done = true;
   return true;
 }
@@ -375,7 +456,7 @@ bool Stream::Feed(const char *data, size_t n, bool final) {
   else
     s.window.erase(0, i);
   if (final) {
-    FinishOutput(&s.out);
+    FinishOutput(&s.core, &s.out);
     s.finished = true;
   }
   return true;
@@ -390,8 +471,9 @@ void Stream::Drain(std::string *chunk) {
     // by later trims and by the space/paragraph rules.
     while (keep > 0 && IsAsciiSpace(s.out[keep - 1]))
       --keep;
-    if (keep > 0)
-      --keep;
+    // A link start token (3 bytes) that has no text yet is removed again when
+    // its link closes at once, so the last token must not be handed away.
+    keep = keep > 3 ? keep - 3 : 0;
   }
   if (!keep)
     return;

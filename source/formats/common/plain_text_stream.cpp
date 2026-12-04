@@ -9,6 +9,7 @@
 #include "book/book_xml.h"
 #include "formats/common/cache_memory_utils.h"
 #include "formats/mobi/mobi_heading_markers.h"
+#include "formats/mobi/mobi_link_token.h"
 #include "shared/text_token_constants.h"
 
 namespace plain_text_stream {
@@ -17,6 +18,28 @@ using plain_text_perf_utils::CapturePlainTextPerfBaseline;
 using plain_text_perf_utils::FillPlainTextStreamPerf;
 using plain_text_perf_utils::PlainTextPerfBaseline;
 using plain_text_perf_utils::PlainTextStreamPerf;
+
+// A MOBI link boundary in the text: id 0 closes the open link, any other id
+// opens one. The parse stack remembers it so a page break reopens the link.
+static void ApplyMobiLinkToken(parsedata_t *p, u16 id) {
+  if (!p || p->stacksize == 0)
+    return;
+  const u8 top = (u8)(p->stacksize - 1);
+  if (id == 0) {
+    if (p->link_active_stack[top] && p->link_href_id_stack[top] != 0 &&
+        parse_append_page_byte(p, TEXT_LINK_END)) {
+      p->link_active_stack[top] = false;
+      p->link_href_id_stack[top] = 0;
+    }
+    return;
+  }
+  if (p->link_active_stack[top] || p->buflen + 2 > PAGEBUFSIZE)
+    return;
+  parse_append_page_byte(p, TEXT_LINK_START);
+  parse_append_page_byte(p, (u32)id);
+  p->link_active_stack[top] = true;
+  p->link_href_id_stack[top] = id;
+}
 
 // With !final, a line without its newline is incomplete: *pending is set and
 // the cursor stays put.
@@ -63,6 +86,7 @@ void InitState(State *state, const parsedata_t &base_parsedata,
   state->window_final = true;
   state->curr_pending = state->next_pending = false;
   state->wants_data = false;
+  state->chunk_end_per_page = nullptr;
   state->curr_scratch.clear();
   state->next_scratch.clear();
   state->curr = {nullptr, 0, false, false};
@@ -230,6 +254,24 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
           segment_start = pos;
           continue;
         }
+        if (c == TEXT_IMAGE && pos + 2 < state->curr.size &&
+            mobi_link_token::IsLinkHi((unsigned char)state->curr.data[pos + 1])) {
+          // A MOBI link boundary: id 0 closes the open link.
+          if (pos > segment_start) {
+            const size_t len = pos - segment_start;
+            xml::book::chardata(&state->parsedata,
+                                state->curr.data + segment_start, (int)len);
+            state->text_bytes_fed += len;
+          }
+          const unsigned link_id = mobi_link_token::Decode(
+              (unsigned char)state->curr.data[pos + 1],
+              (unsigned char)state->curr.data[pos + 2]);
+          ApplyMobiLinkToken(&state->parsedata, (u16)link_id);
+          state->text_bytes_fed += 3;
+          pos += 3;
+          segment_start = pos;
+          continue;
+        }
         if (!image_marker) {
           pos++;
           continue;
@@ -275,6 +317,8 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
       const u16 new_page_count = state->parsedata.book->GetPageCount();
       while (last_page_count < new_page_count) {
         text_cursor_per_page->push_back((u32)bytes_before);
+        if (state->chunk_end_per_page)
+          state->chunk_end_per_page->push_back((u32)state->text_bytes_fed);
         last_page_count++;
       }
     }
