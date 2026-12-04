@@ -30,6 +30,7 @@ format_t DetectBookFormat(const char *filename) {
   if (book_ext_utils::IsFb2Family(filename) || HasExtCI(filename, ".txt") ||
       HasExtCI(filename, ".md") || HasExtCI(filename, ".markdown") ||
       HasExtCI(filename, ".rtf") || HasExtCI(filename, ".odt") ||
+      HasExtCI(filename, ".docx") ||
       book_ext_utils::IsMobiFamily(filename)) {
     return FORMAT_XHTML;
   }

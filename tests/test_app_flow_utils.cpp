@@ -59,6 +59,8 @@ void TestDetectBookFormat() {
       {"Book.FB2.ZIP", FORMAT_XHTML},
       {"book.rtf", FORMAT_XHTML},
       {"book.odt", FORMAT_XHTML},
+      {"book.docx", FORMAT_XHTML},
+      {"BOOK.DOCX", FORMAT_XHTML},
       {"BOOK.FB2", FORMAT_XHTML},
       {"BOOK.MARKDOWN", FORMAT_XHTML},
       {"book.pdf", FORMAT_PDF},

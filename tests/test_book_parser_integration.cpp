@@ -874,6 +874,101 @@ void TestOdtSearch() {
   book.Close();
 }
 
+int PageContaining(Book *book, const char *phrase) {
+  for (int p = 0; p < book->GetPageCount(); ++p) {
+    const std::vector<std::string> lines =
+        page_text_extract_utils::ExtractTextLinesFromPage(book->GetPage(p));
+    std::string joined;
+    for (size_t i = 0; i < lines.size(); ++i)
+      joined += lines[i] + ' ';
+    if (joined.find(phrase) != std::string::npos)
+      return p;
+  }
+  return -1;
+}
+
+int OpenDocx(Book *book, const char *name) {
+  book->Close();
+  book->SetFolderName(getenv("TEST_DOCX_READING_DIR"));
+  book->SetFileName(name);
+  book->format = FORMAT_UNDEF;
+  return book_parser::Open(book);
+}
+
+void TestDocxReading() {
+  test::ExpectTrue("DOCX fixture directory exists", getenv("TEST_DOCX_READING_DIR") != nullptr);
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+
+  test::ExpectEq("real DOCX dispatch opens", OpenDocx(&book, "basic.docx"), 0);
+  const std::string all = BookText(&book);
+  const char *kept[] = {"Plain with bold and italic", "after tab", "wrapped", "Bullet item",
+                        "Cell A1", "Cell B1", "Cell A2", "Cell B2", "Kept inserted",
+                        "link text", "café año 日本語 & entity", "Final paragraph.", "Doc Title"};
+  for (size_t i = 0; i < sizeof(kept) / sizeof(kept[0]); ++i)
+    test::ExpectStrContains(kept[i], all.c_str(), kept[i]);
+  const char *dropped[] = {"DELETEDTEXT", "DRAWINGTEXT", "MATHTEXT", "PAGE", "<w:", "xml:space"};
+  for (size_t i = 0; i < sizeof(dropped) / sizeof(dropped[0]); ++i)
+    test::ExpectTrue(dropped[i], all.find(dropped[i]) == std::string::npos);
+  test::ExpectTrue("DOCX bullet prefix", all.find("- Bullet item") != std::string::npos);
+  ExpectSearch(&book, "café año");
+
+  const int before = PageContaining(&book, "Before break");
+  const int after = PageContaining(&book, "After break");
+  test::ExpectTrue("page break text present", before >= 0 && after >= 0);
+  test::ExpectTrue("w:br type=page starts a new page", after > before);
+
+  struct Expected { const char *title; int level; };
+  const Expected expected[] = {{"Doc Title", 0}, {"Chapter One", 0}, {"Section Two", 1},
+                               {"Derived Heading", 1}, {"Chapitre Trois", 0}, {"Direct Outline", 2}};
+  const std::vector<ChapterEntry> &chapters = book.GetChapters();
+  test::ExpectEq("DOCX chapter count (localized ids, basedOn, outlineLvl)",
+                 (int)chapters.size(), 6);
+  for (size_t i = 0; i < chapters.size() && i < 6; ++i) {
+    test::ExpectStrEq("DOCX chapter title", chapters[i].title.c_str(), expected[i].title);
+    test::ExpectEq("DOCX chapter level", chapters[i].level, expected[i].level);
+  }
+  test::ExpectTrue("DOCX later heading lands after the page break",
+                   (int)chapters[2].page >= after);
+  book.Close();
+
+  test::ExpectEq("DOCX without styles.xml opens", OpenDocx(&book, "nostyles.docx"), 0);
+  test::ExpectEq("literal Heading1/Heading2 ids become chapters", (int)book.GetChapters().size(), 2);
+  test::ExpectStrEq("literal heading title", book.GetChapters()[1].title.c_str(), "Heading Two");
+  test::ExpectEq("literal Heading2 level", book.GetChapters()[1].level, 1);
+
+  // Streaming: a 3000-paragraph body spans many expat chunks and pages.
+  test::ExpectEq("long DOCX opens", OpenDocx(&book, "long.docx"), 0);
+  test::ExpectGt("long DOCX paginates", book.GetPageCount(), 10);
+  test::ExpectEq("long DOCX headings", (int)book.GetChapters().size(), 6);
+  test::ExpectTrue("long DOCX keeps the final paragraph",
+                   PageContaining(&book, "Paragraph 2999 marker") >= 0);
+  test::ExpectTrue("long DOCX keeps a chunk-boundary paragraph",
+                   PageContaining(&book, "Paragraph 1500 marker") >= 0);
+
+  // Failure modes return a clean book error and leave nothing behind.
+  const char *bad[] = {"nodocument.docx", "corrupt.docx", "malformed.docx", "huge.docx",
+                       "missing.docx"};
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+    test::ExpectEq(bad[i], OpenDocx(&book, bad[i]), (int)BOOK_ERR_CORRUPT);
+    test::ExpectEq("failed DOCX leaves no chapters", (int)book.GetChapters().size(), 0);
+  }
+  test::ExpectEq("DOCX reopens after failures", OpenDocx(&book, "basic.docx"), 0);
+  test::ExpectEq("DOCX recovered chapters", (int)book.GetChapters().size(), 6);
+
+  book.Close();
+  rejected_nothrow_allocations = 0;
+  reject_nothrow_allocations = true;
+  const int rc = OpenDocx(&book, "basic.docx");
+  reject_nothrow_allocations = false;
+  test::ExpectEq("DOCX state allocation failure propagates", rc, XML_ERROR_NO_MEMORY);
+  test::ExpectEq("DOCX allocation failure creates no pages", book.GetPageCount(), 0);
+  test::ExpectEq("DOCX reopens after allocation failure", OpenDocx(&book, "basic.docx"), 0);
+  book.Close();
+}
+
 void TestDispatchContentAndCloseBetweenFormats() {
   struct Case {
     const char *name;
@@ -3088,6 +3183,7 @@ int main(int argc, char **argv) {
   TestDispatchContentAndCloseBetweenFormats();
   TestDisableEbookImages();
   TestOdtSearch();
+  TestDocxReading();
   TestFb2NestedNavigation();
   TestOpenErrorMessages();
   TestEpubMetadataOpenCloseRecovery();

@@ -232,6 +232,23 @@ Status XpsMetadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
   }
   unzClose(zip);return ok ? Status::Ready : Status::Error;
 }
+Status DocxMetadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
+  // Same OPC core-properties lookup as XPS; a package without them is still a
+  // readable book (title card), so only an unreadable archive or part is an error.
+  unzFile zip=unzOpen(path.c_str());if(!zip) return Status::Error;
+  size_t budget=kReadLimit;Xml rel(XmlKind::Relations,*entry);
+  bool ok=true;
+  if(unzLocateFile(zip,"_rels/.rels",2)==UNZ_OK) {
+    ok=ZipXml(zip,"_rels/.rels",rel,&budget);
+    if(ok && !rel.rootfile.empty()) {
+      const std::string core_path=NormalizePath(rel.rootfile);
+      if(unzLocateFile(zip,core_path.c_str(),2)==UNZ_OK) {
+        Xml core(XmlKind::Core,*entry);ok=ZipXml(zip,core_path,core,&budget);
+      }
+    }
+  }
+  unzClose(zip);return ok ? Status::Ready : Status::Error;
+}
 Status Fb2Metadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
   fb2_source::Reader source;if(!source.Open(path.c_str())) return Status::Error;
   Xml xml(XmlKind::Fb2,*entry);bool ok=xml.Init();size_t read=0;char buffer[4096];
@@ -305,8 +322,9 @@ Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *cont
   const bool epub=HasExtCI(path.c_str(),".epub"),fb2=book_ext_utils::IsFb2Family(path.c_str()),
       mobi=book_ext_utils::IsMobiFamily(path.c_str()),
       cbz=HasExtCI(path.c_str(),".cbz"),xps=HasExtCI(path.c_str(),".xps") || HasExtCI(path.c_str(),".oxps"),
+      docx=HasExtCI(path.c_str(),".docx"),
       pdf=HasExtCI(path.c_str(),".pdf") || xps;
-  if(!epub && !fb2 && !mobi && !cbz && !pdf) return Status::Unsupported;
+  if(!epub && !fb2 && !mobi && !cbz && !pdf && !docx) return Status::Unsupported;
   struct stat st;if(!paths::StatWithMtime(path.c_str(),&st) || !S_ISREG(st.st_mode)) return Status::Error;
   const auto cache=book_meta_cache::BuildPath(path,st.st_size,st.st_mtime);
   bool prepared=false;
@@ -315,7 +333,7 @@ Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *cont
   if(cache_only) return Status::NeedsPreparation;
   out->extracted=true;
   const Status status=epub || cbz ? ZipMetadata(path,epub,&out->entry) :
-      fb2 ? Fb2Metadata(path,&out->entry) : mobi ? MobiMetadata(path,&out->entry) : xps ? XpsMetadata(path,&out->entry) : ReadMuPdf(path,&out->entry);
+      docx ? DocxMetadata(path,&out->entry) : fb2 ? Fb2Metadata(path,&out->entry) : mobi ? MobiMetadata(path,&out->entry) : xps ? XpsMetadata(path,&out->entry) : ReadMuPdf(path,&out->entry);
   if(cancelled && cancelled(context)) return Status::Cancelled;
   if(status!=Status::Ready) {out->entry=book_meta_cache::MetaEntry();return status;}
   if(out->entry.title.size()>kFieldLimit || out->entry.author.size()>kFieldLimit ||

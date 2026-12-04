@@ -4,6 +4,7 @@
 #include "book/book.h"
 #include "book/book_parse_deps.h"
 #include "formats/cbz/cbz_parser.h"
+#include "formats/docx/docx_parser.h"
 #include "formats/common/book_error.h"
 #include "formats/common/book_meta_cache.h"
 #include "formats/common/library_metadata.h"
@@ -73,6 +74,14 @@ uint8_t ParseOdt(Book *book, const char *path, bool) {
   return odt_parser::Parse(book, path);
 }
 
+bool CanParseDocx(Book *book, bool fulltext) {
+  return fulltext && IsExt(book, ".docx");
+}
+
+uint8_t ParseDocx(Book *book, const char *path, bool) {
+  return docx_parser::Parse(book, path);
+}
+
 bool CanParseMobi(Book *book, bool fulltext) {
   return fulltext && book_ext_utils::IsMobiFamily(book->GetFileName());
 }
@@ -113,6 +122,7 @@ static const BookParserEntry kBookParsers[] = {
     {"rtf", CanParseRtf, ParseRtf},
     {"markdown", CanParseMarkdown, ParseMarkdown},
     {"odt", CanParseOdt, ParseOdt},
+    {"docx", CanParseDocx, ParseDocx},
     {"mobi", CanParseMobi, ParseMobi},
     {"pdf", CanParsePdf, ParsePdf},
     {"cbz", CanParseCbz, ParseCbz},

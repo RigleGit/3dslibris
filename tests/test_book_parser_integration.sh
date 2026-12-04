@@ -77,6 +77,8 @@ export TEST_IMAGE_VIEWER_DIR="$CBZ_TMP/images"
 python3 "$TEST_ROOT/tests/fixtures/generate_image_viewer_books.py" "$TEST_IMAGE_VIEWER_DIR"
 export TEST_EPUB_RECOVERY_DIR="$CBZ_TMP/epub"
 export TEST_ODT_READING_DIR="$CBZ_TMP/odt"
+export TEST_DOCX_READING_DIR="$CBZ_TMP/docx"
+python3 "$TEST_ROOT/tests/fixtures/generate_docx_reading.py" "$TEST_DOCX_READING_DIR"
 export TEST_COVER_READING_DIR="$CBZ_TMP/covers"
 export TEST_INLINE_IMAGE_READING_DIR="$CBZ_TMP/inline-images"
 export TEST_FB2_ZIP_DIR="$CBZ_TMP/fb2zip"
@@ -211,7 +213,7 @@ PYFIXTURE
 "$CXX_BIN" -std=c++11 ${IMAGE_ALLOC_FLAGS[@]+"${IMAGE_ALLOC_FLAGS[@]}"} \
   ${CXXFLAGS:-} \
   -DunzOpen=ObserveInlineZipOpen -DunzClose=ObserveInlineZipClose -DunzReadCurrentFile=ObserveInlineZipRead \
-  -DDSLIBRIS_HOST_TEST -DDSLIBRIS_REAL_CBZ_TEST -DDSLIBRIS_REAL_MOBI_TEST -DDSLIBRIS_REAL_ODT_TEST \
+  -DDSLIBRIS_HOST_TEST -DDSLIBRIS_REAL_CBZ_TEST -DDSLIBRIS_REAL_MOBI_TEST -DDSLIBRIS_REAL_ODT_TEST -DDSLIBRIS_REAL_DOCX_TEST \
   -include "$TEST_ROOT/tests/stubs/cbz_platform.h" \
   "-I$TEST_ROOT/tests/stubs" \
   "-I$TEST_ROOT/include" \
@@ -299,6 +301,8 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/common/fixed_layout_preview_border.cpp" \
   "$TEST_ROOT/source/formats/odt/odt_parser.cpp" \
   "$TEST_ROOT/source/formats/odt/odt_loader.cpp" \
+  "$TEST_ROOT/source/formats/docx/docx_parser.cpp" \
+  "$TEST_ROOT/source/formats/docx/docx_loader.cpp" \
   "$TEST_ROOT/source/formats/txt/txt_parser.cpp" \
   "$TEST_ROOT/source/formats/txt/txt_loader.cpp" \
   "$TEST_ROOT/source/formats/markdown/markdown_parser.cpp" \

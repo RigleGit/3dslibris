@@ -83,7 +83,7 @@ static bool SupportsBrowserCoverWarmup(const App &app, format_t format,
   return book_ext_utils::IsFb2Family(filename) || book_ext_utils::IsMobiFamily(filename) ||
          HasExtCI(filename, ".txt") || HasExtCI(filename, ".md") ||
          HasExtCI(filename, ".markdown") || HasExtCI(filename, ".rtf") ||
-         HasExtCI(filename, ".odt");
+         HasExtCI(filename, ".odt") || HasExtCI(filename, ".docx");
 }
 
 static size_t CountQueuedHeavyJobs(const std::deque<app_job_t> &jobs) {

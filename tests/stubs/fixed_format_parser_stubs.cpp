@@ -5,6 +5,7 @@
  */
 #include "formats/cbz/cbz_parser.h"
 #include "formats/mobi/mobi_parser.h"
+#include "formats/docx/docx_parser.h"
 #include "formats/odt/odt_parser.h"
 #include "formats/pdf/pdf_parser.h"
 
@@ -20,6 +21,12 @@ int ExtractCover(Book *, const std::string &) { return -1; }
 namespace odt_parser {
 uint8_t Parse(Book *, const char *) { return 1; }
 } // namespace odt_parser
+#endif
+
+#ifndef DSLIBRIS_REAL_DOCX_TEST
+namespace docx_parser {
+uint8_t Parse(Book *, const char *) { return 1; }
+} // namespace docx_parser
 #endif
 
 namespace pdf_parser {

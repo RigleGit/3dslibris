@@ -54,6 +54,7 @@ SOURCES		:=	source \
 			source/formats/markdown \
 			source/formats/rtf \
 			source/formats/odt \
+			source/formats/docx \
 			source/formats/mupdf \
 			third_party/expat \
 			third_party/utf8proc \

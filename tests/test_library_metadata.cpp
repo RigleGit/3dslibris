@@ -9,7 +9,7 @@ using namespace library_metadata;
 static bool Cancel(void *) {return true;}
 int main() {
   const std::string base=".";
-  for(const char *name:{"sample.epub","sample.fb2","sample.fbz","sample.fb2.zip","sample.mobi","sample.cbz","sample.xps","sample.oxps"}) {
+  for(const char *name:{"sample.epub","sample.fb2","sample.fbz","sample.fb2.zip","sample.mobi","sample.cbz","sample.xps","sample.oxps","sample.docx"}) {
     const std::string path=base+"/"+name;
     Value probe;assert(Prepare(path,&probe,nullptr,nullptr,true)==Status::NeedsPreparation && !probe.extracted);
     Value a;assert(Prepare(path,&a)==Status::Ready && a.extracted && a.cache_saved);
@@ -33,7 +33,8 @@ int main() {
   bool prepared=false;assert(book_meta_cache::Load(cache,&legacy,&prepared) && prepared);
   assert(Prepare(empty,&v)==Status::Ready && !v.extracted);
   assert(Prepare(base+"/sample.txt",&v)==Status::Unsupported);
-  assert(Prepare(base+"/sample.fb2",&v,Cancel,nullptr)==Status::Cancelled);
+  // A DOCX without core properties is a title-card book, not a failure.
+  assert(Prepare(base+"/nometa.docx",&v)==Status::Ready && v.entry.title.empty() && v.entry.author.empty());  assert(Prepare(base+"/sample.fb2",&v,Cancel,nullptr)==Status::Cancelled);
   for(const char *name:{"large-title.epub","large-xml.epub","bad.cbz","bad.mobi","bad.fb2","entity.fb2"})
     assert(Prepare(base+"/"+name,&v)==Status::Error);
   // Changed identity must force a new extraction without clearing caches.
