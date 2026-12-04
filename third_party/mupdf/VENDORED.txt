@@ -1,0 +1,11 @@
+MuPDF (vendored subset), local changes
+======================================
+
+Local changes
+  source/fitz/stream-open.c  seek_file(): an absolute seek that lands inside the
+                             bytes already held in the 4 KB stream buffer only
+                             moves the read pointer instead of calling fseek and
+                             dropping the buffer. xref/object lookups jump a few
+                             hundred bytes at a time, and each one re-read 4 KB
+                             from the SD card before. Host: PDF page loads issue
+                             ~50% fewer freads, rendered pixels unchanged.

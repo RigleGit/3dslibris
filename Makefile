@@ -364,7 +364,8 @@ mupdf-minimal: $(MUPDF_STAMP)
 # mupdf's internal build has a race condition with parallel compilation.
 .NOTPARALLEL: mupdf-minimal
 
-$(MUPDF_STAMP): $(CURDIR)/scripts/build_mupdf_minimal.sh
+# Locally modified vendored sources (see third_party/mupdf/VENDORED.txt).
+$(MUPDF_STAMP): $(CURDIR)/scripts/build_mupdf_minimal.sh $(MUPDF_ROOT)/source/fitz/stream-open.c
 	@echo building mupdf minimal ...
 	+@sh "$(CURDIR)/scripts/build_mupdf_minimal.sh"
 	@touch "$@"

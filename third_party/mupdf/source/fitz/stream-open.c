@@ -140,6 +140,20 @@ static int next_file(fz_context *ctx, fz_stream *stm, size_t n)
 static void seek_file(fz_context *ctx, fz_stream *stm, int64_t offset, int whence)
 {
 	fz_file_stream *state = stm->state;
+
+	/* 3dslibris: a seek that lands inside the bytes already buffered
+	 * (xref/object lookups jump a few hundred bytes at a time) only moves
+	 * the read pointer. The file position stays at the end of the buffer,
+	 * where the next refill continues. */
+	if (whence == SEEK_SET && stm->wp > state->buffer)
+	{
+		int64_t buffer_start = stm->pos - (int64_t)(stm->wp - state->buffer);
+		if (offset >= buffer_start && offset <= stm->pos)
+		{
+			stm->rp = state->buffer + (offset - buffer_start);
+			return;
+		}
+	}
 #ifdef _WIN32
 	int64_t n = _fseeki64(state->file, offset, whence);
 #else
