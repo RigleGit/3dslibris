@@ -20,6 +20,7 @@
 #include "formats/common/html_entity_utils.h"
 #include "menus/bookmark_menu.h"
 #include "menus/chapter_menu.h"
+#include "menus/chapter_menu_utils.h"
 #include "shared/string_utils.h"
 #include "shared/orientation_utils.h"
 #include "shared/text_unicode_utils.h"
@@ -705,8 +706,11 @@ void App::RunChaptersMenuFrame(const FrameInput &input)
   }
 
   // Chapters navigation is edge-triggered (`hidKeysDown` in main loop). Avoid
-  // processing idle frames in the menu handler to keep this path deterministic.
-  if (keys == 0)
+  // processing idle frames in the menu handler to keep this path deterministic,
+  // except while a selected entry's page is still being resolved: that search
+  // advances one slice per frame and would never finish on idle frames.
+  if (!chapter_menu_utils::ShouldHandleMenuFrame(
+          keys, chaptermenu->IsResolvingTarget()))
     return;
 
   chaptermenu->HandleInput(input);

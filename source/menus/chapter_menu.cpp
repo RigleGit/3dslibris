@@ -531,6 +531,11 @@ bool ChapterMenu::ResolveTargetPage(u16 index, u16 *page_out) {
     return true;
   }
 
+  if (!chapter_menu_utils::ShouldApproximateTarget(
+          book_ext_utils::IsMobiFamily(book->GetFileName()),
+          q == TOC_QUALITY_STRONG))
+    return true;
+
   // For heuristic TOCs the original page hint is a rough guess and we allow
   // larger jumps.  For structured (strong/mixed) TOCs the hint is usually
   // close but can still be off by a few pages because of the linear

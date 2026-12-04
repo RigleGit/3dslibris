@@ -20,6 +20,8 @@ public:
   ~ChapterMenu();
   void SelectChapterForPage(u16 current_page);
   void HandleInput(const FrameInput &input) override;
+  // True while the page of the selected entry is still being searched.
+  bool IsResolvingTarget() const { return approx_pending_; }
 
 private:
   void BuildEntries(class Book *book, class Text *text,

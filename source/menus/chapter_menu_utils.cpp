@@ -15,4 +15,12 @@ uint16_t FindChapterIndexForPage(const std::vector<uint16_t> &chapter_pages,
   return selected;
 }
 
+bool ShouldHandleMenuFrame(uint32_t keys_down, bool resolving_target) {
+  return keys_down != 0 || resolving_target;
+}
+
+bool ShouldApproximateTarget(bool mobi_family, bool strong_toc) {
+  return !(mobi_family && strong_toc);
+}
+
 } // namespace chapter_menu_utils

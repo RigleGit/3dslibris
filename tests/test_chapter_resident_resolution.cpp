@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "menus/chapter_menu_utils.h"
 typedef uint16_t u16;
 typedef uint64_t u64;
 static u64 clock_ms = 0;
