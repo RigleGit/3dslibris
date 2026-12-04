@@ -32,6 +32,18 @@ This branch uses MuPDF only for PDF document opening, outline loading, and page
 rendering. If you distribute a binary built from this repository, you must make
 the corresponding source for that binary available.
 
+### DjVuLibre
+
+- Upstream: `third_party/djvulibre/` (DjVuLibre 3.5.29, `libdjvu` decoder only).
+- Upstream project: <https://djvu.sourceforge.net/>
+- License: `GNU General Public License v2 or later`
+- Repository text: `third_party/djvulibre/COPYING`, `third_party/djvulibre/COPYRIGHT`
+  and [LICENSES/GPL-2.0-or-later.txt](LICENSES/GPL-2.0-or-later.txt)
+
+Used to decode `.djvu` / `.djv` pages. GPL v2 or later is compatible with the
+AGPL v3 or later distribution of the combined application. Local changes are
+listed in `third_party/djvulibre/VENDORED.txt`.
+
 ### utf8proc
 
 - Upstream: `third_party/utf8proc/`

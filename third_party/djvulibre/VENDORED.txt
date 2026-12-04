@@ -1,0 +1,34 @@
+DjVuLibre 3.5.29 (libdjvu), decoder subset
+==========================================
+
+Upstream:  https://djvu.sourceforge.net/ (SourceForge project "djvu")
+Tarball:   djvulibre-3.5.29.tar.gz
+SHA-256:   d3b4b03ae2bdca8516a36ef6eb27b777f0528c9eda26745d9962824a3fdfeccf
+           (matches the checksum SourceForge publishes for that file)
+License:   GPL-2.0-or-later (COPYING, COPYRIGHT)
+
+Contents
+  libdjvu/   all headers plus the .cpp files that the ddjvuapi decoder links in.
+             Everything else (JPEG decoder, encoders not referenced, tools,
+             XML tools, desktop files, docs) is not vendored.
+  config.h   hand-written replacement for the autoconf header (devkitARM only).
+  shim/      empty <sys/mman.h> (devkitARM has none; HAS_MEMMAP is 0) and
+             libc_stubs.cpp (getpwnam/getpwuid/getuid, only reached for ~user paths).
+
+Local changes
+  libdjvu/GThreads.cpp  GThread::create() runs the entry point synchronously
+                        when DJVU_RUN_THREADS_SYNCHRONOUSLY is defined
+                        (config.h does). libdjvu starts a thread for document
+                        init and one per page decode; this app is single
+                        threaded and every document is a complete local file.
+  libdjvu/GURL.cpp      expand_name() (under __3DS__) accepts libctru device
+                        paths such as "sdmc:/dir/file" as absolute instead of
+                        prefixing the working directory.
+  No other source file is modified.
+
+Build
+  scripts/build_djvulibre.sh compiles these files into
+  third_party/djvulibre/build/3ds/libdjvu.a with -fexceptions (libdjvu throws
+  C++ exceptions internally; ddjvuapi.cpp catches all of them at the C API).
+  The application itself keeps -fno-exceptions -fno-rtti.
+  Host tests build the same sources with tests/test_build.sh.
