@@ -285,6 +285,64 @@ std::string DecodeMobiIndexIdent(
   return callbacks.normalize_title(out);
 }
 
+// Amazon writes the NCX grouped by depth (every top-level entry, then every
+// child). Reading order is each entry followed by its children, so rebuild it
+// from the parent numbers. Entries without a known parent keep their relative
+// order; a book already in reading order comes out unchanged.
+void OrderParentsFirst(const std::vector<u32> &numbers,
+                       const std::vector<u32> &parents,
+                       std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> *entries) {
+  const size_t n = entries->size();
+  bool any_parent = false;
+  for (size_t i = 0; i < n; i++)
+    if (parents[i] != mobi_structured_toc_parser::kMobiNullIndex)
+      any_parent = true;
+  if (!any_parent)
+    return;
+
+  std::unordered_map<u32, size_t> index_of;
+  for (size_t i = 0; i < n; i++)
+    index_of[numbers[i]] = i;
+  std::vector<std::vector<size_t>> children(n);
+  std::vector<size_t> roots;
+  for (size_t i = 0; i < n; i++) {
+    std::unordered_map<u32, size_t>::const_iterator p = index_of.find(parents[i]);
+    if (parents[i] == mobi_structured_toc_parser::kMobiNullIndex ||
+        p == index_of.end() || p->second == i)
+      roots.push_back(i);
+    else
+      children[p->second].push_back(i);
+  }
+
+  std::vector<size_t> order;
+  order.reserve(n);
+  std::vector<bool> seen(n, false);
+  std::vector<size_t> stack;
+  for (size_t r = 0; r < roots.size(); r++) {
+    stack.push_back(roots[r]);
+    while (!stack.empty()) {
+      const size_t at = stack.back();
+      stack.pop_back();
+      if (seen[at])
+        continue;
+      seen[at] = true;
+      order.push_back(at);
+      for (size_t c = children[at].size(); c > 0; c--)
+        stack.push_back(children[at][c - 1]);
+    }
+  }
+  // Entries caught in a parent loop are never reached from a root.
+  for (size_t i = 0; i < n; i++)
+    if (!seen[i])
+      order.push_back(i);
+
+  std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> sorted;
+  sorted.reserve(n);
+  for (size_t i = 0; i < order.size(); i++)
+    sorted.push_back((*entries)[order[i]]);
+  entries->swap(sorted);
+}
+
 } // namespace
 
 namespace mobi_structured_toc_parser {
@@ -343,6 +401,9 @@ bool ParseStructuredToc(const std::string &raw, const std::vector<u32> &offsets,
   }
 
   size_t with_pos = 0;
+  // Index entry numbers and parent numbers (tag 21) of the kept entries.
+  u32 entry_no = 0;
+  std::vector<u32> numbers, parents;
   for (u32 rec_idx = ncx_index + 1; rec_idx <= ncx_index + main_hdr.count;
        rec_idx++) {
     const u8 *rec = NULL;
@@ -377,6 +438,7 @@ bool ParseStructuredToc(const std::string &raw, const std::vector<u32> &offsets,
     idx_positions.push_back((size_t)hdr.start);
 
     for (size_t i = 0; i + 1 < idx_positions.size(); i++) {
+      const u32 this_no = entry_no++;
       const size_t start = idx_positions[i];
       const size_t end = idx_positions[i + 1];
       if (end <= start || end > rec_len)
@@ -446,8 +508,14 @@ bool ParseStructuredToc(const std::string &raw, const std::vector<u32> &offsets,
       if (entry.pos != kMobiNullIndex)
         with_pos++;
       out->push_back(entry);
+      numbers.push_back(this_no);
+      it = tag_map.find(21); // Parent entry number.
+      parents.push_back(it != tag_map.end() && !it->second.empty()
+                            ? it->second[0]
+                            : kMobiNullIndex);
     }
   }
+  OrderParentsFirst(numbers, parents, out);
 
   if (reporter && !out->empty()) {
     char msg[224];
