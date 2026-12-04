@@ -9,6 +9,11 @@ Scenarios (each in its own emulator process, fresh copied SDMC):
   bad      corrupt.docx / nodocument.docx: error on the Opening screen, B returns
   warm     NEW process on a copy of the open scenario's SDMC: same pages/chapters
            (DOCX has no page cache; this is a consistency check only)
+  rich     rich.docx: bold/italic/underline/strike tokens in the live pages, footnote
+           link focus (Y hold) + follow (A) to the note and the back link, picture
+           pages rendered (PNG red pixels in the screenshot), then the same in a NEW process
+  real     private real documents (--real-dir): each opens, pages, turns a page, and
+           reopens in a NEW process with identical pages (never copied into the repo)
 
 Expected text/chapters come from tests/fixtures/generate_docx_reading.py, not
 from the application. Evidence goes to --output (must not exist).
@@ -29,10 +34,14 @@ import changes_lib as lib  # noqa: E402
 import generate_docx_reading as gen  # noqa: E402
 from changes_regression import Check, Run  # noqa: E402
 from kf8_regression import page_text  # noqa: E402  (also patches chunked raw reads)
+import mobi_links_regression as mlr  # noqa: E402  (stage / follow_link helpers for the reader runner)
+import reader_input_regression as rir  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 
 BASE = fx.BASE
+ROOT_DIR = HERE.parent.parent
+DEFAULT_REAL_DIR = ROOT_DIR / ".private" / "real-books-2026-12-04"
 EXPECTED_CHAPTERS = ["Doc Title", "Chapter One", "Section Two", "Derived Heading", "Chapitre Trois", "Direct Outline"]
 
 
@@ -293,6 +302,193 @@ async def scenario_warm(session, rom, output, chk, record):
         await run.stop("warm")
 
 
+# ---- rich.docx: formatting, footnote links, pictures -------------------------
+
+TOKEN_BITS = {2: (1, True), 3: (1, False), 4: (2, True), 5: (2, False), 18: (4, True), 19: (4, False),
+              20: (8, True), 21: (8, False), 22: (16, True), 23: (16, False)}
+EXTRA_PAYLOAD = {0x11000F: 1, 0x110010: 1}
+
+
+def flatten(tokens):
+    """(text, style flags per char, open link id per char, image tokens) of one page."""
+    text, flags, links, images = [], [], [], 0
+    bits, link, i = 0, 0, 0
+    while i < len(tokens):
+        c = tokens[i]
+        i += 1
+        if c in TOKEN_BITS:
+            bit, on = TOKEN_BITS[c]
+            bits = (bits | bit) if on else (bits & ~bit)
+        elif c == 0x110005:
+            link = tokens[i] if i < len(tokens) else 0
+            i += 1
+        elif c == 0x110006:
+            link = 0
+        elif c == 6:
+            images += 1
+            i += 1
+        elif c in lib.PAYLOAD or c in EXTRA_PAYLOAD:
+            i += lib.PAYLOAD.get(c, EXTRA_PAYLOAD.get(c, 0))
+        elif c < 32 or c > 0x10FFFF:
+            continue
+        else:
+            text.append(chr(c))
+            flags.append(bits)
+            links.append(link)
+    return "".join(text), flags, links, images
+
+
+def style_of(pages, word):
+    for text, flags, _, _ in pages:
+        at = text.find(word)
+        if at >= 0:
+            return flags[at]
+    return None
+
+
+def red_pixels(shots):
+    from PIL import Image
+    best = 0
+    for kind in ("top", "bottom"):
+        path = (shots or {}).get(kind)
+        if not path:
+            continue
+        with Image.open(path) as im:
+            px = im.convert("RGB").getdata()
+            best = max(best, sum(1 for r, g, b in px if r > 150 and g < 90 and b < 90))
+    return best
+
+
+async def check_rich(run, chk, rec, tag, shots_dir):
+    book = await run.book()
+    tokens = await mlr.read_pages(run)
+    pages = [flatten(t) for t in tokens]
+    texts = [p[0] for p in pages]
+    rec[tag] = {"pages": len(tokens), "chapters": await run.m.chapters(book),
+                "images": sum(p[3] for p in pages), "link_pages": [i for i, p in enumerate(pages) if any(p[2])]}
+    chk.ok(f"{tag}: Notes land on a later page than the body", len(tokens) >= 2, len(tokens))
+    for word, want in (("BOLDWORD", 1), ("ITALWORD", 2), ("STRONGSTYLE", 1), ("NOTBOLD", 0), ("UNDERWORD", 4),
+                       ("NOUNDER", 0), ("STRIKEWORD", 8), ("BOTHWORD", 3), ("DERIVEDSTYLE", 3),
+                       ("OVERRIDDEN", 0), ("QUOTEPARA", 2), ("Rich Title", 1), ("NOTEBOLD", 1)):
+        chk.ok(f"{tag}: {word} style bits == {want}", style_of(pages, word) == want, style_of(pages, word))
+    joined = "".join(texts)
+    chk.ok(f"{tag}: hidden run text absent", "HIDDENWORD" not in joined)
+    chk.ok(f"{tag}: unreferenced note absent", "UNREFERENCED" not in joined)
+    chk.ok(f"{tag}: reference marks numbered", "Fact one[1] and fact two[2] end." in joined.replace("\n", " "), joined[:200])
+    chk.ok(f"{tag}: two picture tokens (PNG, JPEG; EMF skipped)", rec[tag]["images"] == 2, rec[tag]["images"])
+    chk.ok(f"{tag}: Notes chapter", any(c["title"] == "Notes" for c in rec[tag]["chapters"]), rec[tag]["chapters"])
+    fact = mlr.first_page(texts, "Fact one")
+    note = mlr.first_page(texts, "FOOTNOTE ONE")
+    chk.ok(f"{tag}: Notes follow the body", note > mlr.first_page(texts, "Tail paragraph.") >= 0, (note, fact))
+    chk.ok(f"{tag}: citing and note pages carry link tokens",
+           fact in rec[tag]["link_pages"] and note in rec[tag]["link_pages"], rec[tag]["link_pages"])
+    # Supporting screenshots: bold/italic page, then footnote follow and back.
+    bold_page = mlr.first_page(texts, "BOLDWORD")
+    await run.goto(bold_page)
+    await asyncio.sleep(0.8)
+    rec[tag]["styled_shot"] = await run.shot(f"{tag}-styled-page")
+    await mlr.follow_link(run, chk, f"{tag}-footnote", fact, note)
+    await mlr.follow_link(run, chk, f"{tag}-back", note, mlr.first_page(texts, "[1] and"))
+    # Picture pages: the PNG is a solid red 64x48 block.
+    image_pages = [i for i, p in enumerate(pages) if p[3]]
+    chk.ok(f"{tag}: picture pages found", bool(image_pages), image_pages)
+    reds = []
+    for i in image_pages:
+        await run.goto(i)
+        await asyncio.sleep(1.5)
+        shots = await run.shot(f"{tag}-image-page-{i}")
+        reds.append((i, red_pixels(shots) if shots else None))
+    rec[tag]["image_page_red_pixels"] = reds
+    if all(r is None for _, r in reds):
+        print("  NOT RUN: screenshots unavailable, picture pixels unchecked", flush=True)
+    else:
+        chk.ok(f"{tag}: a picture page renders the red PNG on screen",
+               any(r and r > 300 for _, r in reds), reds)
+    return pages
+
+
+async def scenario_rich(session, rom, output, chk, record):
+    sdmc = Path(tempfile.mkdtemp(prefix="docx-rich-"))
+    src = Path(tempfile.mkdtemp(prefix="docx-rich-fx-"))
+    gen.generate(src)
+    mlr.stage(sdmc, src / "rich.docx")
+    kept = Path(tempfile.mkdtemp(prefix="docx-rich-cold-"))
+    run = rir.Run(session, rom, output, "rich")
+    try:
+        launch = await run.start(sdmc)
+        await run.open_book()
+        first = await check_rich(run, chk, record, "rich", output)
+        shutil.copytree(launch["sdmc_dir"], kept, dirs_exist_ok=True)
+    finally:
+        record["rich_stop"] = await run.stop()
+    run2 = rir.Run(session, rom, output, "warm-rich")
+    try:
+        await run2.start(kept)
+        await run2.open_book()
+        second = await check_rich(run2, chk, record, "warm-rich", output)
+        chk.ok("rich: identical pages after reopening in a new process", [p[0] for p in first] == [p[0] for p in second])
+        chk.ok("rich: identical chapters, links and pictures in a new process",
+               record["rich"]["chapters"] == record["warm-rich"]["chapters"] and
+               record["rich"]["link_pages"] == record["warm-rich"]["link_pages"] and
+               record["rich"]["images"] == record["warm-rich"]["images"])
+    finally:
+        record["warm-rich_stop"] = await run2.stop()
+
+
+async def scenario_real(session, rom, output, chk, record, real_dir):
+    docs = sorted(Path(real_dir).glob("*.docx"))
+    if not docs:
+        print(f"  NOT RUN real: no .docx in {real_dir}", flush=True)
+        return
+    record["real"] = {}
+    for doc in docs:
+        tag = doc.stem
+        sdmc = Path(tempfile.mkdtemp(prefix=f"docx-real-{tag}-"))
+        mlr.stage(sdmc, doc)
+        kept = Path(tempfile.mkdtemp(prefix=f"docx-real-{tag}-cold-"))
+        run = rir.Run(session, rom, output, f"real-{tag}")
+        info = {}
+        try:
+            launch = await run.start(sdmc)
+            await run.open_book()
+            book = await run.book()
+            tokens = await mlr.read_pages(run)
+            pages = [flatten(t) for t in tokens]
+            info = {"pages": len(tokens), "chapters": [c["title"] for c in await run.m.chapters(book)],
+                    "bold_chars": sum(f & 1 for p in pages for f in p[1]),
+                    "italic_chars": sum((f >> 1) & 1 for p in pages for f in p[1]),
+                    "text_chars": sum(len(p[0]) for p in pages), "hashes": [lib.page_hash(t) for t in tokens]}
+            chk.ok(f"real {tag}: opens and paginates", info["pages"] >= 3, info["pages"])
+            chk.ok(f"real {tag}: every page resident", all(tokens))
+            chk.ok(f"real {tag}: text present", info["text_chars"] > 1000, info["text_chars"])
+            await run.goto(0)
+            before = await run.pos()
+            await run.p.press("R")
+            await asyncio.sleep(0.6)
+            chk.ok(f"real {tag}: R turns a page", (before, await run.pos()) == (0, 1), await run.pos())
+            mid = max(1, info["pages"] // 2)
+            await run.goto(mid)
+            await asyncio.sleep(1.0)
+            info["shot"] = await run.shot(f"real-{tag}-mid-page")
+            shutil.copytree(launch["sdmc_dir"], kept, dirs_exist_ok=True)
+        finally:
+            info["stop"] = await run.stop()
+        run2 = rir.Run(session, rom, output, f"real-warm-{tag}")
+        try:
+            await run2.start(kept)
+            await run2.open_book()
+            tokens2 = await mlr.read_pages(run2)
+            hashes2 = [lib.page_hash(t) for t in tokens2]
+            chk.ok(f"real {tag}: same pages in a new process", hashes2 == info.get("hashes"),
+                   (len(hashes2), info.get("pages")))
+            chk.ok(f"real {tag}: same chapters in a new process",
+                   [c["title"] for c in await run2.m.chapters(await run2.book())] == info.get("chapters"))
+        finally:
+            await run2.stop()
+        info.pop("hashes", None)
+        record["real"][tag] = info
+
+
 async def main(args):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -315,6 +511,10 @@ async def main(args):
                         elif name == "bad":
                             await scenario_bad(session, args.rom, output, chk, record, "a-corrupt.docx", "corrupt.docx", "corrupt")
                             await scenario_bad(session, args.rom, output, chk, record, "a-nodoc.docx", "nodocument.docx", "nodocument")
+                        elif name == "rich":
+                            await scenario_rich(session, args.rom, output, chk, record)
+                        elif name == "real":
+                            await scenario_real(session, args.rom, output, chk, record, args.real_dir)
                         elif name == "warm":
                             if "open_sdmc" in record:
                                 await scenario_warm(session, args.rom, output, chk, record)
@@ -335,5 +535,7 @@ if __name__ == "__main__":
     parser.add_argument("--mcp-repo", type=Path, required=True)
     parser.add_argument("--rom", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--scenarios", nargs="+", default=["library", "open", "long", "bad", "warm"])
+    parser.add_argument("--real-dir", type=Path, default=DEFAULT_REAL_DIR,
+                        help="private directory with real .docx files (read only, never copied into the repo)")
+    parser.add_argument("--scenarios", nargs="+", default=["library", "open", "long", "bad", "warm", "rich", "real"])
     sys.exit(asyncio.run(main(parser.parse_args())))

@@ -8,8 +8,14 @@
       ("Titre1") still become chapters.
     - word/document.xml is streamed through expat straight from the zip entry
       in fixed-size chunks; it is never held in memory as a whole.
-    - Text is emitted as plain flowing text (like ODT); run formatting,
-      images and drawings are intentionally not rendered.
+    - Text is emitted as plain flowing text (like ODT). Run formatting (bold,
+      italic, underline, strike, super/subscript) is resolved from w:rPr, the
+      run's character style and the paragraph style and emitted as the same
+      inline style tokens EPUB/FB2 produce.
+    - Footnotes and endnotes become a trailing "Notes" section; each reference
+      in the body is an inline link to its note and the note links back.
+    - Embedded JPEG/PNG pictures (w:drawing / w:pict) go through the shared
+      inline image path; other picture types are skipped silently.
 */
 
 #include "formats/docx/docx_loader.h"
@@ -22,16 +28,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <vector>
 
 #include "book/book_parse_deps.h"
 #include "book/book_xml.h"
+#include "book/book_xml_anchor_handler.h"
+#include "book/book_xml_image_handler.h"
 #include "book/book_xml_parser_support.h"
+#include "book/epub_css_class_map.h"
 #include "book/page.h"
 #include "formats/common/book_error.h"
 #include "formats/common/xml_parse_utils.h"
 #include "minizip/unzip.h"
 #include "parse.h"
 #include "shared/string_utils.h"
+#include "ui/text.h"
 
 namespace {
 
@@ -39,6 +50,13 @@ static const unsigned long kDocxDocumentMaxBytes = 24ul * 1024ul * 1024ul;
 static const unsigned long kDocxStylesMaxBytes = 2ul * 1024ul * 1024ul;
 static const size_t kDocxStyleCountMax = 4096;
 static const size_t kDocxStyleStringMax = 128;
+static const unsigned long kDocxRelsMaxBytes = 1ul * 1024ul * 1024ul;
+static const unsigned long kDocxNotesMaxBytes = 8ul * 1024ul * 1024ul;
+static const size_t kDocxRelCountMax = 4096;
+static const size_t kDocxRelTargetMax = 256;
+static const size_t kDocxNoteCountMax = 4096;
+static const size_t kDocxNoteIdMax = 32;
+static const char kDocxDocPath[] = "word/document.xml";
 static const size_t kDocxTextRunMax = 1024 * 1024;
 static const size_t kDocxChunkBytes = 16 * 1024;
 static const int kDocxMaxHeadingLevel = 6; // 0-based, same cap as ODT (7 levels)
@@ -136,20 +154,69 @@ static void FinalizePlainPage(parsedata_t *p) {
   }
 }
 
-static bool ParsedataEndsWhitespace(parsedata_t *p) {
-  if (!p || p->buflen <= 0)
-    return true;
-  u32 c = p->buf[p->buflen - 1];
-  return c == ' ' || c == '\n' || c == '\r' || c == '\t';
-}
-
 // ---------------------------------------------------------------------------
 // word/styles.xml
+
+// Run formatting, tri-state: -1 unset (inherit), 0 off, 1 on.
+struct RunProps {
+  signed char bold, italic, underline, strike, sup, sub, hidden;
+  RunProps()
+      : bold(-1), italic(-1), underline(-1), strike(-1), sup(-1), sub(-1),
+        hidden(-1) {}
+};
+
+static void OverlayProps(RunProps *dst, const RunProps &src) {
+  if (src.bold >= 0) dst->bold = src.bold;
+  if (src.italic >= 0) dst->italic = src.italic;
+  if (src.underline >= 0) dst->underline = src.underline;
+  if (src.strike >= 0) dst->strike = src.strike;
+  if (src.sup >= 0) dst->sup = src.sup;
+  if (src.sub >= 0) dst->sub = src.sub;
+  if (src.hidden >= 0) dst->hidden = src.hidden;
+}
+
+// <w:b/> is on, w:val "0"/"false"/"off" turns it off.
+static signed char OnOffValue(const char *val) {
+  if (!val)
+    return 1;
+  if (!strcmp(val, "0") || !strcmp(val, "false") || !strcmp(val, "off"))
+    return 0;
+  return 1;
+}
+
+// One child element of a w:rPr (run properties).
+static void ApplyRprElement(const char *local, const char **attr,
+                            RunProps *rp) {
+  const char *val = XmlAttr(attr, "val");
+  if (!strcmp(local, "b")) {
+    rp->bold = OnOffValue(val);
+  } else if (!strcmp(local, "i")) {
+    rp->italic = OnOffValue(val);
+  } else if (!strcmp(local, "u")) {
+    rp->underline = (val && !strcmp(val, "none")) ? 0 : OnOffValue(val);
+  } else if (!strcmp(local, "strike") || !strcmp(local, "dstrike")) {
+    rp->strike = OnOffValue(val);
+  } else if (!strcmp(local, "vanish")) {
+    rp->hidden = OnOffValue(val);
+  } else if (!strcmp(local, "vertAlign") && val) {
+    if (!strcmp(val, "superscript")) {
+      rp->sup = 1;
+      rp->sub = 0;
+    } else if (!strcmp(val, "subscript")) {
+      rp->sup = 0;
+      rp->sub = 1;
+    } else if (!strcmp(val, "baseline")) {
+      rp->sup = 0;
+      rp->sub = 0;
+    }
+  }
+}
 
 struct StyleInfo {
   std::string name;
   std::string based_on;
   int outline; // -1 when absent
+  RunProps rpr;
   StyleInfo() : outline(-1) {}
 };
 
@@ -160,6 +227,7 @@ struct StylesState {
   int depth;
   int style_depth;
   bool in_style_ppr;
+  bool in_style_rpr;
   std::string current_id;
   StyleInfo current;
 };
@@ -174,7 +242,8 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
     s->style_depth = 0;
     s->current_id.clear();
     s->current = StyleInfo();
-    if (id && (!type || !strcmp(type, "paragraph")) &&
+    if (id && (!type || !strcmp(type, "paragraph") ||
+               !strcmp(type, "character")) &&
         strlen(id) <= kDocxStyleStringMax) {
       s->current_id = id;
       s->style_depth = s->depth;
@@ -191,6 +260,10 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
     s->current.based_on = val;
   } else if (!strcmp(local, "pPr")) {
     s->in_style_ppr = true;
+  } else if (!strcmp(local, "rPr") && !s->in_style_ppr) {
+    s->in_style_rpr = true; // pPr/rPr formats the paragraph mark, not runs
+  } else if (s->in_style_rpr) {
+    ApplyRprElement(local, attr, &s->current.rpr);
   } else if (!strcmp(local, "outlineLvl") && s->in_style_ppr && val) {
     int level = atoi(val);
     s->current.outline = (level >= 0 && level <= 8) ? level : -1;
@@ -202,11 +275,14 @@ static void styles_end(void *userdata, const char *el) {
   const char *local = XmlLocalName(el);
   if (!strcmp(local, "pPr"))
     s->in_style_ppr = false;
+  if (!strcmp(local, "rPr"))
+    s->in_style_rpr = false;
   if (s->style_depth && s->depth == s->style_depth && !strcmp(local, "style")) {
     if (!s->current_id.empty() && s->styles->size() < kDocxStyleCountMax)
       (*s->styles)[s->current_id] = s->current;
     s->style_depth = 0;
     s->in_style_ppr = false;
+    s->in_style_rpr = false;
   }
   s->depth--;
 }
@@ -233,6 +309,27 @@ static int StyleHeadingLevel(const StyleMap &styles, const std::string &id) {
   return -1;
 }
 
+// Run properties a style contributes, following its basedOn chain (the base
+// style first so the derived style overrides it).
+static RunProps StyleRunProps(const StyleMap &styles, const std::string &id) {
+  RunProps out;
+  if (id.empty())
+    return out;
+  const StyleInfo *chain[8];
+  int n = 0;
+  std::string cur = id;
+  while (n < 8 && !cur.empty()) {
+    StyleMap::const_iterator it = styles.find(cur);
+    if (it == styles.end())
+      break;
+    chain[n++] = &it->second;
+    cur = it->second.based_on;
+  }
+  while (n > 0)
+    OverlayProps(&out, chain[--n]->rpr);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // word/document.xml
 
@@ -240,6 +337,8 @@ struct DocxState {
   parsedata_t *parsedata;
   Book *book;
   const StyleMap *styles;
+  const std::map<std::string, std::string> *images; // rId -> image target
+  bool images_enabled;
   int skip_depth;
   bool in_body;
   int table_depth;
@@ -251,39 +350,188 @@ struct DocxState {
   bool numbered;
   bool bullet_done;
   bool has_text;
+  bool has_words;
   u16 para_page;
   std::string heading_text;
+  // run
+  bool in_r;
+  bool in_rpr;
+  bool run_dirty;
+  bool para_props_ready;
+  std::string rstyle;
+  RunProps para_props;
+  RunProps run_direct;
+  RunProps run_eff;
   // w:t
   bool in_t;
   bool t_preserve;
   std::string t_buf;
   bool pending_space;
+  bool last_ws; // the last emitted character is whitespace (or nothing yet)
   std::string out;
+  // w:drawing / w:pict
+  bool in_drawing;
+  std::string drawing_embed;
+  // footnotes and endnotes
+  std::map<std::string, int> note_numbers; // "f<id>" / "e<id>" -> displayed number
+  int foot_count;
+  int end_count;
+  bool notes_mode;
+  bool notes_endnotes;
+  bool notes_heading_done;
+  bool note_active;
+  bool label_pending;
+  std::string note_id;
+  int note_number;
+
+  DocxState()
+      : parsedata(NULL), book(NULL), styles(NULL), images(NULL),
+        images_enabled(false), skip_depth(0), in_body(false), table_depth(0),
+        in_p(false), in_ppr(false), outline(-1), numbered(false),
+        bullet_done(false), has_text(false), has_words(false), para_page(0),
+        in_r(false), in_rpr(false), run_dirty(true), para_props_ready(false),
+        in_t(false), t_preserve(false), pending_space(false), last_ws(true),
+        in_drawing(false), foot_count(0), end_count(0), notes_mode(false),
+        notes_endnotes(false), notes_heading_done(false), note_active(false),
+        label_pending(false), note_number(0) {}
+
+  // Back to a clean slate between the body and each notes part.
+  void ResetPartState() {
+    skip_depth = 0;
+    in_body = false;
+    table_depth = 0;
+    in_p = in_ppr = false;
+    in_r = in_rpr = false;
+    in_t = false;
+    in_drawing = false;
+    note_active = false;
+    label_pending = false;
+    pending_space = false;
+    last_ws = true;
+    t_buf.clear();
+  }
 };
 
 static bool DocxIsSkippedSubtree(const char *local) {
   return !strcmp(local, "del") || !strcmp(local, "delText") ||
          !strcmp(local, "moveFrom") || !strcmp(local, "instrText") ||
-         !strcmp(local, "drawing") || !strcmp(local, "pict") ||
          !strcmp(local, "object") || !strcmp(local, "oMath") ||
          !strcmp(local, "oMathPara") || !strcmp(local, "pPrChange") ||
          !strcmp(local, "rPrChange") || !strcmp(local, "sectPrChange") ||
-         !strcmp(local, "tblPrChange") || !strcmp(local, "Fallback") ||
-         !strcmp(local, "footnoteReference") ||
-         !strcmp(local, "endnoteReference");
+         !strcmp(local, "tblPrChange") || !strcmp(local, "Fallback");
 }
 
 static void DocxEmitRaw(DocxState *s, const char *txt, int len) {
   if (!s || !s->parsedata || !txt || len <= 0)
     return;
   xml::book::chardata(s->parsedata, txt, len);
+  const unsigned char last = (unsigned char)txt[len - 1];
+  s->last_ws = last == ' ' || last == '\n' || last == '\r' || last == '\t';
 }
 
-// Content is about to be emitted: write the list bullet once per paragraph.
+static void DocxFlush(DocxState *s) {
+  parsedata_t *p = s->parsedata;
+  if (p && p->ts)
+    book_xml_parser_support::FlushInlineTailAndDeferredStyle(p, p->ts);
+}
+
+// Move the text style to the requested set, emitting only the changed tokens.
+static void DocxApplyStyle(DocxState *s, bool bold, bool italic,
+                           bool underline, bool strike, bool sup, bool sub) {
+  parsedata_t *p = s->parsedata;
+  if (!p || !p->ts)
+    return;
+  if (p->bold == bold && p->italic == italic && p->underline == underline &&
+      p->strikethrough == strike && p->superscript == sup &&
+      p->subscript == sub)
+    return;
+  DocxFlush(s);
+  book_xml_parser_support::QueueDeferredStyleSync(
+      p, bold, italic, underline, UNDERLINE_STYLE_SOLID, p->overline, strike,
+      sup, sub, p->mono);
+  book_xml_parser_support::ApplyDeferredStyleSync(p, p->ts);
+}
+
+// Resolve and apply the current run's formatting. False when the run is hidden
+// (w:vanish), in which case none of its content is emitted.
+static bool DocxPrepareRun(DocxState *s) {
+  if (s->run_dirty) {
+    s->run_dirty = false;
+    if (!s->para_props_ready) {
+      s->para_props_ready = true;
+      s->para_props = StyleRunProps(*s->styles, s->style_id);
+    }
+    RunProps eff = s->para_props;
+    OverlayProps(&eff, StyleRunProps(*s->styles, s->rstyle));
+    OverlayProps(&eff, s->run_direct);
+    s->run_eff = eff;
+  }
+  const RunProps &r = s->run_eff;
+  if (r.hidden == 1)
+    return false;
+  DocxApplyStyle(s, r.bold == 1, r.italic == 1, r.underline == 1,
+                 r.strike == 1, r.sup == 1, r.sub == 1);
+  return true;
+}
+
+static void DocxEmitChardata(parsedata_t *p, const char *txt, int len) {
+  xml::book::chardata(p, txt, len);
+}
+
+static void DocxLinefeed(parsedata_t *p) { book_xml_parser_support::linefeed(p); }
+
+// Emit `text` as an inline link to `href` and register `anchor` (a key the
+// reader resolves with FindChapterAnchorPage) at the page the text lands on.
+static void DocxEmitLink(DocxState *s, const std::string &href,
+                         const std::string &text, const std::string &anchor) {
+  parsedata_t *p = s->parsedata;
+  if (!p || !p->ts || !s->book)
+    return;
+  DocxFlush(s);
+  const char *attr[3] = {"href", href.c_str(), NULL};
+  HandleAnchorStart(p, attr);
+  DocxEmitRaw(s, text.c_str(), (int)text.size());
+  DocxFlush(s);
+  AnchorHandlerFns fns;
+  fns.linefeed = DocxLinefeed;
+  HandleAnchorEnd(p, fns);
+  parse_pop(p);
+  s->book->SetChapterAnchorPage(std::string(kDocxDocPath) + anchor,
+                                s->book->GetPageCount());
+}
+
+static std::string NoteLabel(bool endnote, int number) {
+  char buf[32];
+  snprintf(buf, sizeof(buf), endnote ? "[e%d]" : "[%d]", number);
+  return buf;
+}
+
+// "#fn<id>" is a note, "#fnref<id>" the place that cites it.
+static std::string NoteHref(bool endnote, const std::string &id, bool ref) {
+  return std::string(endnote ? "#en" : "#fn") + (ref ? "ref" : "") + id;
+}
+
+// The number at the start of a note: a link back to its reference, and the
+// anchor the reference points to.
+static void DocxEmitNoteLabel(DocxState *s) {
+  const std::string label = NoteLabel(s->notes_endnotes, s->note_number);
+  // The link target is the back reference; the anchor registered here is the
+  // note itself.
+  DocxEmitLink(s, NoteHref(s->notes_endnotes, s->note_id, true),
+               label, NoteHref(s->notes_endnotes, s->note_id, false));
+  DocxEmitRaw(s, " ", 1);
+}
+
+// Content is about to be emitted: write the note label and list bullet once
+// per paragraph.
 static void DocxBeginContent(DocxState *s) {
   if (s->has_text)
     return;
   s->has_text = true;
+  if (s->label_pending) {
+    s->label_pending = false;
+    DocxEmitNoteLabel(s);
+  }
   if (s->numbered && !s->bullet_done) {
     s->bullet_done = true;
     DocxEmitRaw(s, "- ", 2);
@@ -298,6 +546,8 @@ static void DocxEmitText(DocxState *s, const std::string &raw, bool preserve) {
     while (end > begin && isspace((unsigned char)raw[end - 1]))
       end--;
   }
+  bool visible = true;
+  bool prepared = false;
   s->out.clear();
   for (size_t i = begin; i < end; i++) {
     unsigned char c = (unsigned char)raw[i];
@@ -305,18 +555,25 @@ static void DocxEmitText(DocxState *s, const std::string &raw, bool preserve) {
       s->pending_space = true;
       continue;
     }
+    if (!prepared) {
+      prepared = true;
+      visible = DocxPrepareRun(s);
+      if (!visible)
+        break;
+    }
     if (s->pending_space) {
-      if (!ParsedataEndsWhitespace(s->parsedata) || !s->out.empty())
+      if (!s->last_ws || !s->out.empty())
         s->out.push_back(' ');
       s->pending_space = false;
     }
     s->out.push_back((char)c);
   }
-  if (s->out.empty())
+  if (!visible || s->out.empty())
     return;
   DocxBeginContent(s);
   DocxEmitRaw(s, s->out.c_str(), (int)s->out.size());
   s->heading_text += s->out;
+  s->has_words = true;
 }
 
 static void DocxPageBreak(DocxState *s) {
@@ -324,11 +581,71 @@ static void DocxPageBreak(DocxState *s) {
   if (!p || !p->ts)
     return;
   s->pending_space = false;
+  s->last_ws = true;
   book_xml_parser_support::FlushInlineTailAndDeferredStyle(p, p->ts);
   book_xml_parser_support::ForceHardPageBreak(p);
 }
 
+// A reference mark in the body: "[n]", linked to the note.
+static void DocxEmitNoteRef(DocxState *s, bool endnote, const char *id) {
+  if (!id || !*id || strlen(id) > kDocxNoteIdMax || !s->in_p || s->notes_mode)
+    return;
+  const std::string key = std::string(endnote ? "e" : "f") + id;
+  int number = 0;
+  std::map<std::string, int>::const_iterator it = s->note_numbers.find(key);
+  if (it != s->note_numbers.end()) {
+    number = it->second;
+  } else {
+    if (s->note_numbers.size() >= kDocxNoteCountMax)
+      return;
+    number = endnote ? ++s->end_count : ++s->foot_count;
+    s->note_numbers[key] = number;
+  }
+  if (!DocxPrepareRun(s))
+    return;
+  DocxBeginContent(s);
+  s->has_words = true;
+  s->pending_space = false;
+  DocxEmitLink(s, NoteHref(endnote, id, false),
+               NoteLabel(endnote, number), NoteHref(endnote, id, true));
+}
+
+// A picture: JPEG/PNG parts only; anything else (EMF, WMF, GIF...) is skipped.
+static void DocxEmitImage(DocxState *s, const std::string &rid) {
+  parsedata_t *p = s->parsedata;
+  if (!p || !p->ts || !p->book || !s->in_p || !s->images_enabled || !s->images ||
+      rid.empty())
+    return;
+  std::map<std::string, std::string>::const_iterator it = s->images->find(rid);
+  if (it == s->images->end())
+    return;
+  const std::string &target = it->second;
+  const size_t dot = target.find_last_of('.');
+  if (dot == std::string::npos)
+    return;
+  std::string ext = target.substr(dot + 1);
+  for (size_t i = 0; i < ext.size(); i++)
+    ext[i] = (char)tolower((unsigned char)ext[i]);
+  if (ext != "png" && ext != "jpg" && ext != "jpeg" && ext != "jpe")
+    return;
+  if (!DocxPrepareRun(s))
+    return;
+  DocxBeginContent(s);
+  DocxFlush(s);
+  s->pending_space = false;
+  const char *attr[3] = {"src", target.c_str(), NULL};
+  ImageHandlerFns fns;
+  fns.linefeed = DocxLinefeed;
+  fns.advance_screen = book_xml_parser_support::AdvanceParsedScreen;
+  fns.advance_page_overflow = book_xml_parser_support::AdvanceParsedPageOnOverflow;
+  fns.emit_chardata = DocxEmitChardata;
+  epub_css_class_map::CssClassMargins css;
+  HandleInlineImageStart(p, p->ts, attr, css, fns);
+  parse_pop(p);
+}
+
 static void DocxBeginParagraph(DocxState *s) {
+  DocxFlush(s); // queued text must be on its page before the page count is read
   s->in_p = true;
   s->in_ppr = false;
   s->style_id.clear();
@@ -336,9 +653,12 @@ static void DocxBeginParagraph(DocxState *s) {
   s->numbered = false;
   s->bullet_done = false;
   s->has_text = false;
+  s->has_words = false;
   s->heading_text.clear();
   s->para_page = s->book ? s->book->GetPageCount() : 0;
   s->pending_space = false;
+  s->para_props_ready = false;
+  s->run_dirty = true;
 }
 
 static void DocxEndParagraph(DocxState *s) {
@@ -353,13 +673,50 @@ static void DocxEndParagraph(DocxState *s) {
     level = ClampLevel(s->outline);
   else if (!s->style_id.empty())
     level = StyleHeadingLevel(*s->styles, s->style_id);
-  if (level >= 0 && s->book)
+  if (level >= 0 && s->book && !s->notes_mode)
     AddChapterAtPageIfUnique(s->book, s->para_page, s->heading_text, (u8)level);
+  if (!s->has_words) {
+    // A picture-only paragraph: the picture layout already ended the line.
+    s->pending_space = false;
+    return;
+  }
   if (s->table_depth > 0)
     DocxEmitRaw(s, "\n", 1);
   else
     DocxEmitRaw(s, "\n\n", 2);
   s->pending_space = false;
+}
+
+// Start of a w:footnote / w:endnote in word/footnotes.xml or endnotes.xml.
+static void DocxBeginNote(DocxState *s, const char **attr) {
+  const char *type = XmlAttr(attr, "type");
+  const char *id = XmlAttr(attr, "id");
+  // Separators and continuation notices have a w:type other than "normal".
+  if ((type && strcmp(type, "normal")) || !id || !*id ||
+      strlen(id) > kDocxNoteIdMax) {
+    s->skip_depth = 1;
+    return;
+  }
+  const std::string key = std::string(s->notes_endnotes ? "e" : "f") + id;
+  std::map<std::string, int>::const_iterator it = s->note_numbers.find(key);
+  if (it == s->note_numbers.end()) {
+    s->skip_depth = 1; // never cited in the body
+    return;
+  }
+  if (!s->notes_heading_done) {
+    s->notes_heading_done = true;
+    DocxPageBreak(s);
+    const u16 page = s->book ? s->book->GetPageCount() : 0;
+    DocxApplyStyle(s, true, false, false, false, false, false);
+    DocxEmitRaw(s, "Notes\n\n", 7);
+    if (s->book)
+      AddChapterAtPageIfUnique(s->book, page, "Notes", 0);
+  }
+  s->note_active = true;
+  s->in_body = true;
+  s->label_pending = true;
+  s->note_id = id;
+  s->note_number = it->second;
 }
 
 static void docx_start(void *userdata, const char *el, const char **attr) {
@@ -369,11 +726,31 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     return;
   }
   const char *local = XmlLocalName(el);
+  if (s->in_drawing) {
+    // Only the picture reference matters; text boxes and shapes are ignored.
+    if (!strcmp(local, "blip")) {
+      const char *embed = XmlAttr(attr, "embed");
+      if (embed && s->drawing_embed.empty() &&
+          strlen(embed) <= kDocxStyleStringMax)
+        s->drawing_embed = embed;
+    } else if (!strcmp(local, "imagedata")) {
+      const char *rid = XmlAttr(attr, "id");
+      if (rid && s->drawing_embed.empty() &&
+          strlen(rid) <= kDocxStyleStringMax)
+        s->drawing_embed = rid;
+    }
+    return;
+  }
   if (DocxIsSkippedSubtree(local)) {
     s->skip_depth = 1;
     return;
   }
-  if (!strcmp(local, "body")) {
+  if (s->notes_mode) {
+    if (!strcmp(local, "footnote") || !strcmp(local, "endnote")) {
+      DocxBeginNote(s, attr);
+      return;
+    }
+  } else if (!strcmp(local, "body")) {
     s->in_body = true;
     return;
   }
@@ -388,8 +765,11 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
   } else if (s->in_ppr) {
     const char *val = XmlAttr(attr, "val");
     if (!strcmp(local, "pStyle") && val) {
-      if (strlen(val) <= kDocxStyleStringMax)
+      if (strlen(val) <= kDocxStyleStringMax) {
         s->style_id = val;
+        s->para_props_ready = false;
+        s->run_dirty = true;
+      }
     } else if (!strcmp(local, "outlineLvl") && val) {
       s->outline = atoi(val);
     } else if (!strcmp(local, "numPr")) {
@@ -397,6 +777,34 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     } else if (!strcmp(local, "numId") && val && !strcmp(val, "0")) {
       s->numbered = false; // numId 0 removes the paragraph from its list
     }
+  } else if (!strcmp(local, "r")) {
+    s->in_r = true;
+    s->in_rpr = false;
+    s->rstyle.clear();
+    s->run_direct = RunProps();
+    s->run_dirty = true;
+  } else if (s->in_rpr) {
+    const char *val = XmlAttr(attr, "val");
+    if (!strcmp(local, "rStyle") && val) {
+      if (strlen(val) <= kDocxStyleStringMax)
+        s->rstyle = val;
+    } else {
+      ApplyRprElement(local, attr, &s->run_direct);
+    }
+  } else if (!strcmp(local, "rPr")) {
+    if (s->in_r)
+      s->in_rpr = true;
+  } else if (!strcmp(local, "drawing") || !strcmp(local, "pict")) {
+    if (s->in_p) {
+      s->in_drawing = true;
+      s->drawing_embed.clear();
+    } else {
+      s->skip_depth = 1;
+    }
+  } else if (s->in_p && !strcmp(local, "footnoteReference")) {
+    DocxEmitNoteRef(s, false, XmlAttr(attr, "id"));
+  } else if (s->in_p && !strcmp(local, "endnoteReference")) {
+    DocxEmitNoteRef(s, true, XmlAttr(attr, "id"));
   } else if (!strcmp(local, "tbl")) {
     s->table_depth++;
   } else if (!strcmp(local, "t")) {
@@ -405,25 +813,31 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     s->t_preserve = space && !strcmp(space, "preserve");
     s->t_buf.clear();
   } else if (s->in_p && !strcmp(local, "tab")) {
-    DocxBeginContent(s);
-    DocxEmitRaw(s, "\t", 1);
-    s->pending_space = false;
+    if (DocxPrepareRun(s)) {
+      DocxBeginContent(s);
+      DocxEmitRaw(s, "\t", 1);
+      s->pending_space = false;
+    }
   } else if (s->in_p && !strcmp(local, "br")) {
     const char *type = XmlAttr(attr, "type");
     if (type && !strcmp(type, "page")) {
       DocxPageBreak(s);
-    } else {
+    } else if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
       DocxEmitRaw(s, "\n", 1);
       s->pending_space = false;
     }
   } else if (s->in_p && !strcmp(local, "cr")) {
-    DocxBeginContent(s);
-    DocxEmitRaw(s, "\n", 1);
-    s->pending_space = false;
+    if (DocxPrepareRun(s)) {
+      DocxBeginContent(s);
+      DocxEmitRaw(s, "\n", 1);
+      s->pending_space = false;
+    }
   } else if (s->in_p && !strcmp(local, "noBreakHyphen")) {
-    DocxBeginContent(s);
-    DocxEmitRaw(s, "-", 1);
+    if (DocxPrepareRun(s)) {
+      DocxBeginContent(s);
+      DocxEmitRaw(s, "-", 1);
+    }
   }
 }
 
@@ -443,6 +857,14 @@ static void docx_end(void *userdata, const char *el) {
     return;
   }
   const char *local = XmlLocalName(el);
+  if (s->in_drawing) {
+    if (!strcmp(local, "drawing") || !strcmp(local, "pict")) {
+      s->in_drawing = false;
+      DocxEmitImage(s, s->drawing_embed);
+      s->drawing_embed.clear();
+    }
+    return;
+  }
   if (!strcmp(local, "t") && s->in_t) {
     s->in_t = false;
     if (s->in_p)
@@ -450,15 +872,51 @@ static void docx_end(void *userdata, const char *el) {
     s->t_buf.clear();
   } else if (!strcmp(local, "pPr")) {
     s->in_ppr = false;
+  } else if (!strcmp(local, "rPr")) {
+    s->in_rpr = false;
+  } else if (!strcmp(local, "r")) {
+    s->in_r = false;
+    s->in_rpr = false;
   } else if (!strcmp(local, "p")) {
     DocxEndParagraph(s);
   } else if (!strcmp(local, "tbl")) {
     if (s->table_depth > 0)
       s->table_depth--;
     DocxEmitRaw(s, "\n", 1);
+  } else if (s->notes_mode && (!strcmp(local, "footnote") ||
+                               !strcmp(local, "endnote"))) {
+    s->note_active = false;
+    s->in_body = false;
+    s->label_pending = false;
   } else if (!strcmp(local, "body")) {
     s->in_body = false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// word/_rels/document.xml.rels: relationship id -> image part
+
+struct RelsState {
+  std::map<std::string, std::string> *images;
+};
+
+static void rels_start(void *userdata, const char *el, const char **attr) {
+  RelsState *r = (RelsState *)userdata;
+  if (strcmp(XmlLocalName(el), "Relationship") != 0)
+    return;
+  const char *id = XmlAttr(attr, "Id");
+  const char *type = XmlAttr(attr, "Type");
+  const char *target = XmlAttr(attr, "Target");
+  const char *mode = XmlAttr(attr, "TargetMode");
+  if (!id || !type || !target || (mode && !strcmp(mode, "External")))
+    return;
+  const size_t type_len = strlen(type);
+  if (type_len < 6 || strcmp(type + type_len - 6, "/image") != 0)
+    return;
+  if (strlen(id) > kDocxStyleStringMax || strlen(target) > kDocxRelTargetMax ||
+      r->images->size() >= kDocxRelCountMax)
+    return;
+  (*r->images)[id] = target;
 }
 
 // Locate `entry_name` and refuse it when its declared size exceeds `max_bytes`
@@ -487,6 +945,27 @@ u8 ParseDocxFile(Book *book, const char *path) {
   if (!uf)
     return BOOK_ERR_CORRUPT;
 
+  const bool images_enabled = book->GetEbookImagesEnabled();
+  book->ClearInlineLinks();
+  book->ClearChapterAnchors();
+  book->ClearInlineImages();
+
+  // Picture relationships; a missing or oversized part only costs the images.
+  std::map<std::string, std::string> images;
+  if (images_enabled &&
+      OpenBoundedEntry(uf, "word/_rels/document.xml.rels", kDocxRelsMaxBytes)) {
+    RelsState rs;
+    rs.images = &images;
+    xml_parse_utils::XmlParserOptions ro;
+    ro.start_element = rels_start;
+    ro.user_data = &rs;
+    xml_parse_utils::XmlParseResult rr =
+        xml_parse_utils::ParseXmlZipEntry(uf, ro, kDocxChunkBytes);
+    unzCloseCurrentFile(uf);
+    if (!rr.ok)
+      images.clear();
+  }
+
   // Absent or oversized styles.xml only costs heading detection by style name.
   StyleMap styles;
   if (OpenBoundedEntry(uf, "word/styles.xml", kDocxStylesMaxBytes)) {
@@ -495,6 +974,7 @@ u8 ParseDocxFile(Book *book, const char *path) {
     ss.depth = 0;
     ss.style_depth = 0;
     ss.in_style_ppr = false;
+    ss.in_style_rpr = false;
     xml_parse_utils::XmlParserOptions so;
     so.start_element = styles_start;
     so.end_element = styles_end;
@@ -506,7 +986,7 @@ u8 ParseDocxFile(Book *book, const char *path) {
       styles.clear();
   }
 
-  if (!OpenBoundedEntry(uf, "word/document.xml", kDocxDocumentMaxBytes)) {
+  if (!OpenBoundedEntry(uf, kDocxDocPath, kDocxDocumentMaxBytes)) {
     unzClose(uf);
     return BOOK_ERR_CORRUPT;
   }
@@ -524,6 +1004,9 @@ u8 ParseDocxFile(Book *book, const char *path) {
   parsedata.ts = deps.ts;
   parsedata.prefs = deps.prefs;
   parsedata.book = book;
+  parsedata.docpath = kDocxDocPath;
+  // Adjacent runs of one paragraph wrap as one text, like EPUB inline text.
+  parsedata.coalesce_text_segments = true;
 
   parse_push(&parsedata, TAG_PRE);
   book->ClearChapters();
@@ -533,19 +1016,8 @@ u8 ParseDocxFile(Book *book, const char *path) {
   state.parsedata = &parsedata;
   state.book = book;
   state.styles = &styles;
-  state.skip_depth = 0;
-  state.in_body = false;
-  state.table_depth = 0;
-  state.in_p = false;
-  state.in_ppr = false;
-  state.outline = -1;
-  state.numbered = false;
-  state.bullet_done = false;
-  state.has_text = false;
-  state.para_page = 0;
-  state.in_t = false;
-  state.t_preserve = false;
-  state.pending_space = false;
+  state.images = &images;
+  state.images_enabled = images_enabled;
 
   xml_parse_utils::XmlParserOptions options;
   options.start_element = docx_start;
@@ -555,12 +1027,30 @@ u8 ParseDocxFile(Book *book, const char *path) {
   xml_parse_utils::XmlParseResult result =
       xml_parse_utils::ParseXmlZipEntry(uf, options, kDocxChunkBytes);
   unzCloseCurrentFile(uf);
-  unzClose(uf);
 
   bool ok = result.ok;
   if (!ok && parsedata.reporter)
     parsedata.reporter->PrintStatus(
         xml_parse_utils::FormatXmlParseError(result).c_str());
+
+  // Footnotes, then endnotes, after the body. A broken notes part only loses
+  // its notes.
+  if (ok) {
+    static const char *const kNoteParts[2] = {"word/footnotes.xml",
+                                              "word/endnotes.xml"};
+    for (int part = 0; part < 2 && !state.note_numbers.empty(); part++) {
+      if (!OpenBoundedEntry(uf, kNoteParts[part], kDocxNotesMaxBytes))
+        continue;
+      state.ResetPartState();
+      state.notes_mode = true;
+      state.notes_endnotes = (part == 1);
+      xml_parse_utils::XmlParseResult nr =
+          xml_parse_utils::ParseXmlZipEntry(uf, options, kDocxChunkBytes);
+      unzCloseCurrentFile(uf);
+      (void)nr;
+    }
+  }
+  unzClose(uf);
   parse_pop(&parsedata);
 
   if (!ok) {
@@ -569,6 +1059,9 @@ u8 ParseDocxFile(Book *book, const char *path) {
     return BOOK_ERR_CORRUPT;
   }
 
+  if (parsedata.ts)
+    book_xml_parser_support::FlushInlineTailAndDeferredStyle(&parsedata,
+                                                             parsedata.ts);
   FinalizePlainPage(&parsedata);
   SetNonEpubTocConfidence(book, true);
   return 0;

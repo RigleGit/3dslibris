@@ -4,14 +4,19 @@ No external dependencies. Usage: generate_docx_reading.py <output-dir>
 The expected text/chapters are asserted by tests/test_book_parser_integration.cpp
 and tests/test_library_metadata.sh, never derived from the production parser.
 """
+import base64
 import pathlib
+import struct
 import sys
 import zipfile
+import zlib
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 EXTRA = ('xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
          'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" '
-         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
+         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+         'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+         'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"')
 REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument'
 CORE = 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties'
 
@@ -54,6 +59,102 @@ STYLES = ('<?xml version="1.0" encoding="UTF-8"?><w:styles %s>'
           '<w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>'
           '<w:style w:type="paragraph" w:styleId="Titre"><w:name w:val="Title"/></w:style>'
           '</w:styles>') % W
+
+
+def png(width, height, rgb):
+    def chunk(kind, data):
+        return (struct.pack('>I', len(data)) + kind + data +
+                struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
+    raw = (b'\0' + bytes(rgb) * width) * height
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+
+
+# 1x1 green JPEG (the same bytes the cover tests use).
+JPEG = base64.b64decode(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAARCAABAAEDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAK/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AWAr4U7//2Q==')
+
+IMAGE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'
+DOC_RELS = ('<?xml version="1.0" encoding="UTF-8"?><Relationships '
+            'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId5" Type="%(i)s" Target="media/image1.png"/>'
+            '<Relationship Id="rId6" Type="%(i)s" Target="media/image2.jpeg"/>'
+            '<Relationship Id="rId7" Type="%(i)s" Target="media/image3.emf"/>'
+            '<Relationship Id="rId8" Type="%(i)s" Target="https://example.invalid/x.png" TargetMode="External"/>'
+            '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+            'Target="https://example.invalid/" TargetMode="External"/>'
+            '</Relationships>') % {'i': IMAGE_REL}
+
+RICH_STYLES = ('<?xml version="1.0" encoding="UTF-8"?><w:styles %s>'
+               '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
+               '<w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/><w:rPr><w:b/></w:rPr></w:style>'
+               '<w:style w:type="character" w:styleId="StrongEmph"><w:name w:val="Strong Emph"/>'
+               '<w:basedOn w:val="Strong"/><w:rPr><w:i/></w:rPr></w:style>'
+               '<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/>'
+               '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>'
+               # Paragraph style: italic runs; the paragraph-mark rPr must not leak.
+               '<w:style w:type="paragraph" w:styleId="Cita"><w:name w:val="Quote"/>'
+               '<w:pPr><w:rPr><w:b/></w:rPr></w:pPr><w:rPr><w:i/></w:rPr></w:style>'
+               '<w:style w:type="paragraph" w:styleId="Titre1"><w:name w:val="heading 1"/>'
+               '<w:rPr><w:b/></w:rPr></w:style>'
+               '</w:styles>') % W
+
+
+def run(text, rpr=''):
+    return '<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>' % (
+        '<w:rPr>%s</w:rPr>' % rpr if rpr else '', text)
+
+
+def drawing(rid, cx=952500, cy=714375):
+    return ('<w:r><w:drawing><wp:inline><wp:extent cx="%d" cy="%d"/><a:graphic><a:graphicData>'
+            '<pic:pic><pic:blipFill><a:blip r:embed="%s"/></pic:blipFill></pic:pic>'
+            '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>' % (cx, cy, rid))
+
+
+def note_ref(kind, note_id):
+    return ('<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>'
+            '<w:%sReference w:id="%s"/></w:r>' % (kind, note_id))
+
+
+def rich_body():
+    return ''.join([
+        p('Rich Title', 'Titre1'),
+        p('Intro paragraph.'),
+        p(raw=run('BOLDWORD', '<w:b/>') + run(' ') + run('ITALWORD', '<w:i/>') + run(' ') +
+              run('STRONGSTYLE', '<w:rStyle w:val="Strong"/>') + run(' ') +
+              run('NOTBOLD', '<w:b w:val="0"/>') + run(' ') +
+              run('UNDERWORD', '<w:u w:val="single"/>') + run(' ') +
+              run('NOUNDER', '<w:u w:val="none"/>') + run(' ') +
+              run('STRIKEWORD', '<w:strike/>') + run(' ') +
+              run('BOTHWORD', '<w:b/><w:i/>') + run(' ') +
+              run('DERIVEDSTYLE', '<w:rStyle w:val="StrongEmph"/>') + run(' ') +
+              run('OVERRIDDEN', '<w:rStyle w:val="Strong"/><w:b w:val="false"/>') + run(' ') +
+              run('SUPERWORD', '<w:vertAlign w:val="superscript"/>') + run(' ') +
+              run('HIDDENWORD', '<w:vanish/>') + run('AFTERHIDDEN')),
+        p('QUOTEPARA', 'Cita'),
+        p(raw=run('Fact one') + note_ref('footnote', 2) + run(' and fact two') +
+              note_ref('footnote', 3) + run(' end.')),
+        p(raw=run('Endnote here') + note_ref('endnote', 2) + run('.')),
+        p(raw=drawing('rId5')),
+        p(raw=run('Between pictures.') + drawing('rId6')),
+        p(raw=drawing('rId7') + drawing('rId8') + drawing('rId99') + run('No placeholder.')),
+        p('Tail paragraph.'),
+    ])
+
+
+def notes_xml(kind, notes):
+    body = ''
+    for note_id, kind_attr, text in notes:
+        typ = ' w:type="%s"' % kind_attr if kind_attr else ''
+        body += '<w:%s%s w:id="%s">%s</w:%s>' % (kind, typ, note_id, text, kind)
+    return ('<?xml version="1.0" encoding="UTF-8"?><w:%ss %s>%s</w:%ss>' %
+            (kind, W, body, kind))
+
+
+def note_text(text):
+    return ('<w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>'
+            '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r>'
+            + run(' ' + text) + '</w:p>')
 
 
 def write(path, entries):
@@ -104,6 +205,35 @@ def generate(folder):
             ('_rels/.rels', RELS), ('docProps/core.xml', CORE_XML)]
     write(folder / 'basic.docx', base + [('word/styles.xml', STYLES),
                                          ('word/document.xml', doc(basic_body()))])
+    # Run formatting, footnotes/endnotes and pictures.
+    rich_entries = base + [
+        ('word/_rels/document.xml.rels', DOC_RELS),
+        ('word/styles.xml', RICH_STYLES),
+        ('word/document.xml', doc(rich_body())),
+        ('word/footnotes.xml', notes_xml('footnote', [
+            ('-1', 'separator', '<w:p><w:r><w:separator/></w:r></w:p>'),
+            ('0', 'continuationSeparator', '<w:p><w:r><w:continuationSeparator/></w:r></w:p>'),
+            ('2', None, note_text('FOOTNOTE ONE text')),
+            ('3', None, '<w:p>' + run('FOOTNOTE TWO ') + run('NOTEBOLD', '<w:b/>') + '</w:p>'),
+            ('4', None, note_text('UNREFERENCED note')),
+        ])),
+        ('word/endnotes.xml', notes_xml('endnote', [
+            ('-1', 'separator', '<w:p><w:r><w:separator/></w:r></w:p>'),
+            ('2', None, note_text('ENDNOTE TEXT')),
+        ])),
+        ('word/media/image1.png', png(64, 48, (200, 30, 30))),
+        ('word/media/image2.jpeg', JPEG),
+        ('word/media/image3.emf', b'\x01\x00\x00\x00 not a picture'),
+    ]
+    write(folder / 'rich.docx', rich_entries)
+    # The same body with a note part that is not well-formed: the body survives.
+    broken = [e for e in rich_entries if e[0] != 'word/footnotes.xml']
+    broken.append(('word/footnotes.xml', notes_xml('footnote', [
+        ('2', None, note_text('FOOTNOTE ONE text'))])[:-20]))
+    write(folder / 'rich-brokennotes.docx', broken)
+    # One bold italic run long enough to cross several pages.
+    write(folder / 'longstyle.docx', base + [('word/document.xml', doc(
+        p(raw=run('LONGBOLD ' * 500, '<w:b/><w:i/>') + run(' tailplain'))))])
     # Style ids Heading1/Title with no styles.xml part at all.
     write(folder / 'nostyles.docx', base + [('word/document.xml', doc(
         p('Heading One', 'Heading1') + p('Body text.') + p('Heading Two', 'Heading2')))])

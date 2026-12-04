@@ -887,6 +887,76 @@ int PageContaining(Book *book, const char *phrase) {
   return -1;
 }
 
+
+// Page tokens flattened for style/link/image assertions: the text of every page
+// with, per character, the active style bits and the open link id.
+struct FlatBook {
+  std::string text;
+  std::vector<unsigned char> flags; // 1 bold, 2 italic, 4 underline, 8 strike, 16 sup, 32 sub
+  std::vector<u16> link;
+  std::vector<u16> images;
+  std::vector<int> page_of_char;
+};
+
+FlatBook FlattenBook(Book *book) {
+  FlatBook out;
+  unsigned char flags = 0;
+  u16 link = 0;
+  for (int pg = 0; pg < book->GetPageCount(); ++pg) {
+    // Pages render independently: a style must be restored at the page start.
+    flags = 0;
+    link = 0;
+    Page *page = book->GetPage(pg);
+    const u32 *buf = page->GetBuffer();
+    const int len = page->GetLength();
+    for (int i = 0; i < len; ++i) {
+      const u32 c = buf[i];
+      switch (c) {
+      case TEXT_BOLD_ON: flags |= 1; continue;
+      case TEXT_BOLD_OFF: flags &= (unsigned char)~1; continue;
+      case TEXT_ITALIC_ON: flags |= 2; continue;
+      case TEXT_ITALIC_OFF: flags &= (unsigned char)~2; continue;
+      case TEXT_UNDERLINE_ON: flags |= 4; continue;
+      case TEXT_UNDERLINE_OFF: flags &= (unsigned char)~4; continue;
+      case TEXT_STRIKETHROUGH_ON: flags |= 8; continue;
+      case TEXT_STRIKETHROUGH_OFF: flags &= (unsigned char)~8; continue;
+      case TEXT_SUPERSCRIPT_ON: flags |= 16; continue;
+      case TEXT_SUPERSCRIPT_OFF: flags &= (unsigned char)~16; continue;
+      case TEXT_SUBSCRIPT_ON: flags |= 32; continue;
+      case TEXT_SUBSCRIPT_OFF: flags &= (unsigned char)~32; continue;
+      case TEXT_LINK_START: link = (i + 1 < len) ? (u16)buf[++i] : 0; continue;
+      case TEXT_LINK_END: link = 0; continue;
+      case TEXT_IMAGE: if (i + 1 < len) out.images.push_back((u16)buf[++i]); continue;
+      case TEXT_UNDERLINE_STYLE: case TEXT_IMAGE_ALIGN: case TEXT_IMAGE_AUTHOR_WIDTH:
+      case TEXT_FONT_SIZE: case TEXT_COLOR: case TEXT_BG_COLOR: ++i; continue;
+      default: break;
+      }
+      if (c < 32 || c >= 0x110000) continue;
+      out.text.push_back(c < 128 ? (char)c : '?');
+      out.flags.push_back(flags);
+      out.link.push_back(link);
+      out.page_of_char.push_back(pg);
+    }
+  }
+  return out;
+}
+
+// Style bits of the first character of `word`, or -1 when the word is absent.
+int StyleOf(const FlatBook &flat, const char *word) {
+  const size_t at = flat.text.find(word);
+  return at == std::string::npos ? -1 : (int)flat.flags[at];
+}
+
+int LinkOf(const FlatBook &flat, const char *word) {
+  const size_t at = flat.text.find(word);
+  return at == std::string::npos ? -1 : (int)flat.link[at];
+}
+
+int PageOfText(const FlatBook &flat, const char *word) {
+  const size_t at = flat.text.find(word);
+  return at == std::string::npos ? -1 : flat.page_of_char[at];
+}
+
 int OpenDocx(Book *book, const char *name) {
   book->Close();
   book->SetFolderName(getenv("TEST_DOCX_READING_DIR"));
@@ -967,6 +1037,180 @@ void TestDocxReading() {
   test::ExpectEq("DOCX allocation failure creates no pages", book.GetPageCount(), 0);
   test::ExpectEq("DOCX reopens after allocation failure", OpenDocx(&book, "basic.docx"), 0);
   book.Close();
+}
+
+
+void TestDocxRich() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("rich DOCX opens", OpenDocx(&book, "rich.docx"), 0);
+  const FlatBook flat = FlattenBook(&book);
+
+  // Step 1: run formatting.
+  test::ExpectEq("w:b is bold", StyleOf(flat, "BOLDWORD"), 1);
+  test::ExpectEq("w:i is italic", StyleOf(flat, "ITALWORD"), 2);
+  test::ExpectEq("character style bold", StyleOf(flat, "STRONGSTYLE"), 1);
+  test::ExpectEq("w:b val=0 is plain", StyleOf(flat, "NOTBOLD"), 0);
+  test::ExpectEq("w:u single underlines", StyleOf(flat, "UNDERWORD"), 4);
+  test::ExpectEq("w:u none is plain", StyleOf(flat, "NOUNDER"), 0);
+  test::ExpectEq("w:strike strikes through", StyleOf(flat, "STRIKEWORD"), 8);
+  test::ExpectEq("bold and italic combine", StyleOf(flat, "BOTHWORD"), 3);
+  test::ExpectEq("character style basedOn chain", StyleOf(flat, "DERIVEDSTYLE"), 3);
+  test::ExpectEq("direct run property overrides the character style", StyleOf(flat, "OVERRIDDEN"), 0);
+  test::ExpectEq("vertAlign superscript", StyleOf(flat, "SUPERWORD"), 16);
+  test::ExpectEq("paragraph style run properties", StyleOf(flat, "QUOTEPARA"), 2);
+  test::ExpectEq("heading style run properties", StyleOf(flat, "Rich Title"), 1);
+  test::ExpectTrue("w:vanish text is hidden", flat.text.find("HIDDENWORD") == std::string::npos);
+  test::ExpectTrue("text after a hidden run stays", flat.text.find("AFTERHIDDEN") != std::string::npos);
+  test::ExpectEq("plain text after formatting is plain", StyleOf(flat, "Intro paragraph."), 0);
+  test::ExpectEq("plain text after the last run", StyleOf(flat, "Tail paragraph."), 0);
+  test::ExpectEq("paragraph-mark rPr does not format the text", StyleOf(flat, "Fact one"), 0);
+  const std::string plain = BookText(&book);
+  test::ExpectStrContains("styled words stay searchable", plain.c_str(), "BOLDWORD ITALWORD");
+  ExpectSearch(&book, "BOLDWORD");
+
+  // Step 2: footnotes and endnotes.
+  test::ExpectTrue("footnote text is appended", flat.text.find("FOOTNOTE ONE text") != std::string::npos);
+  test::ExpectTrue("second footnote keeps its own run", flat.text.find("FOOTNOTE TWO NOTEBOLD") != std::string::npos);
+  test::ExpectEq("bold inside a note", StyleOf(flat, "NOTEBOLD"), 1);
+  test::ExpectTrue("endnote text is appended", flat.text.find("ENDNOTE TEXT") != std::string::npos);
+  test::ExpectTrue("unreferenced note is dropped", flat.text.find("UNREFERENCED") == std::string::npos);
+  test::ExpectTrue("separator notes are dropped", flat.text.find("separator") == std::string::npos);
+  test::ExpectTrue("reference marks are numbered by citation order",
+                   flat.text.find("Fact one[1] and fact two[2] end.") != std::string::npos);
+  test::ExpectTrue("endnote reference mark", flat.text.find("Endnote here[e1].") != std::string::npos);
+  const int note_page = PageOfText(flat, "FOOTNOTE ONE text");
+  const int tail_page = PageOfText(flat, "Tail paragraph.");
+  test::ExpectTrue("Notes section follows the body", note_page > tail_page && tail_page >= 0);
+  bool notes_chapter = false;
+  for (size_t i = 0; i < book.GetChapters().size(); ++i)
+    notes_chapter = notes_chapter || (book.GetChapters()[i].title == "Notes");
+  test::ExpectTrue("Notes section is a chapter", notes_chapter);
+  const int ref1 = LinkOf(flat, "[1] and fact two");
+  const int ref2 = LinkOf(flat, "[2] end.");
+  test::ExpectTrue("body reference is an inline link", ref1 > 0 && ref2 > 0 && ref1 != ref2);
+  const std::string *href1 = ref1 > 0 ? book.GetInlineLinkHref((u16)ref1) : NULL;
+  test::ExpectTrue("reference link target", href1 && *href1 == "word/document.xml#fn2");
+  u16 target = 0xFFFF;
+  test::ExpectTrue("reference resolves to the note page",
+                   href1 && book.FindChapterAnchorPage(*href1, &target) && (int)target == note_page);
+  const size_t label = flat.text.find("[1] FOOTNOTE ONE");
+  test::ExpectTrue("note starts with its label", label != std::string::npos);
+  const int back = label == std::string::npos ? 0 : flat.link[label];
+  const std::string *back_href = back > 0 ? book.GetInlineLinkHref((u16)back) : NULL;
+  test::ExpectTrue("note label links back", back_href && *back_href == "word/document.xml#fnref2");
+  u16 back_page = 0xFFFF;
+  test::ExpectTrue("back link resolves to the citing page",
+                   back_href && book.FindChapterAnchorPage(*back_href, &back_page) &&
+                       (int)back_page == PageOfText(flat, "Fact one"));
+  test::ExpectTrue("endnote label links back", LinkOf(flat, "[e1] ENDNOTE") > 0);
+
+  // Step 3: pictures.
+  test::ExpectEq("PNG and JPEG are registered, EMF/external/dangling are not",
+                 (int)book.GetInlineImageCount(), 2);
+  test::ExpectEq("two image tokens in the pages", (int)flat.images.size(), 2);
+  const std::string *img0 = book.GetInlineImagePath(0);
+  const std::string *img1 = book.GetInlineImagePath(1);
+  test::ExpectTrue("PNG path resolves inside the package", img0 && *img0 == "word/media/image1.png");
+  test::ExpectTrue("JPEG path resolves inside the package", img1 && *img1 == "word/media/image2.jpeg");
+  image_memory::Bytes bytes;
+  test::ExpectTrue("PNG bytes load from the DOCX", book.ReadInlineImageSource(0, &bytes) && bytes.size() > 8);
+  InlineImageMetadata meta;
+  test::ExpectTrue("PNG decodes with its size", book.GetInlineImageMetadata(0, &meta) &&
+                   meta.ok && meta.width == 64 && meta.height == 48);
+  test::ExpectTrue("no placeholder for skipped pictures", flat.text.find("illustration") == std::string::npos);
+  test::ExpectTrue("text around pictures stays",
+                   flat.text.find("Between pictures.") != std::string::npos &&
+                   flat.text.find("No placeholder.") != std::string::npos);
+
+  // A styled run that crosses pages keeps its style on every page.
+  test::ExpectEq("long styled DOCX opens", OpenDocx(&book, "longstyle.docx"), 0);
+  const FlatBook longstyle = FlattenBook(&book);
+  const size_t span_begin = longstyle.text.find("LONGBOLD");
+  const size_t span_end = longstyle.text.find("tailplain");
+  test::ExpectTrue("long styled run is present", span_begin != std::string::npos && span_end != std::string::npos);
+  bool all_styled = span_begin != std::string::npos && span_end != std::string::npos;
+  for (size_t i = span_begin; all_styled && i + 1 < span_end; ++i)
+    all_styled = longstyle.text[i] == ' ' || longstyle.flags[i] == 3;
+  test::ExpectTrue("bold italic survives every page break", all_styled);
+  test::ExpectGt("styled run spans pages", longstyle.page_of_char[span_end] - longstyle.page_of_char[span_begin], 1);
+  test::ExpectEq("plain run after the styled one", span_end == std::string::npos ? -1 : (int)longstyle.flags[span_end], 0);
+
+  // Reopening is deterministic: same pages, links and images.
+  test::ExpectEq("rich DOCX reopens for the determinism check", OpenDocx(&book, "rich.docx"), 0);
+  const int pages = book.GetPageCount();
+  const u32 links = book.GetInlineLinkHrefCount();
+  test::ExpectEq("rich DOCX reopens", OpenDocx(&book, "rich.docx"), 0);
+  test::ExpectEq("reopen keeps the page count", book.GetPageCount(), pages);
+  test::ExpectEq("reopen keeps the link count", (int)book.GetInlineLinkHrefCount(), (int)links);
+  test::ExpectEq("reopen keeps the image count", (int)book.GetInlineImageCount(), 2);
+  book.Close();
+
+  // A notes part that is not well-formed costs the notes, not the book.
+  test::ExpectEq("broken notes part still opens", OpenDocx(&book, "rich-brokennotes.docx"), 0);
+  const FlatBook broken = FlattenBook(&book);
+  test::ExpectTrue("body survives a broken notes part", broken.text.find("Tail paragraph.") != std::string::npos);
+  book.Close();
+
+  // Pictures follow the ebook-images preference.
+  bool images_off = true;
+  BookContext off_ctx;
+  off_ctx.text = &text;
+  off_ctx.disable_ebook_images = &images_off;
+  Book plain_book(off_ctx);
+  test::ExpectEq("rich DOCX opens with images off", OpenDocx(&plain_book, "rich.docx"), 0);
+  test::ExpectEq("images off registers no images", (int)plain_book.GetInlineImageCount(), 0);
+  test::ExpectTrue("images off keeps the text", BookText(&plain_book).find("Tail paragraph.") != std::string::npos);
+  plain_book.Close();
+}
+
+
+// Optional: open every .docx of a private directory (never committed) and
+// report what the reader makes of it. Skipped when the variable is unset.
+void TestDocxRealDocuments() {
+  const char *dir = getenv("TEST_DOCX_REAL_DIR");
+  if (!dir || !*dir)
+    return;
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  DIR *d = opendir(dir);
+  if (!d)
+    return;
+  std::vector<std::string> names;
+  while (struct dirent *e = readdir(d)) {
+    const std::string n = e->d_name;
+    if (n.size() > 5 && n.compare(n.size() - 5, 5, ".docx") == 0)
+      names.push_back(n);
+  }
+  closedir(d);
+  std::sort(names.begin(), names.end());
+  for (size_t i = 0; i < names.size(); ++i) {
+    book.Close();
+    book.SetFolderName(dir);
+    book.SetFileName(names[i].c_str());
+    book.format = FORMAT_UNDEF;
+    const int rc = book_parser::Open(&book);
+    test::ExpectEq(("real DOCX opens: " + names[i]).c_str(), rc, 0);
+    const FlatBook flat = FlattenBook(&book);
+    size_t bold = 0, italic = 0, underline = 0, linked = 0;
+    for (size_t k = 0; k < flat.flags.size(); ++k) {
+      bold += (flat.flags[k] & 1) ? 1 : 0;
+      italic += (flat.flags[k] & 2) ? 1 : 0;
+      underline += (flat.flags[k] & 4) ? 1 : 0;
+      linked += flat.link[k] ? 1 : 0;
+    }
+    printf("REAL DOCX %s: pages=%d chapters=%d chars=%zu bold=%zu italic=%zu underline=%zu linked=%zu "
+           "links=%u images=%u\n", names[i].c_str(), book.GetPageCount(), (int)book.GetChapters().size(),
+           flat.text.size(), bold, italic, underline, linked, (unsigned)book.GetInlineLinkHrefCount(),
+           (unsigned)book.GetInlineImageCount());
+    test::ExpectGt(("real DOCX paginates: " + names[i]).c_str(), book.GetPageCount(), 0);
+    test::ExpectGt(("real DOCX has text: " + names[i]).c_str(), (int)flat.text.size(), 100);
+    book.Close();
+  }
 }
 
 void TestDispatchContentAndCloseBetweenFormats() {
@@ -3184,6 +3428,8 @@ int main(int argc, char **argv) {
   TestDisableEbookImages();
   TestOdtSearch();
   TestDocxReading();
+  TestDocxRich();
+  TestDocxRealDocuments();
   TestFb2NestedNavigation();
   TestOpenErrorMessages();
   TestEpubMetadataOpenCloseRecovery();
