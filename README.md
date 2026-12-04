@@ -24,7 +24,7 @@ Nintendo 3DS homebrew ebook and manga reader based on the original Nintendo DS p
 - Reads ebooks and manga on Nintendo 3DS hardware and Azahar.
 - Library browser with folders, grid and list views, sorting options, custom covers, and touch navigation.
 - Six reading themes with matching splash screens and reader gradients.
-- Supported formats: `EPUB`, `FB2`, `TXT`, `Markdown`, `RTF`, `ODT`, `MOBI`, `PDF`, `CBZ` and `XPS`.
+- Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ` and `XPS`.
 - `EPUB` reflow with TOC support, bookmarks, `go to page`, cached pagination, and broad inline/block formatting support.
 - Word and phrase search in reflowable books, with whole-word matching and next/previous results.
 - Zoom and pan illustrations in EPUB, MOBI and FB2, with pad and touch controls.
@@ -144,7 +144,7 @@ Strong support:
 
 Good support:
 
-- `FB2`
+- `FB2`, including zipped FictionBook files (`.fbz` and `.fb2.zip`).
 - `TXT`
 - `Markdown` (`.md` and `.markdown`): headings, emphasis, lists, blockquotes, and code spans in the reflowable reader.
 - `RTF`
@@ -152,14 +152,14 @@ Good support:
 
 Experimental or best-effort:
 
-- `MOBI`: can be slow on first open, TOC quality depends on file structure, and some files may fall back to safer but more limited parsing.
+- `MOBI` (`.mobi`, `.prc`, `.azw`) and Kindle KF8 (`.azw3`): can be slow on first open, TOC quality depends on file structure, and some files may fall back to safer but more limited parsing.
 - `PDF`: viewer mode with zoomed reading area and full-page preview.
 - `CBZ`: viewer mode for manga and image-based books, with natural page ordering and chapter navigation from `ComicInfo.xml` when available.
 - `XPS`: viewer mode with the same fixed-layout reader controls.
 
 ## Limitations
 
-- No DRM support.
+- No DRM support. DRM-protected Kindle books show an error instead of opening.
 - EPUB is a reflow renderer, not a full browser engine. Complex CSS, JavaScript, multi-column layouts, and wide tables are simplified.
 - EPUB tables are converted into text-oriented blocks for readability on 3DS screens.
 - SVG support in EPUB is limited to common wrappers that reference supported raster images.
@@ -175,7 +175,7 @@ If 3dslibris crashes, include as much of the following as possible when opening 
 - **Install type:** `.3dsx` or `.cia`
 - **Console model:** Old 3DS, New 3DS, 2DS, New 2DS XL, etc.
 - **Luma3DS version** and system version/region if relevant
-- **Book format:** EPUB, PDF, CBZ, MOBI, FB2, TXT, Markdown, RTF, ODT, XPS
+- **Book format:** EPUB, PDF, CBZ, MOBI, AZW3, FB2, TXT, Markdown, RTF, ODT, XPS
 - **Steps to reproduce**
 - **Crash dump, log file, or screenshots** if available
 
