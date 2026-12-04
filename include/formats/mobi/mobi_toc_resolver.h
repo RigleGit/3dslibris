@@ -40,7 +40,8 @@ bool PrepareStructuredToc(
     u32 encoding, const std::string *markup_utf8, u32 text_len,
     const PrepareCallbacks &callbacks,
     std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> *out,
-    bool *structured_from_filepos, IStatusReporter *reporter);
+    bool *structured_from_filepos, IStatusReporter *reporter,
+    const mobi_structured_toc_parser::PositionResolver *kf8_resolver = NULL);
 
 bool LoadDeferredStructuredToc(
     const std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> *cached_toc,

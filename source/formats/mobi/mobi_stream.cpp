@@ -51,8 +51,28 @@ Decoder::Decoder()
       markup_size_(0), text_size_(0), fed_(0), prefix_cap_(0),
       scan_done_(false), utf16_(false), utf16_size_(0), counter_(NULL),
       converter_(NULL), fd_(-1), has_cr_(false), has_c383_(false),
-      last_byte_(0), write_calls_(0) {}
+      last_byte_(0), write_calls_(0), kf8_source_(NULL) {}
+
+// Feeds the KF8 translator the decoded records NextRecordText produces.
+struct Decoder::Kf8Source : public mobi_kf8::RecordSource {
+  Decoder *decoder;
+  explicit Kf8Source(Decoder *d) : decoder(d) {}
+  Status Next(std::string *out) {
+    const mobi_stream::Status st = decoder->NextRecordText(out);
+    if (st == mobi_stream::Pending)
+      return Data;
+    if (st == mobi_stream::Done)
+      return End;
+    if (st == mobi_stream::NoMemory)
+      return mobi_kf8::RecordSource::NoMemory;
+    if (st == mobi_stream::IoError)
+      return mobi_kf8::RecordSource::IoError;
+    return Failed;
+  }
+};
+
 Decoder::~Decoder() {
+  delete kf8_source_;
   delete counter_;
   delete converter_;
   if (fd_ >= 0)
@@ -71,12 +91,39 @@ bool Decoder::Begin(const Setup &setup) {
       return false;
   }
   next_record_ = 1;
+  if (setup.kf8) {
+    delete kf8_source_;
+    kf8_source_ = new (std::nothrow) Kf8Source(this);
+    if (!kf8_source_)
+      return false;
+    kf8_translator_.Begin(setup.kf8, kf8_source_);
+  }
   return true;
 }
 
-// Next text record decoded into text_ and cut at the header's text length like
-// the merged buffer. Pending means text_ holds data; Done means no records left.
+// Next text unit decoded into text_: a text record, or for a KF8 book the next
+// rebuilt skeleton. Pending means text_ holds data; Done means none left.
 Status Decoder::NextText() {
+  if (!setup_.kf8)
+    return NextRecordText(&text_);
+  switch (kf8_translator_.Next(&text_)) {
+  case mobi_kf8::Translator::Part:
+    return Pending;
+  case mobi_kf8::Translator::Done:
+    return Done;
+  case mobi_kf8::Translator::NoMemory:
+    return NoMemory;
+  case mobi_kf8::Translator::IoError:
+    return IoError;
+  default:
+    return Failed;
+  }
+}
+
+// Next text record decoded into *out and cut at the header's text length like
+// the merged buffer. Pending means *out holds data; Done means no records left.
+Status Decoder::NextRecordText(std::string *out) {
+  std::string &text_ = *out;
   const mobi_parser_core::MobiHeaderInfo &h = *setup_.header;
   for (;;) {
     if (next_record_ > h.text_rec_count)
@@ -136,6 +183,8 @@ Status Decoder::FinishScan() {
   prefix_cap_ = std::min(kPrefixLimit, markup_size_);
   next_record_ = 1;
   raw_total_ = used_ = 0;
+  if (setup_.kf8)
+    kf8_translator_.Begin(setup_.kf8, kf8_source_);
   scan_done_ = true;
   return Done;
 }

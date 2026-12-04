@@ -469,7 +469,9 @@ bool PrepareStructuredToc(const std::string &raw, const std::vector<u32> &offset
                           const PrepareCallbacks &callbacks,
                           std::vector<MobiStructuredTocEntry> *out,
                           bool *structured_from_filepos,
-                          IStatusReporter *reporter) {
+                          IStatusReporter *reporter,
+                          const mobi_structured_toc_parser::PositionResolver
+                              *kf8_resolver) {
   if (!out)
     return false;
   out->clear();
@@ -484,7 +486,7 @@ bool PrepareStructuredToc(const std::string &raw, const std::vector<u32> &offset
 
   if (mobi_structured_toc_parser::ParseStructuredToc(
           raw, offsets, ncx_index, encoding, callbacks.structured, out,
-          reporter)) {
+          reporter, kf8_resolver)) {
     return true;
   }
 

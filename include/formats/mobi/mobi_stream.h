@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "formats/mobi/mobi_kf8.h"
 #include "formats/mobi/mobi_parser_core.h"
 #include "formats/mobi/mobi_position_map.h"
 #include "formats/mobi/mobi_record_decode.h"
@@ -46,9 +47,12 @@ public:
     // Called once when pass 1 is over, before pass 2 registers any image.
     void (*on_convert)(void *context);
     void *context;
+    // KF8-only book: the text is the layout's flow 0, rebuilt one skeleton at a
+    // time from the decoded records (NULL for MOBI7).
+    const mobi_kf8::Layout *kf8;
     Setup()
         : reader(NULL), header(NULL), records(NULL), map(NULL),
-          on_convert(NULL), context(NULL) {}
+          on_convert(NULL), context(NULL), kf8(NULL) {}
   };
   bool Begin(const Setup &setup);
   // Each processes about `budget` decoded bytes per call.
@@ -70,6 +74,7 @@ public:
 
 private:
   Status NextText();
+  Status NextRecordText(std::string *out);
   Status FinishScan();
   Status FeedExtractor(bool final);
   Status Write(const std::string &chunk);
@@ -91,6 +96,9 @@ private:
   bool has_cr_, has_c383_;
   unsigned char last_byte_;
   mobi_text_cleanup::TokenScan tokens_;
+  struct Kf8Source;
+  Kf8Source *kf8_source_;
+  mobi_kf8::Translator kf8_translator_;
   Decoder(const Decoder &);
   Decoder &operator=(const Decoder &);
 };

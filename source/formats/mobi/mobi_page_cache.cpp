@@ -8,6 +8,7 @@
 #include "shared/debug_log.h"
 #include "formats/common/page_cache_field_limits.h"
 #include "formats/common/page_cache_utils.h"
+#include "formats/mobi/mobi_kf8.h"
 #include "shared/path_constants.h"
 
 #include <3ds.h>
@@ -67,6 +68,14 @@ static long MaxBulkCacheLoadBytes() {
   return kMaxBulkCacheLoadBytes;
 }
 
+// KF8-only books are translated into the MOBI markup (mobi_kf8), so their
+// pages are keyed apart from the MOBI7 output of the same layout. The suffix
+// is appended only for KF8 sources: every existing MOBI cache keeps its key.
+// Bump the number when the translation changes the produced text.
+static const char *Kf8VariantSuffix(const char *source) {
+  return mobi_kf8::IsKf8File(source) ? ":kf8-1" : "";
+}
+
 static bool IsValidHeader(const MobiPageCacheHeader &hdr) {
   return hdr.magic == kMobiPageCacheMagic &&
          hdr.version == kMobiPageCacheVersion && hdr.page_count > 0 &&
@@ -103,6 +112,7 @@ static std::string BuildCachePath(Book *book, const char *book_path,
       std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
   if (book && !book->GetEbookImagesEnabled())
     params.variant_token += ":no-images";
+  params.variant_token += Kf8VariantSuffix(book_path);
 
   params.variant_token += CapturePageCacheFontIdentity(book ? book->GetText() : NULL);
   return page_cache_utils::BuildPageCachePath(
@@ -222,6 +232,7 @@ std::string CachePath(Book *book,const char *source,const page_cache_utils::Page
   p.variant_token=book && book->GetMobiLineWrapFix() ? "1" : "0";
   p.variant_token += std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
   if (book && !book->GetEbookImagesEnabled()) p.variant_token+=":no-images";
+  p.variant_token += Kf8VariantSuffix(source);
   p.variant_token += CapturePageCacheFontIdentity(book ? book->GetText() : NULL);
   return page_cache_utils::BuildPageCachePath(GetEffectiveCacheDir(),".mpc",source,p);
 }

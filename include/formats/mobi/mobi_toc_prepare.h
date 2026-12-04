@@ -36,7 +36,9 @@ bool Prepare(const std::string &raw, const std::vector<u32> &offsets,
              const InlineTitleCallbacks &inline_title_callbacks,
              std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>
                  *out,
-             bool *structured_from_filepos, IStatusReporter *reporter);
+             bool *structured_from_filepos, IStatusReporter *reporter,
+             const mobi_structured_toc_parser::PositionResolver
+                 *kf8_resolver = NULL);
 
 bool LoadDeferred(
     const std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>

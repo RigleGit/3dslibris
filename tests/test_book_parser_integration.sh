@@ -82,6 +82,11 @@ export TEST_INLINE_IMAGE_READING_DIR="$CBZ_TMP/inline-images"
 export TEST_FB2_ZIP_DIR="$CBZ_TMP/fb2zip"
 python3 "$TEST_ROOT/tests/fixtures/generate_epub_recovery.py" "$TEST_EPUB_RECOVERY_DIR"
 python3 "$TEST_ROOT/tests/fixtures/generate_mobi_reading.py" "$TEST_MOBI_READING_DIR"
+# KF8 fixtures are committed calibre output; copy them so scratch files and
+# caches never land in the repository.
+export TEST_KF8_DIR="$CBZ_TMP/kf8"
+mkdir -p "$TEST_KF8_DIR"
+cp "$TEST_ROOT"/tests/fixtures/kf8/*.azw3 "$TEST_ROOT"/tests/fixtures/kf8/*.mobi "$TEST_KF8_DIR"/
 python3 - "$CBZ_TMP" "$TEST_ROOT/tests/fixtures/books" <<'PYFIXTURE'
 import pathlib
 import base64
@@ -322,6 +327,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/mobi/mobi.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_parser.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_stream.cpp" \
+  "$TEST_ROOT/source/formats/mobi/mobi_kf8.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_record_reader.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_parse_book.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_book_hooks.cpp" \
@@ -342,6 +348,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/mobi/mobi_record_scan.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_record_decode.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_page_cache.cpp" \
+  "$TEST_ROOT/source/formats/mobi/mobi_kf8_sniff.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_heading_markers.cpp" \
   "$TEST_ROOT/source/reader/inline_link_utils.cpp" \
   "$TEST_ROOT/source/shared/string_utils.cpp" \

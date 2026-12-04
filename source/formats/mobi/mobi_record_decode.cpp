@@ -279,7 +279,8 @@ MobiRecord0Header::MobiRecord0Header()
     : compression(0), encryption(0), text_len(0), text_rec_count(0),
       encoding(1252), resource_start(0), title_offset(0), title_length(0),
       huffcdic_record_index(0), num_huffcdic_records(0), trailing_flags(0),
-      indx_index(kNullIndex), file_version(0) {}
+      indx_index(kNullIndex), file_version(0), fdst_index(kNullIndex),
+      fdst_count(0), frag_index(kNullIndex), skel_index(kNullIndex) {}
 
 bool ParseRecord0Header(const uint8_t *rec0, size_t rec0_len,
                         MobiRecord0Header *out) {
@@ -313,6 +314,14 @@ bool ParseRecord0Header(const uint8_t *rec0, size_t rec0_len,
     out->trailing_flags = ReadBE32(rec0 + 240);
   if (rec0_len >= 248)
     out->indx_index = ReadBE32(rec0 + 244);
+  // Only a KF8 header (version 8) carries these; calibre reads them at the
+  // same offsets when the header is at least 264 bytes long.
+  if (out->file_version == 8 && rec0_len >= 264) {
+    out->fdst_index = ReadBE32(rec0 + 192);
+    out->fdst_count = ReadBE32(rec0 + 196);
+    out->frag_index = ReadBE32(rec0 + 248);
+    out->skel_index = ReadBE32(rec0 + 252);
+  }
   return true;
 }
 

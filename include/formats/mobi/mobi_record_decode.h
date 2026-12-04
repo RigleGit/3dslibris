@@ -26,6 +26,12 @@ struct MobiRecord0Header {
   uint32_t indx_index;
   // MOBI header file version (6 = MOBI7/combo, 8 = KF8-only); 0 if absent.
   uint32_t file_version;
+  // KF8 index records (calibre BookHeader: fdst 0xC0/0xC4, fragment table
+  // 0xF8, skeleton table 0xFC); kNullIndex / 0 when the header has none.
+  uint32_t fdst_index;
+  uint32_t fdst_count;
+  uint32_t frag_index;
+  uint32_t skel_index;
 
   MobiRecord0Header();
 };

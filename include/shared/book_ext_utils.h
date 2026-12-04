@@ -7,11 +7,11 @@
 // dispatch, covers, metadata and caches agree on the same set.
 namespace book_ext_utils {
 
-// PalmDB MOBI containers: .mobi, .prc and legacy .azw share the MOBI parser.
-// .azw3 (KF8-only) is not listed: its text needs SKEL/FRAG reconstruction.
+// PalmDB MOBI containers: .mobi, .prc, .azw and .azw3 share the MOBI parser
+// (a KF8-only book is rebuilt by mobi_kf8 inside the same parser).
 inline bool IsMobiFamily(const char *name) {
   return HasExtCI(name, ".mobi") || HasExtCI(name, ".prc") ||
-         HasExtCI(name, ".azw");
+         HasExtCI(name, ".azw") || HasExtCI(name, ".azw3");
 }
 
 // FB2 stored inside a ZIP archive (.fbz or .fb2.zip).

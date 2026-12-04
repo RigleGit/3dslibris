@@ -20,6 +20,9 @@
 #include "formats/mobi/mobi_preparation.h"
 #include "formats/common/reflow_open_profile.h"
 #include "formats/mobi/mobi_page_cache.h"
+#include "formats/mobi/mobi_kf8.h"
+#include "formats/mobi/mobi_parser.h"
+#include "formats/common/page_cache_utils.h"
 #include "formats/epub/epub_page_cache.h"
 #include <unistd.h>
 #include "minizip/unzip.h"
@@ -2477,6 +2480,272 @@ void TestStreamPersistenceFailure() {
   printf("PASS: stream persistence failure after release is not Complete; safe unchanged\n");
 }
 
+
+// KF8/AZW3: calibre-made fixtures (tests/fixtures/kf8, see its generator).
+struct Kf8Outcome {
+  int result = -1;
+  std::string text;
+  std::vector<ChapterEntry> chapters;
+  u32 images = 0;
+  int image_width = 0, image_height = 0;
+  int pages = 0;
+  int marker_page = -1; // first page holding CHAPTER3START
+  std::string title;
+};
+
+Kf8Outcome OpenKf8(const std::string &dir, const char *name, int pixel_size = 0) {
+  Kf8Outcome out;
+  Text text;
+  if (pixel_size)
+    text.SetPixelSize((u8)pixel_size);
+  MobiBufferReporter reporter;
+  BookContext ctx;
+  ctx.text = &text;
+  ctx.status_reporter = &reporter;
+  Book book(ctx);
+  book.SetFolderName(dir.c_str());
+  book.SetFileName(name);
+  out.result = book_parser::Open(&book);
+  if (out.result == 0) {
+    out.text = BookText(&book);
+    out.chapters = book.GetChapters();
+    out.images = book.GetInlineImageCount();
+    InlineImageMetadata meta = {0, 0, false};
+    if (out.images && book.GetInlineImageMetadata(0, &meta) && meta.ok) {
+      out.image_width = meta.width;
+      out.image_height = meta.height;
+    }
+    out.pages = book.GetPageCount();
+    out.title = book.GetTitle();
+    for (int p = 0; p < out.pages && out.marker_page < 0; ++p) {
+      const std::vector<std::string> lines =
+          page_text_extract_utils::ExtractTextLinesFromPage(book.GetPage(p));
+      for (size_t i = 0; i < lines.size(); ++i)
+        if (lines[i].find("CHAPTER3START") != std::string::npos)
+          out.marker_page = p;
+    }
+  }
+  book.Close();
+  return out;
+}
+
+// Whitespace-separated words, with the list bullets that only the KF8 markup
+// has ("- ") dropped, so MOBI7 and KF8 text can be compared word for word.
+std::vector<std::string> Kf8Words(const std::string &text) {
+  std::vector<std::string> words;
+  std::string word;
+  for (size_t i = 0; i <= text.size(); ++i) {
+    if (i < text.size() && !isspace((unsigned char)text[i])) {
+      word.push_back(text[i]);
+      continue;
+    }
+    if (!word.empty() && word != "-")
+      words.push_back(word);
+    word.clear();
+  }
+  return words;
+}
+
+unsigned Kf8BE32(const std::string &d, size_t at) {
+  return ((unsigned char)d[at] << 24) | ((unsigned char)d[at + 1] << 16) |
+         ((unsigned char)d[at + 2] << 8) | (unsigned char)d[at + 3];
+}
+void Kf8PutBE32(std::string *d, size_t at, unsigned v) {
+  for (int i = 0; i < 4; ++i)
+    (*d)[at + i] = (char)(v >> (24 - 8 * i));
+}
+
+void TestKf8Reading() {
+  const char *folder = getenv("TEST_KF8_DIR");
+  test::ExpectTrue("KF8 fixture folder supplied", folder != nullptr);
+  const std::string dir = folder;
+  const std::string cache_dir = dir + "/cache";
+  mkdir(cache_dir.c_str(), 0777);
+  mobi_page_cache::SetCacheDirForTest(cache_dir.c_str());
+
+  const Kf8Outcome azw3 = OpenKf8(dir, "kf8-book.azw3");
+  const Kf8Outcome plain = OpenKf8(dir, "kf8-book-uncompressed.azw3");
+  const Kf8Outcome old7 = OpenKf8(dir, "kf8-book-old.mobi");
+  const Kf8Outcome both = OpenKf8(dir, "kf8-book-both.mobi");
+  test::ExpectEq("KF8-only .azw3 opens", azw3.result, 0);
+  test::ExpectEq("uncompressed KF8 opens", plain.result, 0);
+  test::ExpectEq("MOBI7 reference opens", old7.result, 0);
+  test::ExpectEq("combo MOBI7+KF8 opens", both.result, 0);
+
+  // Text and navigation.
+  test::ExpectStrEq("KF8 title from record 0", azw3.title.c_str(), "KF8 Fixture Book");
+  test::ExpectStrContains("KF8 first chapter text", azw3.text.c_str(), "CHAPTER1START lorem001");
+  test::ExpectStrContains("KF8 later chapter text", azw3.text.c_str(), "CHAPTER2START");
+  test::ExpectStrContains("KF8 split section text", azw3.text.c_str(), "SECTIONBODY");
+  test::ExpectStrContains("KF8 last chapter end", azw3.text.c_str(), "CHAPTER3END");
+  test::ExpectStrContains("KF8 decodes UTF-8 and entities", azw3.text.c_str(), "Café & tea KF8TEXT");
+  test::ExpectTrue("KF8 head title is not book text",
+                   azw3.text.find("Chapter One  Chapter One") == std::string::npos);
+  test::ExpectTrue("KF8 text has no kindle: links",
+                   azw3.text.find("kindle:") == std::string::npos &&
+                       azw3.text.find("recindex") == std::string::npos);
+  test::ExpectGt("KF8 spans pages", azw3.pages, 1);
+  test::ExpectEq("KF8 NCX chapters", (int)azw3.chapters.size(), 3);
+  const char *labels[] = {"Chapter One", "Chapter Two", "Chapter Three"};
+  for (size_t i = 0; i < azw3.chapters.size() && i < 3; ++i) {
+    test::ExpectStrEq("KF8 chapter title", azw3.chapters[i].title.c_str(), labels[i]);
+    if (i)
+      test::ExpectTrue("KF8 chapters follow source order",
+                       azw3.chapters[i].page > azw3.chapters[i - 1].page);
+  }
+
+  // The same book as MOBI7: same words, chapters on the same pages.
+  test::ExpectTrue("KF8 text equals MOBI7 text word for word",
+                   Kf8Words(azw3.text) == Kf8Words(old7.text));
+  test::ExpectEq("KF8 and MOBI7 page count", azw3.pages, old7.pages);
+  test::ExpectEq("KF8 and MOBI7 chapter count", (int)azw3.chapters.size(), (int)old7.chapters.size());
+  for (size_t i = 0; i < azw3.chapters.size() && i < old7.chapters.size(); ++i) {
+    test::ExpectStrEq("KF8 and MOBI7 chapter title", azw3.chapters[i].title.c_str(),
+                      old7.chapters[i].title.c_str());
+    test::ExpectEq("KF8 and MOBI7 chapter page", azw3.chapters[i].page, old7.chapters[i].page);
+  }
+  // Uncompressed KF8 gives the same book as the PalmDOC one.
+  test::ExpectTrue("uncompressed KF8 text", plain.text == azw3.text);
+  test::ExpectEq("uncompressed KF8 chapters", (int)plain.chapters.size(), (int)azw3.chapters.size());
+
+  // Images: the inline <img> resolves through the recindex path.
+  test::ExpectEqU("KF8 inline image count", azw3.images, old7.images);
+  test::ExpectEqU("KF8 has its inline image", azw3.images, 1);
+  test::ExpectEq("KF8 image width", azw3.image_width, 400);
+  test::ExpectEq("KF8 image height", azw3.image_height, 60);
+
+  // A combo file keeps using its MOBI7 part: nothing of the KF8 path runs.
+  test::ExpectFalse("combo is not a KF8-only file",
+                    mobi_kf8::IsKf8File((dir + "/kf8-book-both.mobi").c_str()));
+  test::ExpectFalse("MOBI7 is not KF8", mobi_kf8::IsKf8File((dir + "/kf8-book-old.mobi").c_str()));
+  test::ExpectTrue("azw3 is KF8", mobi_kf8::IsKf8File((dir + "/kf8-book.azw3").c_str()));
+  test::ExpectTrue("combo text equals MOBI7 text", both.text == old7.text);
+  test::ExpectEq("combo chapter count", (int)both.chapters.size(), (int)old7.chapters.size());
+
+  // Cover and metadata come from the KF8 record 0.
+  {
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    cover_decode_calls = 0;
+    test::ExpectEq("KF8 cover extracts",
+                   mobi_parser::ExtractCover(&book, dir + "/kf8-book.azw3"), 0);
+    test::ExpectEqU("KF8 cover decodes once", cover_decode_calls, 1);
+    // The 160x240 portrait cover, not the 400x60 ornament inside the text.
+    test::ExpectTrue("KF8 cover thumbnail exists", book.coverPixels != nullptr);
+    test::ExpectTrue("KF8 cover is the portrait image", book.coverHeight > book.coverWidth);
+    book.Close();
+  }
+
+  // Page cache: cold, then warm in a fresh Book; the key differs from the one
+  // a MOBI7 source with the same name, size and time would get.
+  {
+    test::ExpectEq("KF8 open left one cache per book", (int)CacheFiles(cache_dir).size(), 4);
+    const Kf8Outcome warm = OpenKf8(dir, "kf8-book.azw3");
+    test::ExpectEq("warm KF8 open", warm.result, 0);
+    test::ExpectTrue("warm KF8 text equals cold", warm.text == azw3.text);
+    test::ExpectEq("warm KF8 chapters", (int)warm.chapters.size(), (int)azw3.chapters.size());
+    test::ExpectEq("warm open reuses the cache", (int)CacheFiles(cache_dir).size(), 4);
+
+    const std::string src = ReadFileBytes(dir + "/kf8-book.azw3");
+    const std::string legacy = ReadFileBytes(dir + "/kf8-book-old.mobi");
+    test::ExpectTrue("MOBI7 fits in the KF8 file size", legacy.size() < src.size());
+    const std::string keyed = dir + "/keyed.mobi";
+    WriteFileBytes(keyed, src);
+    utimbuf times = {1700000000, 1700000000};
+    utime(keyed.c_str(), &times);
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    page_cache_utils::PageCacheLayoutParams params =
+        page_cache_utils::BuildLayoutParams(keyed.c_str(), 12, 0, 0, 0, 0, 0, 0, 0, 0, "");
+    const std::string kf8_key = mobi_page_cache::CachePath(&book, keyed.c_str(), params);
+    WriteFileBytes(keyed, legacy + std::string(src.size() - legacy.size(), '\0'));
+    utime(keyed.c_str(), &times);
+    const std::string mobi7_key = mobi_page_cache::CachePath(&book, keyed.c_str(), params);
+    // Existing MOBI caches keep their key: the legacy token has no KF8 part,
+    // and the KF8 key is that token with ":kf8-1" before the font identity.
+    page_cache_utils::PageCacheLayoutParams legacy_params = params;
+    legacy_params.variant_token =
+        std::string("0:a") + (char)('0' + book.GetTextAlignMode());
+    const std::string font_identity = CapturePageCacheFontIdentity(book.GetText());
+    legacy_params.variant_token += font_identity;
+    test::ExpectTrue("MOBI7 cache key is unchanged",
+                     mobi7_key == page_cache_utils::BuildPageCachePath(
+                                      cache_dir, ".mpc", keyed, legacy_params));
+    legacy_params.variant_token =
+        std::string("0:a") + (char)('0' + book.GetTextAlignMode()) + ":kf8-1" + font_identity;
+    WriteFileBytes(keyed, src);
+    utime(keyed.c_str(), &times);
+    test::ExpectTrue("KF8 cache key carries the KF8 variant",
+                     kf8_key == page_cache_utils::BuildPageCachePath(
+                                    cache_dir, ".mpc", keyed, legacy_params));
+    test::ExpectTrue("KF8 key is not empty", !kf8_key.empty());
+    test::ExpectTrue("KF8 pages are keyed apart from MOBI7", kf8_key != mobi7_key);
+    remove(keyed.c_str());
+  }
+
+  // Broken KF8 files fail cleanly, with the right code.
+  const std::string good = ReadFileBytes(dir + "/kf8-book.azw3");
+  const unsigned rec0 = Kf8BE32(good, 78);
+  auto record_at = [&](unsigned index) { return Kf8BE32(good, 78 + 8 * index); };
+  // Error code of the MOBI parser itself, and the same file through dispatch.
+  auto open_mutated = [&](const char *label, const std::string &bytes) {
+    WriteFileBytes(dir + "/broken.azw3", bytes);
+    Text text;
+    MobiBufferReporter reporter;
+    BookContext ctx;
+    ctx.text = &text;
+    ctx.status_reporter = &reporter;
+    Book book(ctx);
+    book.SetFolderName(dir.c_str());
+    book.SetFileName("broken.azw3");
+    book.PrepareForOpen();
+    book.CaptureEbookImageSetting();
+    const int code = mobi_parser::Parse(&book, (dir + "/broken.azw3").c_str());
+    book.Close();
+    test::ExpectTrue(label, book_parser::Open(&book) != 0);
+    test::ExpectEq(label, book.GetPageCount(), 0);
+    book.Close();
+    return code;
+  };
+  {
+    std::string m = good;
+    m[rec0 + 13] = 2; // Mobipocket DRM
+    test::ExpectEq("DRM KF8 keeps the DRM error", open_mutated("DRM", m), BOOK_ERR_PASSWORD);
+  }
+  {
+    std::string m = good;
+    Kf8PutBE32(&m, rec0 + 252, 0xFFFFFFFFu); // no SKEL index
+    test::ExpectEq("KF8 without SKEL is unsupported", open_mutated("no SKEL", m), BOOK_ERR_UNSUPPORTED);
+  }
+  {
+    std::string m = good;
+    m[record_at(Kf8BE32(good, rec0 + 252))] = 'X'; // SKEL INDX magic
+    test::ExpectEq("bad SKEL index is corrupt", open_mutated("bad SKEL", m), BOOK_ERR_CORRUPT);
+  }
+  {
+    std::string m = good;
+    m[record_at(Kf8BE32(good, rec0 + 248) + 1)] = 'X'; // first FRAG data record
+    test::ExpectEq("bad FRAG index is corrupt", open_mutated("bad FRAG", m), BOOK_ERR_CORRUPT);
+  }
+  {
+    std::string m = good;
+    m[rec0 + 8] = 0;
+    m[rec0 + 9] = 2; // only two text records: the text ends inside a skeleton
+    test::ExpectTrue("short text fails", open_mutated("short text", m) != 0);
+  }
+  test::ExpectTrue("truncated KF8 fails",
+                   open_mutated("truncated", good.substr(0, good.size() / 2)) != 0);
+  test::ExpectTrue("tiny KF8 fails", open_mutated("tiny", good.substr(0, 90)) != 0);
+  remove((dir + "/broken.azw3").c_str());
+
+  mobi_page_cache::SetCacheDirForTest(nullptr);
+  printf("PASS: KF8/AZW3 text, chapters, image, cover, cache key and corrupt files\n");
+}
+
 int main(int argc, char **argv) {
   if(argc==2) {
     if(std::string(argv[1])=="mobi-lookahead") TestMobiLookaheadEnd();
@@ -2494,6 +2763,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="toc-cache") TestWarmEpubTocRepairIsDeferred();
     else if(std::string(argv[1])=="mobi-diagnostics") TestMobiParseCloseCachedReopenAndRecovery();
     else if(std::string(argv[1])=="mobi-stream") TestMobiStreamIdentity();
+    else if(std::string(argv[1])=="kf8") TestKf8Reading();
     else if(std::string(argv[1])=="stream-persistence") TestStreamPersistenceFailure();
     else if(std::string(argv[1])=="page-alignment") {
       TestPageAlignmentRedrawMeasurements();
@@ -2533,6 +2803,7 @@ int main(int argc, char **argv) {
   TestCbzReadPageZoomCloseAndReopen();
   TestCancelledOpenAndRecovery();
   TestMobiParseCloseCachedReopenAndRecovery();
+  TestKf8Reading();
   TestEpubInterruptedSpineAndRecovery();
   TestEpubXmlRecoveryAndZipFailure();
   TestWarmEpubTocRepairIsDeferred();

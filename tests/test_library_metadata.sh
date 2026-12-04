@@ -54,6 +54,8 @@ with open(p/'sample.mobi','wb') as f:
  f.seek(16*1024*1024);f.write(b'invalid compressed text')
 (p/'bad.mobi').write_bytes(b'bad')
 FIXTURES
+# A real KF8-only book made by calibre (record 0 is a KF8 header).
+cp "$TEST_ROOT/tests/fixtures/kf8/kf8-book.azw3" "$TASK_TMP/kf8.azw3"
 MINIZIP="$TEST_ROOT/third_party/mupdf/thirdparty/zlib/contrib/minizip"
 for name in unzip ioapi; do
  "$CC_BIN" ${CFLAGS:-} -c "$MINIZIP/$name.c" -o "$TASK_TMP/$name.o"

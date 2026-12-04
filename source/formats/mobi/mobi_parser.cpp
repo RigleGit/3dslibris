@@ -20,6 +20,7 @@
 #include "formats/mobi/mobi_decode_plan.h"
 #include "formats/mobi/mobi_cleanup_policy.h"
 #include "formats/mobi/mobi_page_cache.h"
+#include "formats/mobi/mobi_kf8.h"
 #include "formats/mobi/mobi_parser_core.h"
 #include "formats/mobi/mobi_structured_toc_parser.h"
 #include "formats/mobi/mobi_position_map.h"
@@ -357,6 +358,9 @@ struct Preparation::State {
   mobi_stream::Decoder stream_decoder;
   mobi_stream::Cleaner stream_cleaner;
   mobi_stream::Window stream_window;
+  // KF8-only book: SKEL/FRAG layout and the NCX position resolver over it.
+  mobi_kf8::Layout kf8_layout;
+  mobi_structured_toc_parser::PositionResolver kf8_resolver;
   std::string window;
   // Page release (stream tier): the text positions the structured TOC will
   // look at, and the lines of those pages captured before release.
@@ -499,10 +503,16 @@ ReflowPreparation::Result Preparation::StepPhase() {
   State &s = *state_;
   if (s.result != ReflowPreparation::Pending)
     return s.result;
-  if (!s.stream && s.profile &&
-      s.profile->tier == reflow_open_profile::Stream &&
-      ((s.phase == State::Read && s.read_bytes == 0) ||
-       (s.phase == State::Merge && s.merger.Progress() == 0))) {
+  // A KF8-only book is rebuilt record by record, so it always takes the stream
+  // tier (the resident path would hold the whole file and the whole text).
+  const bool kf8_stream = !s.stream && s.phase == State::Read &&
+                          s.read_bytes == 0 &&
+                          mobi_kf8::IsKf8File(s.source_path.c_str());
+  if (!s.stream &&
+      (kf8_stream ||
+       (s.profile && s.profile->tier == reflow_open_profile::Stream &&
+        ((s.phase == State::Read && s.read_bytes == 0) ||
+         (s.phase == State::Merge && s.merger.Progress() == 0))))) {
     // Nothing is decoded yet: drop the resident source and read records from
     // the file instead.
     s.stream = true;
@@ -742,7 +752,29 @@ ReflowPreparation::Result Preparation::StepStream() {
         return s.result = R::Failed;
       std::string().swap(s.sparse);
       std::vector<u32>().swap(s.sparse_offsets);
+      if (s.header.kf8) {
+        const mobi_kf8::LoadStatus ls = mobi_kf8::LoadLayout(
+            s.reader, s.header.kf8_skel_index, s.header.kf8_frag_index,
+            s.header.kf8_fdst_index, s.header.kf8_fdst_count, &s.kf8_layout);
+        if (ls == mobi_kf8::LoadNoMemory)
+          return s.result = R::NoMemory;
+        if (ls == mobi_kf8::LoadIoError)
+          return s.result = R::IoError;
+        if (ls != mobi_kf8::LoadOk) {
+          s.failure_code = ls == mobi_kf8::LoadTooLarge ? BOOK_ERR_UNSUPPORTED
+                                                        : BOOK_ERR_CORRUPT;
+          return s.result = R::Failed;
+        }
+        s.kf8_resolver.context = &s.kf8_layout;
+        s.kf8_resolver.resolve = [](const void *layout, u32 fid, u32 off,
+                                    u32 *pos) {
+          return static_cast<const mobi_kf8::Layout *>(layout)->ResolvePos(
+              fid, off, pos);
+        };
+      }
       mobi_stream::Decoder::Setup setup;
+      if (s.header.kf8)
+        setup.kf8 = &s.kf8_layout;
       setup.reader = &s.reader;
       setup.header = &s.header;
       setup.records = &s.records;
@@ -808,7 +840,8 @@ ReflowPreparation::Result Preparation::StepStream() {
     } else if (st != mobi_stream::Pending)
       return s.result = map_status(st);
   } else if (s.phase == State::TocPrepare) {
-    s.deferred.text_len_for_pos = s.header.text_len
+    // A KF8 header counts every flow; the extracted stream is flow 0 only.
+    s.deferred.text_len_for_pos = s.header.text_len && !s.header.kf8
                                       ? s.header.text_len
                                       : (u32)s.stream_decoder.MarkupSize();
     // The NCX index and its CNCX strings are the only records the structured
@@ -837,7 +870,8 @@ ReflowPreparation::Result Preparation::StepStream() {
         s.stream_decoder.Prefix(), s.deferred.text_len_for_pos,
         s.hooks.make_structured_toc_callbacks(),
         s.hooks.make_inline_title_callbacks(), &s.deferred.structured_toc,
-        &s.deferred.structured_from_filepos, s.deps.reporter);
+        &s.deferred.structured_from_filepos, s.deps.reporter,
+        s.header.kf8 ? &s.kf8_resolver : NULL);
     std::string().swap(s.sparse);
     std::vector<u32>().swap(s.sparse_offsets);
     std::string().swap(*s.stream_decoder.Prefix());

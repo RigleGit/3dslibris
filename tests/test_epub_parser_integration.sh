@@ -149,6 +149,7 @@ fi
   "$TEST_ROOT/source/formats/common/epub_image_utils.cpp" \
   "$TEST_ROOT/source/formats/common/zip_read_utils.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_page_cache.cpp" \
+  "$TEST_ROOT/source/formats/mobi/mobi_kf8_sniff.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_heading_markers.cpp" \
   "$TEST_ROOT/source/reader/inline_link_utils.cpp" \
   "$TEST_ROOT/source/shared/string_utils.cpp" \

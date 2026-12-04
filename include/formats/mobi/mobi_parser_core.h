@@ -25,6 +25,13 @@ struct MobiHeaderInfo {
   u32 num_huffcdic_records;
   u32 trailing_flags;
   u32 ncx_index;
+  // KF8-only book (record 0 has file version 8): the text is SKEL/FRAG flows
+  // rebuilt by mobi_kf8. The indexes are record numbers.
+  bool kf8;
+  u32 kf8_skel_index;
+  u32 kf8_frag_index;
+  u32 kf8_fdst_index;
+  u32 kf8_fdst_count;
   std::vector<u32> offsets;
 
   MobiHeaderInfo();

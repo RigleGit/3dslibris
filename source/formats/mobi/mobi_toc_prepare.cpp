@@ -34,12 +34,14 @@ bool Prepare(const std::string &raw, const std::vector<u32> &offsets,
              const InlineTitleCallbacks &inline_title_callbacks,
              std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>
                  *out,
-             bool *structured_from_filepos, IStatusReporter *reporter) {
+             bool *structured_from_filepos, IStatusReporter *reporter,
+             const mobi_structured_toc_parser::PositionResolver
+                 *kf8_resolver) {
   const mobi_toc_resolver::PrepareCallbacks callbacks =
       BuildCallbacks(structured_callbacks, inline_title_callbacks);
   return mobi_toc_resolver::PrepareStructuredToc(
       raw, offsets, ncx_index, encoding, markup_utf8, text_len, callbacks, out,
-      structured_from_filepos, reporter);
+      structured_from_filepos, reporter, kf8_resolver);
 }
 
 bool LoadDeferred(

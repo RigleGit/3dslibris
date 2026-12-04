@@ -27,7 +27,7 @@ inline const char *BookOpenErrorTag(int err) {
 inline const char *DescribeBookOpenError(int err) {
   switch (err) {
   case BOOK_ERR_UNSUPPORTED:
-    return "error: unsupported book variant (KF8/AZW3)";
+    return "error: unsupported book variant";
   case BOOK_ERR_PASSWORD:
     return "error: password-protected or encrypted book";
   case BOOK_ERR_CORRUPT:

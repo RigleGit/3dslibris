@@ -173,19 +173,19 @@ unsigned char ParseSyntheticRecord0(uint16_t encryption, uint32_t version) {
       (const unsigned char *)rec0.data(), rec0.size(), &header);
 }
 
-void CheckRejectsDrmAndKf8Only() {
+void CheckRejectsDrmAndKf8WithoutIndexes() {
   test::ExpectEq("plain MOBI7 accepted", ParseSyntheticRecord0(0, 6), 0);
   test::ExpectEq("DRM MOBI rejected", ParseSyntheticRecord0(2, 6),
                  BOOK_ERR_PASSWORD);
   test::ExpectEq("legacy DRM rejected", ParseSyntheticRecord0(1, 6),
                  BOOK_ERR_PASSWORD);
-  test::ExpectEq("KF8-only rejected", ParseSyntheticRecord0(0, 8),
+  test::ExpectEq("KF8 without SKEL/FRAG indexes rejected", ParseSyntheticRecord0(0, 8),
                  BOOK_ERR_UNSUPPORTED);
 }
 } // namespace
 
 int main() {
-  CheckRejectsDrmAndKf8Only();
+  CheckRejectsDrmAndKf8WithoutIndexes();
   const char *dir = getenv("TEST_MOBI_FIXTURE_DIR");
   test::ExpectTrue("fixture directory", dir != nullptr);
   DIR *d = opendir(dir);

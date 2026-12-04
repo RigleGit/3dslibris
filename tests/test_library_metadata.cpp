@@ -17,6 +17,11 @@ int main() {
     Value b;assert(Prepare(path,&b,nullptr,nullptr,true)==Status::Ready && !b.extracted);
     assert(b.entry.title==a.entry.title && b.entry.author==a.entry.author);
   }
+  {
+    Value v;
+    assert(Prepare(base+"/kf8.azw3",&v)==Status::Ready && v.extracted);
+    assert(v.entry.title=="KF8 Fixture Book" && v.entry.author=="Rigle Test");
+  }
   const std::string empty=base+"/empty.epub";
   struct stat st;assert(stat(empty.c_str(),&st)==0);
   book_meta_cache::MetaEntry legacy;legacy.title="empty.epub";

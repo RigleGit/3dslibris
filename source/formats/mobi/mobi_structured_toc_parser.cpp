@@ -293,7 +293,8 @@ bool ParseStructuredToc(const std::string &raw, const std::vector<u32> &offsets,
                         u32 ncx_index, u32 encoding,
                         const ParseCallbacks &callbacks,
                         std::vector<MobiStructuredTocEntry> *out,
-                        IStatusReporter *reporter) {
+                        IStatusReporter *reporter,
+                        const PositionResolver *kf8_resolver) {
   if (!out)
     return false;
   out->clear();
@@ -407,10 +408,18 @@ bool ParseStructuredToc(const std::string &raw, const std::vector<u32> &offsets,
           entry.title = t->second;
       }
 
-      it = tag_map.find(1); // File position.
-      if (it != tag_map.end() && !it->second.empty())
+      const bool kf8 = kf8_resolver && kf8_resolver->resolve;
+      it = tag_map.find(1); // File position (KF8: raw offset, not used).
+      if (!kf8 && it != tag_map.end() && !it->second.empty())
         entry.pos = it->second[0];
-      if (entry.pos == kMobiNullIndex) {
+      if (kf8) {
+        it = tag_map.find(6); // (fragment id, offset in fragment).
+        u32 resolved = kMobiNullIndex;
+        if (it != tag_map.end() && it->second.size() >= 2 &&
+            kf8_resolver->resolve(kf8_resolver->context, it->second[0],
+                                  it->second[1], &resolved))
+          entry.pos = resolved;
+      } else if (entry.pos == kMobiNullIndex) {
         // Some generators store KF-style position tuples under tag 6.
         it = tag_map.find(6);
         if (it != tag_map.end() && it->second.size() >= 2)
@@ -449,6 +458,69 @@ bool ParseStructuredToc(const std::string &raw, const std::vector<u32> &offsets,
     DBG_LOG(reporter, msg);
   }
 
+  return !out->empty();
+}
+
+bool ReadIndex(const std::string &raw, const std::vector<u32> &offsets,
+               u32 index_record, std::vector<IndexEntry> *out) {
+  if (!out)
+    return false;
+  out->clear();
+  if (index_record == kMobiNullIndex || index_record + 1 >= offsets.size())
+    return false;
+  const u8 *main_rec = NULL;
+  size_t main_len = 0;
+  MobiIndxHeader main_hdr;
+  if (!GetMobiRecordSlice(raw, offsets, index_record, &main_rec, &main_len) ||
+      !ParseMobiIndxHeader(main_rec, main_len, &main_hdr) ||
+      main_hdr.count == 0 ||
+      (size_t)index_record + (size_t)main_hdr.count + 1 >= offsets.size())
+    return false;
+  size_t tagx_start = (size_t)main_hdr.tagx;
+  if (tagx_start + 4 > main_len ||
+      memcmp(main_rec + tagx_start, "TAGX", 4) != 0)
+    return false;
+  u32 control_bytes = 0;
+  std::vector<MobiTagXRule> tag_rules;
+  if (!ParseMobiTagxSection(main_rec, main_len, tagx_start, &control_bytes,
+                            &tag_rules))
+    return false;
+
+  for (u32 rec_idx = index_record + 1;
+       rec_idx <= index_record + main_hdr.count; rec_idx++) {
+    const u8 *rec = NULL;
+    size_t rec_len = 0;
+    MobiIndxHeader hdr;
+    if (!GetMobiRecordSlice(raw, offsets, rec_idx, &rec, &rec_len) ||
+        !ParseMobiIndxHeader(rec, rec_len, &hdr) || hdr.start + 4 > rec_len ||
+        memcmp(rec + hdr.start, "IDXT", 4) != 0)
+      return false;
+    if (hdr.count == 0)
+      continue;
+    if ((size_t)hdr.start + 4 + (size_t)hdr.count * 2 > rec_len)
+      return false;
+    for (u32 i = 0; i < hdr.count; i++) {
+      const size_t start =
+          (size_t)mobi_record_scan::ReadBE16(rec + hdr.start + 4 + i * 2);
+      const size_t end =
+          i + 1 < hdr.count
+              ? (size_t)mobi_record_scan::ReadBE16(rec + hdr.start + 4 +
+                                                   (i + 1) * 2)
+              : (size_t)hdr.start;
+      if (start >= end || end > rec_len || end > (size_t)hdr.start)
+        return false;
+      const size_t ident_len = rec[start];
+      if (1 + ident_len > end - start)
+        return false;
+      IndexEntry entry;
+      entry.ident.assign((const char *)rec + start + 1, ident_len);
+      if (!ParseMobiTagMap(rec + start + 1 + ident_len,
+                           end - (start + 1 + ident_len), control_bytes,
+                           tag_rules, &entry.tags))
+        return false;
+      out->push_back(entry);
+    }
+  }
   return !out->empty();
 }
 

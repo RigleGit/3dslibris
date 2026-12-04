@@ -18,7 +18,10 @@ MobiHeaderInfo::MobiHeaderInfo()
     : compression(0), text_len(0), text_rec_count(0), encoding(1252),
       first_non_book_index(0), mobi_full_name_off(0), mobi_full_name_len(0),
       huffcdic_record_index(0), num_huffcdic_records(0), trailing_flags(0),
-      ncx_index(mobi_structured_toc_parser::kMobiNullIndex) {}
+      ncx_index(mobi_structured_toc_parser::kMobiNullIndex), kf8(false),
+      kf8_skel_index(mobi_record_decode::kNullIndex),
+      kf8_frag_index(mobi_record_decode::kNullIndex),
+      kf8_fdst_index(mobi_record_decode::kNullIndex), kf8_fdst_count(0) {}
 
 u8 LoadMobiSource(const char *path, std::string *raw, u64 *t_after_read,
                   size_t max_bytes) {
@@ -61,13 +64,24 @@ u8 ParseMobiHeaderRecord0(const u8 *rec0, size_t rec0_len,
   mobi_record_decode::MobiRecord0Header rec0_header;
   if (!mobi_record_decode::ParseRecord0Header(rec0, rec0_len, &rec0_header))
     return 254;
-  // DRM text cannot be decoded. A KF8-only book (no MOBI7 part) keeps its text
-  // as SKEL/FRAG flows that this parser does not reconstruct; combo files keep
-  // a MOBI7 header (version 6) in record 0 and are read normally.
+  // DRM text cannot be decoded (checked first, KF8 or not). A KF8-only book
+  // (no MOBI7 part) keeps its text as SKEL/FRAG flows that mobi_kf8 rebuilds;
+  // combo files keep a MOBI7 header (version 6) in record 0 and are read
+  // normally. A KF8 header without its SKEL/FRAG indexes cannot be read.
   if (rec0_header.encryption != 0)
     return BOOK_ERR_PASSWORD;
-  if (rec0_header.file_version >= 8)
-    return BOOK_ERR_UNSUPPORTED;
+  header->kf8 = false;
+  if (rec0_header.file_version >= 8) {
+    if (rec0_header.file_version != 8 ||
+        rec0_header.skel_index == mobi_record_decode::kNullIndex ||
+        rec0_header.frag_index == mobi_record_decode::kNullIndex)
+      return BOOK_ERR_UNSUPPORTED;
+    header->kf8 = true;
+    header->kf8_skel_index = rec0_header.skel_index;
+    header->kf8_frag_index = rec0_header.frag_index;
+    header->kf8_fdst_index = rec0_header.fdst_index;
+    header->kf8_fdst_count = rec0_header.fdst_count;
+  }
   header->compression = rec0_header.compression;
   header->text_len = rec0_header.text_len;
   header->text_rec_count = rec0_header.text_rec_count;

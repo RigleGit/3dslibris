@@ -1,0 +1,16 @@
+first_image 18
+header 10 7 21 4 15
+embed 3
+skel 0 412 1
+skel 7139 415 1
+skel 14009 417 1
+skel 14587 418 1
+skel 21453 284 1
+chunk 396 6727
+chunk 7538 6455
+chunk 14410 161
+chunk 14989 6448
+chunk 21721 347
+ncx 0 0 Chapter One
+ncx 1 0 Chapter Two
+ncx 3 0 Chapter Three
