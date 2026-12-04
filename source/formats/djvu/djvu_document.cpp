@@ -12,8 +12,9 @@
 namespace {
 
 // libdjvu keeps decoded files in an LRU cache. Pages are rendered once and
-// dropped, so keep only a token amount (the shared-dictionary files of a
-// bundled document are cheap to decode again).
+// dropped; the cache only has to hold the shared-dictionary files of a
+// bundled document, which about ten consecutive pages reference (decoding one
+// costs more than decoding the page itself).
 const unsigned long kDjvuCacheBytes = 256ul * 1024ul;
 // A page bitmap above this is refused instead of risking the heap.
 const size_t kMaxDjvuBitmapBytes = 24u * 1024u * 1024u;
@@ -54,10 +55,10 @@ void DjvuDocument::ReleasePage() {
     page_ = 0;
   }
   loaded_index_ = -1;
-  if (context_) {
+  // The libdjvu file cache survives between pages (shared dictionaries);
+  // Close() clears it.
+  if (context_)
     DrainMessages();
-    ddjvu_cache_clear(context_);
-  }
 }
 
 void DjvuDocument::Close() {
@@ -68,6 +69,8 @@ void DjvuDocument::Close() {
   }
   if (context_) {
     DrainMessages();
+    // Drops the cached files and the parked SD file handle.
+    ddjvu_cache_clear(context_);
     ddjvu_context_release(context_);
     context_ = 0;
   }
@@ -92,7 +95,7 @@ DjvuDocument::OpenResult DjvuDocument::Open(const std::string &path) {
   }
   ddjvu_cache_set_size(context_, kDjvuCacheBytes);
 
-  document_ = ddjvu_document_create_by_filename_utf8(context_, path.c_str(), 0);
+  document_ = ddjvu_document_create_by_filename_utf8(context_, path.c_str(), 1);
   if (!document_) {
     DrainMessages();
     if (last_error_.empty())

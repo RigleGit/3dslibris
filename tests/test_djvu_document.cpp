@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -174,6 +175,32 @@ void TestRepeatedOpen() {
   }
 }
 
+bool SamePixels(const CbzDecodedPage &a, const CbzDecodedPage &b) {
+  return a.source_bitmap.width == b.source_bitmap.width &&
+         a.source_bitmap.height == b.source_bitmap.height &&
+         a.source_bitmap.pixels == b.source_bitmap.pixels;
+}
+
+// Pages decoded through the warm libdjvu cache must equal a cold decode.
+void TestCacheKeepsPagesIdentical() {
+  DjvuDocument warm;
+  test::ExpectEq("cache open", warm.Open(Fx("multipage.djvu")), DjvuDocument::kOpenOk);
+  CbzDecodedPage first[3];
+  for (int i = 0; i < 3; ++i)
+    test::ExpectTrue("cache first pass", DecodeDjvuPage(&warm, i, 2, 240, 400, &first[i], NULL));
+  for (int round = 0; round < 3; ++round) {
+    for (int i = 2; i >= 0; --i) {
+      CbzDecodedPage again;
+      test::ExpectTrue("cache repeat", DecodeDjvuPage(&warm, i, 2, 240, 400, &again, NULL));
+      test::ExpectTrue("cache repeat identical", SamePixels(first[i], again));
+    }
+  }
+  warm.Suspend();
+  CbzDecodedPage after;
+  test::ExpectTrue("cache after suspend", DecodeDjvuPage(&warm, 1, 2, 240, 400, &after, NULL));
+  test::ExpectTrue("cache after suspend identical", SamePixels(first[1], after));
+}
+
 void TestRealBook(const char *path) {
   DjvuDocument doc;
   const DjvuDocument::OpenResult result = doc.Open(path);
@@ -188,6 +215,17 @@ void TestRealBook(const char *path) {
     fprintf(stderr, "real page %d: native %dx%d -> %dx%d zoom %d\n", page,
             decoded.original_width, decoded.original_height,
             decoded.source_bitmap.width, decoded.source_bitmap.height, used);
+  }
+  // Shared dictionaries: sequential pages through the warm cache must equal
+  // a cold decode of the same page in a fresh document.
+  for (int page = 1; page < 25 && page < doc.PageCount(); ++page) {
+    CbzDecodedPage warm_page;
+    CbzDecodedPage cold_page;
+    DjvuDocument cold;
+    test::ExpectEq("real cold open", cold.Open(path), DjvuDocument::kOpenOk);
+    test::ExpectTrue("real warm", DecodeDjvuPage(&doc, page, 2, 240, 400, &warm_page, NULL));
+    test::ExpectTrue("real cold", DecodeDjvuPage(&cold, page, 2, 240, 400, &cold_page, NULL));
+    test::ExpectTrue("real warm == cold", SamePixels(warm_page, cold_page));
   }
 }
 
@@ -207,6 +245,7 @@ int main(int argc, char **argv) {
   TestTruncated();
   TestSuspendReopens();
   TestRepeatedOpen();
+  TestCacheKeepsPagesIdentical();
   if (argc > 2)
     TestRealBook(argv[2]);
   printf("djvu document tests passed\n");
