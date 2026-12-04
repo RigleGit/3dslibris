@@ -149,7 +149,7 @@ Good support:
 - `Markdown` (`.md` and `.markdown`): headings, emphasis, lists, blockquotes, and code spans in the reflowable reader.
 - `RTF`
 - `ODT`
-- `DOCX`: text, headings as chapters, lists and tables; no pictures or text styles yet.
+- `DOCX`: text, headings as chapters, lists and tables, bold/italic/underline/strike, footnotes and endnotes as followable links, JPEG/PNG pictures.
 
 Experimental or best-effort:
 
