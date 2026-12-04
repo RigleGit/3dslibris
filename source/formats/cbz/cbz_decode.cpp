@@ -3,6 +3,7 @@
 
 #include "formats/common/fixed_layout_screen_constants.h"
 #include "formats/common/fixed_layout_blit_utils.h"
+#include "formats/common/jpeg_scan_utils.h"
 #include "formats/common/pdf_view_utils.h"
 #include "shared/color_utils.h"
 #include "shared/fixed_layout_perf.h"
@@ -185,6 +186,9 @@ bool ResampleRgb8ToBitmap(const unsigned char *src, int src_width,
 
 #ifdef __3DS__
 
+// libjpeg's smallest DCT scale (1/8) keeps only DC coefficients.
+const int kDcOnlyMinL2Factor = 3;
+
 bool DecodeImageToBitmapWithMuPdf(const std::vector<unsigned char> &bytes,
                                   int max_zoom_index, int target_width,
                                   int target_height, CbzDecodedPage *out,
@@ -201,6 +205,9 @@ bool DecodeImageToBitmapWithMuPdf(const std::vector<unsigned char> &bytes,
   fz_image *image = NULL;
   fz_pixmap *pixmap = NULL;
   bool ok = false;
+  // Owns the reduced stream the shared buffer borrows when the DC-only path
+  // is taken; it outlives every image reference (see fz_empty_store below).
+  std::vector<unsigned char> dc_only_bytes;
 
   fz_var(buffer);
   fz_var(image);
@@ -247,6 +254,29 @@ bool DecodeImageToBitmapWithMuPdf(const std::vector<unsigned char> &bytes,
                        0, target.width, target.height);
     int l2factor = raster_image::SubsampleFactor(
         image->w, image->h, target.width, target.height);
+
+    // At 1/8 scale libjpeg outputs only each block's DC coefficient, but a
+    // progressive file still makes it decode every AC scan first (covers took
+    // ~0.7 s on New 3DS). Hand MuPDF a copy without the AC scans instead.
+    if (l2factor >= kDcOnlyMinL2Factor) {
+      const uint64_t dc_start = fixed_perf::Now();
+      if (jpeg_scan_utils::BuildProgressiveDcOnlyJpeg(bytes.data(), bytes.size(),
+                                                      &dc_only_bytes)) {
+        fz_drop_image(ctx, image);
+        image = NULL;
+        fz_drop_buffer(ctx, buffer);
+        buffer = NULL;  // keep the catch path from dropping it twice
+        buffer = fz_new_buffer_from_shared_data(ctx, dc_only_bytes.data(),
+                                                dc_only_bytes.size());
+        image = fz_new_image_from_buffer(ctx, buffer);
+        if (!image || image->w != out->original_width ||
+            image->h != out->original_height)
+          fz_throw(ctx, FZ_ERROR_FORMAT, "DC-only JPEG header mismatch");
+        fixed_perf::Record(&bytes, -1, max_zoom_index, "cbz.decode_dc_only",
+                           fixed_perf::Now() - dc_start, 1,
+                           dc_only_bytes.size(), image->w, image->h);
+      }
+    }
 
     const uint64_t pixmap_start = fixed_perf::Now();
     pixmap = image->get_pixmap(ctx, image, NULL, target.width, target.height,

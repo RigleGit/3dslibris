@@ -6,6 +6,9 @@ extern "C" {
 #include "mupdf/fitz/context.h"
 }
 
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <cassert>
 #include <iterator>
@@ -99,10 +102,63 @@ static bool AcceptDecodedSamples(void *opaque, const raster_image::Rgb8View &s,
   assert(s.Pixel(0, 0) == 20 && s.Pixel(7, 7) == ((28 << 11) | (56 << 5) | 20));
   return *static_cast<bool *>(opaque);
 }
+int Rgb565Channel(uint16_t pixel, int channel) {
+  if (channel == 0)
+    return (pixel >> 11) << 1; // 5 -> 6 bits, comparable to green
+  if (channel == 1)
+    return (pixel >> 5) & 63;
+  return (pixel & 31) << 1;
+}
+
+// A cover-sized decode (1/8 scale) of a progressive JPEG goes through the
+// DC-only stream and must match the 8x8 block means of a full decode.
+void CheckProgressiveDcOnlyCover(const std::vector<unsigned char> &progressive) {
+  CbzDecodedPage full;
+  buffer_calls = 0;
+  test::ExpectTrue("full-size progressive decode",
+                   DecodeCbzPageImage(progressive, 2, 128, 96, &full));
+  test::ExpectEqU("full-size decode keeps the original stream only", buffer_calls, 1);
+  test::ExpectEqU64("full-size decode reads every scan", buffer_bytes, progressive.size());
+  test::ExpectEq("full-size width", full.source_bitmap.width, 128);
+  test::ExpectEq("full-size height", full.source_bitmap.height, 96);
+
+  CbzDecodedPage cover;
+  buffer_calls = 0;
+  test::ExpectTrue("cover-size progressive decode",
+                   DecodeCbzPageImage(progressive, 2, 14, 10, &cover));
+  test::ExpectEqU("cover decode switches to a second, reduced stream", buffer_calls, 2);
+  test::ExpectTrue("cover decode reads fewer bytes", buffer_bytes < progressive.size());
+  test::ExpectEq("cover keeps original width", cover.original_width, 128);
+  test::ExpectEq("cover keeps original height", cover.original_height, 96);
+  test::ExpectEq("cover bitmap is the 1/8 DC image width", cover.source_bitmap.width, 16);
+  test::ExpectEq("cover bitmap is the 1/8 DC image height", cover.source_bitmap.height, 12);
+
+  int total_diff = 0;
+  int max_diff = 0;
+  for (int by = 0; by < 12; ++by) {
+    for (int bx = 0; bx < 16; ++bx) {
+      for (int c = 0; c < 3; ++c) {
+        int sum = 0;
+        for (int y = 0; y < 8; ++y)
+          for (int x = 0; x < 8; ++x)
+            sum += Rgb565Channel(full.source_bitmap.pixels[(by * 8 + y) * 128 + bx * 8 + x], c);
+        const int diff = std::abs(sum / 64 - Rgb565Channel(cover.source_bitmap.pixels[by * 16 + bx], c));
+        total_diff += diff;
+        max_diff = std::max(max_diff, diff);
+      }
+    }
+  }
+  std::printf("  DC-only cover vs full block means (6-bit): avg=%d/1000 max=%d\n",
+              total_diff * 1000 / (12 * 16 * 3), max_diff);
+  test::ExpectLt("DC-only cover tracks the full image", total_diff / (12 * 16 * 3), 3);
+  test::ExpectLt("no DC-only cover pixel drifts far", max_diff, 12);
+}
+
 int main(int argc, char **argv) {
-  test::ExpectEq("PNG and JPEG fixture paths supplied", argc, 3);
+  test::ExpectEq("PNG, JPEG and progressive JPEG fixture paths supplied", argc, 4);
   std::vector<unsigned char> png = ReadFile(argv[1]);
   std::vector<unsigned char> jpeg = ReadFile(argv[2]);
+  CheckProgressiveDcOnlyCover(ReadFile(argv[3]));
   CbzDecodedPage page;
   DecodeAndCheckInput(png, true, &page);
   for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) {
