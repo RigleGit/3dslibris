@@ -59,7 +59,7 @@ namespace mobi_toc_apply {
 int HtmlPosToPage(u32 html_pos,
                   const std::vector<std::pair<u32, u32>> &html_to_text_map,
                   const std::vector<u32> &text_cursor_per_page,
-                  u32 *text_pos_out) {
+                  u32 *text_pos_out, bool interpolate_runs) {
   if (text_pos_out)
     *text_pos_out = 0;
   if (html_to_text_map.size() < 2 || text_cursor_per_page.empty())
@@ -101,6 +101,27 @@ int HtmlPosToPage(u32 html_pos,
     else
       hi = mid;
   }
+  if (interpolate_runs && lo > 0 &&
+      text_cursor_per_page[lo - 1] == text_cursor_per_page[lo]) {
+    // Pages lo-run..lo all start inside one chunk that begins at `start`;
+    // text_pos is somewhere in that chunk, not necessarily on its last page.
+    const u32 start = text_cursor_per_page[lo];
+    size_t first = lo;
+    while (first > 0 && text_cursor_per_page[first - 1] == start)
+      --first;
+    const size_t pages = lo - first + 1;
+    const u32 end = lo + 1 < text_cursor_per_page.size()
+                        ? text_cursor_per_page[lo + 1]
+                        : html_to_text_map.back().second;
+    size_t pick = first;
+    if (end > start && text_pos > start) {
+      const double frac = (double)(text_pos - start) / (double)(end - start);
+      pick = first + (size_t)(frac * (double)pages);
+      if (pick > lo)
+        pick = lo;
+    }
+    lo = pick;
+  }
   return (int)lo;
 }
 
@@ -113,7 +134,7 @@ struct Session::State {
   u32 text_len;
   unsigned count, entry = 0, scan_start = 0, probe = 0;
   size_t mapped = 0, direct = 0;
-  bool precise, search, has_pos = false;
+  bool precise, search, has_pos = false, interpolate_runs = false;
   enum Phase { Entry, Near, Scan, Commit, Done } phase = Entry;
   int best = -1;
   std::string clean, needle;
@@ -170,6 +191,10 @@ void Session::SetPageLines(
   if (state_)
     state_->page_lines = lines;
 }
+void Session::SetRunInterpolation(bool on) {
+  if (state_)
+    state_->interpolate_runs = on;
+}
 size_t Session::Mapped() const {
   return state_ ? state_->mapped : 0;
 }
@@ -202,7 +227,8 @@ bool Session::Step() {
     s.probe = 0;
     if (s.has_pos) {
       if (s.precise)
-        s.best = HtmlPosToPage(e.pos, *s.map, *s.cursors, NULL);
+        s.best = HtmlPosToPage(e.pos, *s.map, *s.cursors, NULL,
+                               s.interpolate_runs);
       if (s.best < 0 || s.best >= (int)s.count) {
         double ratio = (double)e.pos / (double)(s.text_len ? s.text_len : 1);
         if (ratio > 1)

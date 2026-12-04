@@ -982,6 +982,7 @@ ReflowPreparation::Result Preparation::StepToc() {
                        &s.deferred.text_cursor_per_page, build))
         return s.result = ReflowPreparation::NoMemory;
       s.toc.SetPageLines(&s.page_lines);
+      s.toc.SetRunInterpolation(s.header.kf8);
       s.toc_started = true;
     }
     if (!s.toc.Step())

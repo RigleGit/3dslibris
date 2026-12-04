@@ -31,7 +31,8 @@ struct BuildCallbacks {
 int HtmlPosToPage(u32 html_pos,
                   const std::vector<std::pair<u32, u32>> &html_to_text_map,
                   const std::vector<u32> &text_cursor_per_page,
-                  u32 *text_pos_out = nullptr);
+                  u32 *text_pos_out = nullptr,
+                  bool interpolate_runs = false);
 
 class Session {
 public:
@@ -46,6 +47,10 @@ public:
   // Lines captured from pages before their buffers were released; heading
   // checks prefer them and read the live page otherwise.
   void SetPageLines(const std::map<u16, std::vector<std::string> > *lines);
+  // Cursors are recorded per layout chunk, so every page a chunk fills shares
+  // its start cursor. With this on, a position inside such a run lands on the
+  // page its offset into the chunk implies instead of the run's last page.
+  void SetRunInterpolation(bool on);
   bool Step();
   size_t Mapped() const;
   size_t Direct() const;

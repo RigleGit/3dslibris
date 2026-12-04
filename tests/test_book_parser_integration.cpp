@@ -2742,6 +2742,34 @@ void TestKf8Reading() {
   test::ExpectTrue("tiny KF8 fails", open_mutated("tiny", good.substr(0, 90)) != 0);
   remove((dir + "/broken.azw3").c_str());
 
+  // Larger glyphs than the default metrics: the pages of one layout chunk
+  // share a start cursor, and the NCX position of a chapter that opens right
+  // after a chunk boundary must not resolve to the last page of that run.
+  // Here the heading's text lands just past the boundary, so the old lookup
+  // picked a page four or more pages late and the heading search then found
+  // the "Chapter Three" entry of the trailing contents list instead.
+  {
+    const std::string big_cache = dir + "/cache-big";
+    mkdir(big_cache.c_str(), 0777);
+    mobi_page_cache::SetCacheDirForTest(big_cache.c_str());
+    const Kf8Outcome kf8 = OpenKf8(dir, "kf8-book.azw3", 16);
+    const Kf8Outcome mobi7 = OpenKf8(dir, "kf8-book-old.mobi", 16);
+    test::ExpectEq("large-glyph KF8 and MOBI7 page count", kf8.pages, mobi7.pages);
+    test::ExpectEq("large-glyph KF8 chapters", (int)kf8.chapters.size(), 3);
+    if (kf8.chapters.size() == 3 && mobi7.chapters.size() == 3) {
+      test::ExpectTrue("chapter 3 marker found", kf8.marker_page >= 0);
+      // The chapter opens on the page that holds its heading and first words.
+      test::ExpectTrue("KF8 chapter 3 is not the contents page",
+                       kf8.chapters[2].page < kf8.pages - 1);
+      test::ExpectTrue("KF8 chapter 3 at its heading",
+                       kf8.chapters[2].page == kf8.marker_page ||
+                           kf8.chapters[2].page + 1 == kf8.marker_page);
+      for (size_t i = 0; i < 3; ++i)
+        test::ExpectEq("large-glyph KF8 and MOBI7 chapter page", kf8.chapters[i].page,
+                       mobi7.chapters[i].page);
+    }
+  }
+
   mobi_page_cache::SetCacheDirForTest(nullptr);
   printf("PASS: KF8/AZW3 text, chapters, image, cover, cache key and corrupt files\n");
 }

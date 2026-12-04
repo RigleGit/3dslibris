@@ -348,6 +348,29 @@ void TestHtmlPosToPageMapping() {
                      10u, std::vector<std::pair<u32, u32>>(),
                      std::vector<u32>(), nullptr),
                  -1);
+
+  // Pages of one layout chunk share its start cursor: pages 1..4 start at
+  // text 1000, the next chunk at 3000.
+  std::vector<std::pair<u32, u32> > map;
+  map.push_back(std::make_pair(0u, 0u));
+  map.push_back(std::make_pair(4000u, 4000u));
+  std::vector<u32> runs;
+  runs.push_back(0u);
+  runs.push_back(1000u);
+  runs.push_back(1000u);
+  runs.push_back(1000u);
+  runs.push_back(1000u);
+  runs.push_back(3000u);
+  test::ExpectEq("run default keeps last page",
+                 mobi_toc_apply::HtmlPosToPage(1010u, map, runs), 4);
+  test::ExpectEq("run start lands on its first page",
+                 mobi_toc_apply::HtmlPosToPage(1010u, map, runs, nullptr, true), 1);
+  test::ExpectEq("run middle lands on a middle page",
+                 mobi_toc_apply::HtmlPosToPage(2100u, map, runs, nullptr, true), 3);
+  test::ExpectEq("run end stays on its last page",
+                 mobi_toc_apply::HtmlPosToPage(2990u, map, runs, nullptr, true), 4);
+  test::ExpectEq("next chunk unaffected",
+                 mobi_toc_apply::HtmlPosToPage(3500u, map, runs, nullptr, true), 5);
 }
 
 void TestHeadingHintFallbackGeneration() {
