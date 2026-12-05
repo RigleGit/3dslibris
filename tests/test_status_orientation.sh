@@ -5,7 +5,7 @@ SOURCE_ROOT="${MENU_ORIENTATION_SOURCE_ROOT:-$ROOT}"
 source "$ROOT/tests/test_build.sh"
 TASK_TMP="$(mktemp -d)"
 trap 'rm -rf "$TASK_TMP"' EXIT
-for signature in 'static bool UsesFixedLayoutMinimalHud(' 'static void FormatClockString(' 'static void FormatEtaMinutes(' 'static bool FormatEtaPair(' 'StatusController::StatusController(' 'void StatusController::RequestStatusRedraw(' 'void StatusController::UpdateStatus('; do
+for signature in 'static bool UsesFixedLayoutMinimalHud(' 'static bool HasBackTarget(' 'static void FormatClockString(' 'static void FormatEtaMinutes(' 'static bool FormatEtaPair(' 'StatusController::StatusController(' 'void StatusController::RequestStatusRedraw(' 'void StatusController::UpdateStatus('; do
   python3 "$ROOT/tests/extract_test_function.py" \
     "$SOURCE_ROOT/source/app/status_controller.cpp" "$signature" \
     >> "$TASK_TMP/status_orientation_under_test.inc"

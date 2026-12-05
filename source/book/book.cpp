@@ -1179,6 +1179,8 @@ unsigned int Book::GetLayoutRevision() const {
 }
 
 void Book::SetLayoutRevision(unsigned int revision) {
+  if (layout_revision != revision)
+    nav_back_stack_.Clear(); // Page indices no longer match.
   layout_revision = revision;
 }
 

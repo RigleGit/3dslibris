@@ -9,6 +9,7 @@
 #include "book/page.h"
 #include "book_inline_image_stub_test_api.h"
 #include "formats/common/xml_parse_utils.h"
+#include "reader/footnote_utils.h"
 #include "parse.h"
 #include "shared/text_token_constants.h"
 #include "shared/screen_dimensions.h"
@@ -2017,7 +2018,69 @@ void TestParagraphsNeverLeaveWidowsOrOrphans() {
   ExpectIntEq("widow-orphan: no single-line paragraph pieces", violations, 0);
 }
 
+
+// Footnotes: the anchor handler marks note references, and the note text can be
+// recovered from the real token stream of the page that holds the note.
+void ParseFootnoteHtml(const char *link_attrs, std::string *stored_href,
+                       std::string *label, std::string *note) {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  p.docpath = "OEBPS/ch.xhtml";
+  const std::string html =
+      std::string("<html xmlns:epub=\"http://www.idpf.org/2007/ops\"><body>"
+                  "<p>Body text<sup><a ") + link_attrs +
+      " href=\"#fn1\">1</a></sup> continues.</p>"
+      "<aside id=\"fn1\" epub:type=\"footnote\"><p><i>1.</i> The note text, "
+      "with <b>styling</b> inside.</p></aside></body></html>";
+  xml_parse_utils::XmlParseResult r =
+      xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  ExpectTrue("footnote: parse ok", r.ok);
+  ExpectTrue("footnote: page produced", book.GetPageCount() > 0);
+  ExpectIntEq("footnote: one link href", (int)book.GetInlineLinkHrefCount(), 1);
+  *stored_href = *book.GetInlineLinkHref(1);
+
+  const u32 *buf = book.GetPage(0)->GetBuffer();
+  const int len = book.GetPage(0)->GetLength();
+  size_t glyph = 0;
+  for (int i = 0; i + 2 < len; ++i)
+    if (buf[i] == TEXT_LINK_START) {
+      glyph = (size_t)i + 2;
+      break;
+    }
+  ExpectTrue("footnote: link start found", glyph != 0);
+  std::vector<uint32_t> l, n;
+  footnote_utils::ExtractLinkLabel(buf, (size_t)len, glyph, &l);
+  for (size_t i = 0; i < l.size(); ++i)
+    label->push_back((char)l[i]);
+  footnote_utils::ExtractNote(buf, (size_t)len, l,
+                              footnote_utils::IsMarkedNoteHref(*stored_href), &n);
+  for (size_t i = 0; i < n.size(); ++i)
+    note->push_back((char)n[i]);
+}
+
+void TestFootnoteReferenceMarkedAndExtracted() {
+  std::string href, label, note;
+  ParseFootnoteHtml("epub:type=\"noteref\"", &href, &label, &note);
+  ExpectTrue("footnote: noteref href is marked",
+             footnote_utils::IsMarkedNoteHref(href));
+  ExpectTrue("footnote: marker stripped href resolves",
+             footnote_utils::StripNoteMarker(href) == "OEBPS/ch.xhtml#fn1");
+  ExpectTrue("footnote: label from real tokens", label == "1");
+  ExpectTrue("footnote: note text from real tokens",
+             note == "1. The note text, with styling inside.");
+
+  href.clear(); label.clear(); note.clear();
+  ParseFootnoteHtml("class=\"x\"", &href, &label, &note);
+  ExpectFalse("footnote: plain link stays unmarked",
+              footnote_utils::IsMarkedNoteHref(href));
+  ExpectTrue("footnote: heuristic still finds the note",
+             note == "1. The note text, with styling inside.");
+}
+
 int main() {
+  TestFootnoteReferenceMarkedAndExtracted();
   TestParagraphsNeverLeaveWidowsOrOrphans();
   TestFootnoteSuperscriptClassRestoresSize();
   TestScriptSpanWithFontSizeRestoresBaseSize();

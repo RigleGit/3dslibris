@@ -363,6 +363,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/mobi/mobi_kf8_sniff.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_heading_markers.cpp" \
   "$TEST_ROOT/source/reader/inline_link_utils.cpp" \
+  "$TEST_ROOT/source/reader/footnote_utils.cpp" \
   "$TEST_ROOT/source/shared/string_utils.cpp" \
   "$TEST_ROOT/source/shared/debug_log.cpp" \
   "$TEST_ROOT/source/shared/text_layout_utils.cpp" \

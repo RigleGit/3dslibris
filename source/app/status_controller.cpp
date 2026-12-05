@@ -35,6 +35,11 @@ namespace
   {
     return book && (book->IsPdf() || book->IsCbz());
   }
+  // The reader's back action (X) is available after a link/TOC jump.
+  static bool HasBackTarget(const Book *book)
+  {
+    return book && !book->IsFixedLayout() && !book->GetNavBackStack().Empty();
+  }
   // TODO: Route HUD status labels like "opening" through a central UI string
   // table if the app later adds localization or more status variants.
   static const char *kOpeningStatusLabel = "opening";
@@ -192,11 +197,12 @@ void StatusController::UpdateStatus()
     app_.ts->SetPen(hud_layout.left_margin, hud_layout.text_y);
     app_.ts->PrintString(tmsg);
 
-    char page_msg[32] = {};
+    char page_msg[40] = {};
     if (current_book && current_book->GetPageCount() > 0) {
       const bool bookmarked = app_flow_utils::IsPageBookmarked(
           current_book->GetBookmarks(), (unsigned short)current_book->GetPosition());
-      snprintf(page_msg, sizeof(page_msg), "%d/%d%s",
+      snprintf(page_msg, sizeof(page_msg), "%s%d/%d%s",
+               HasBackTarget(current_book) ? "X:back " : "",
                (int)current_book->GetPosition() + 1,
                (int)current_book->GetPageCount(), bookmarked ? "*" : "");
     } else if (mode == AppMode::Opening) {
@@ -322,7 +328,8 @@ void StatusController::UpdateStatus()
     int right_edge = 232;
     if (mode == AppMode::Book)
     {
-      const char *hint = "Y:select";
+      const char *hint = HasBackTarget(current_book) ? "X:back Y:select"
+                                                     : "Y:select";
       if (focused_page) {
         hint = "A:go";
         const auto &items = focused_page->GetRenderedSelectables();

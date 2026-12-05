@@ -11,6 +11,7 @@
 #include "book/book.h"
 #include "book/book_xml_inline_state.h"
 #include "parse.h"
+#include "reader/footnote_utils.h"
 #include "reader/inline_link_utils.h"
 
 #include <cctype>
@@ -85,7 +86,11 @@ void HandleAnchorStart(parsedata_t *p, const char **attr) {
           ? inline_link_utils::ResolveInternalHref(p->docpath, href)
           : std::string();
   if (!resolved_href.empty() && p->book) {
-    const u16 href_id = p->book->RegisterInlineLinkHref(resolved_href);
+    // Note references carry a marker so the reader can show them as a popup.
+    const u16 href_id = p->book->RegisterInlineLinkHref(
+        footnote_utils::AttrsMarkNoteRef(attr)
+            ? footnote_utils::MarkNoteHref(resolved_href)
+            : resolved_href);
     if (href_id != 0) {
       p->link_active_stack[current] = true;
       p->link_href_id_stack[current] = href_id;

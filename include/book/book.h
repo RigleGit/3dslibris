@@ -18,6 +18,7 @@
 #include "book/inline_image_layout.h"
 #include "formats/common/image_buffer.h"
 #include "shared/hyphenation.h"
+#include "reader/back_stack.h"
 #include "shared/app_flow_utils.h"
 #include <3ds.h>
 #include <list>
@@ -129,6 +130,7 @@ private:
   u16 eta_samples_;
   uint32_t last_opened_time; //! Unix timestamp of last open; 0 if never opened.
   std::list<u16> bookmarks; //! as page indices.
+  reader::BackStack nav_back_stack_;
   std::vector<ChapterEntry> chapters;
   std::vector<InlineImageEntry> inline_images;
   std::unordered_map<std::string, u16> inline_image_path_index;
@@ -528,6 +530,9 @@ public:
   bool NeedsMobiRenderRefresh() const;
   unsigned int GetLayoutRevision() const;
   void SetLayoutRevision(unsigned int revision);
+  // Pages left by link/TOC jumps; cleared when the page numbering changes.
+  reader::BackStack &GetNavBackStack() { return nav_back_stack_; }
+  const reader::BackStack &GetNavBackStack() const { return nav_back_stack_; }
   unsigned int GetOpenSessionId() const;
   void SetOpenSessionId(unsigned int session_id);
   bool IsOpenAbortRequested() const;

@@ -16,6 +16,7 @@
 
 static const int TEXT_STYLE_BROWSER = 1;
 
+#include "reader/back_stack.h"
 struct Page {
   enum { IMAGE = 1 };
   struct Selectable { int kind, href_id; };
@@ -25,6 +26,9 @@ struct Page {
 
 struct Book {
   bool fixed = false;
+  reader::BackStack back;
+  reader::BackStack &GetNavBackStack() { return back; }
+  const reader::BackStack &GetNavBackStack() const { return back; }
   u8 orientation = orientation_utils::ORIENT_LANDSCAPE;
   Page page;
   std::list<unsigned short> bookmarks;

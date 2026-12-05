@@ -17,6 +17,8 @@
 #include "book/book.h"
 #include "book/page.h"
 #include "reader/book_page_nav.h"
+#include "reader/footnote_popup.h"
+#include "reader/footnote_utils.h"
 #include "reader/inline_link_utils.h"
 #include "reader/page_repeat_utils.h"
 #include "settings/prefs.h"
@@ -33,6 +35,10 @@ static const uint64_t kPageRepeatIntervalMs = 150;
 static const int kInlineLinkSecondScreenYOffset = 420;
 static const int kTouchLinkMinHitPx = 12;
 static const int kTouchLinkPadPx = 4;
+static const uint64_t kNotePageLoadBudgetMs = 120;
+
+// Single overlay instance; `owner` guards against a replaced Book.
+static footnote_popup::State g_note_popup;
 
 static const std::vector<Page::SelectableRenderEntry> *
 CurrentPageInlineLinks(Book *book) {
@@ -130,29 +136,123 @@ static bool MoveInlineLinkFocusSequential(Book *book, Text *ts, int direction) {
   return false;
 }
 
-static bool FollowFocusedInlineLink(Book *book, Text *ts) {
+enum FollowResult { FOLLOW_NONE, FOLLOW_JUMPED, FOLLOW_POPUP };
+
+static void PushBackEntry(Book *book, uint16_t target_page) {
+  if (target_page != (uint16_t)book->GetPosition())
+    book->GetNavBackStack().Push((uint16_t)book->GetPosition());
+}
+
+// Pops the most recent page that differs from the current one.
+static bool GoBack(Book *book, Text *ts) {
   if (!book || !ts)
     return false;
+  uint16_t page = 0;
+  while (book->GetNavBackStack().Pop(&page)) {
+    if (page == (uint16_t)book->GetPosition() || page >= book->GetPageCount())
+      continue;
+    book->ClearFocusedInlineLink();
+    return book_nav::SetPage(book, ts, page);
+  }
+  return false;
+}
+
+// Makes a page's tokens readable. Pages already resident cost nothing; a
+// cache-backed page is read synchronously for a short, bounded time.
+static bool EnsurePageReadable(Book *book, uint16_t page) {
+  if (book->IsReflowPageReady(page))
+    return true;
+  if (book->HasPendingReflowNavigation() || !book->RequestReflowPage(page))
+    return false;
+  const u64 begin = osGetTime();
+  int rc;
+  do {
+    rc = book->AdvanceReflowPageCache();
+  } while (rc > 0 && osGetTime() - begin < kNotePageLoadBudgetMs);
+  return rc == 0 && book->IsReflowPageReady(page);
+}
+
+// Puts the cache window back on the displayed page after a note read.
+static void RestoreCurrentPage(Book *book) {
+  book->CancelReflowPageRequest();
+  if (!book->IsReflowPageReady(book->GetPosition()))
+    book->SetPosition(book->GetPosition());
+}
+
+static bool TryOpenNotePopup(Book *book, Text *ts,
+                             const Page::SelectableRenderEntry &entry,
+                             bool marked, uint16_t target_page) {
+  if (entry.kind != Page::TEXT_LINK || book->IsFixedLayout())
+    return false;
+  Page *source = book->GetPage();
+  if (!source)
+    return false;
+  std::vector<uint32_t> label;
+  footnote_utils::ExtractLinkLabel(source->GetBuffer(),
+                                   (size_t)source->GetLength(),
+                                   entry.token_offset, &label);
+  if (!marked && !footnote_utils::LooksLikeNoteLabel(label))
+    return false;
+
+  std::vector<uint32_t> note;
+  bool ok = false;
+  if (EnsurePageReadable(book, target_page)) {
+    Page *target = book->GetPage(target_page);
+    ok = target && footnote_utils::ExtractNote(
+                       target->GetBuffer(), (size_t)target->GetLength(), label,
+                       marked, &note);
+  }
+  RestoreCurrentPage(book);
+  if (!ok || footnote_utils::ContainsRtl(note))
+    return false;
+
+  g_note_popup.open = true;
+  g_note_popup.owner = book;
+  g_note_popup.text.swap(note);
+  g_note_popup.link_screen_index = entry.screen_index;
+  g_note_popup.target_page = target_page;
+  const unsigned char orientation = book->GetOrientation();
+  footnote_popup::Layout(&g_note_popup, ts, orientation);
+  footnote_popup::Draw(ts, g_note_popup, orientation);
+  return true;
+}
+
+static void CloseNotePopup(Book *book, Text *ts) {
+  g_note_popup.open = false;
+  g_note_popup.owner = NULL;
+  g_note_popup.text.clear();
+  g_note_popup.lines.clear();
+  book_nav::DrawPage(book, ts);
+}
+
+static FollowResult FollowFocusedInlineLink(Book *book, Text *ts) {
+  if (!book || !ts)
+    return FOLLOW_NONE;
   const std::vector<Page::SelectableRenderEntry> *links =
       CurrentPageInlineLinks(book);
   if (!links || links->empty())
-    return false;
+    return FOLLOW_NONE;
   const int focus_index = book->GetFocusedInlineLinkIndex();
   if (focus_index < 0 || focus_index >= (int)links->size())
-    return false;
-  const uint16_t href_id = (*links)[(size_t)focus_index].href_id;
-  const std::string *href = book->GetInlineLinkHref(href_id);
-  if (!href || href->empty())
-    return false;
+    return FOLLOW_NONE;
+  const Page::SelectableRenderEntry entry = (*links)[(size_t)focus_index];
+  const std::string *stored = book->GetInlineLinkHref(entry.href_id);
+  if (!stored || stored->empty())
+    return FOLLOW_NONE;
+  const bool marked = footnote_utils::IsMarkedNoteHref(*stored);
+  const std::string href = footnote_utils::StripNoteMarker(*stored);
   uint16_t target_page = 0;
-  bool found_anchor = book->FindChapterAnchorPage(*href, &target_page);
+  bool found_anchor = book->FindChapterAnchorPage(href, &target_page);
   bool found_doc = false;
   if (!found_anchor)
-    found_doc = book->FindChapterDocStartPage(*href, &target_page);
+    found_doc = book->FindChapterDocStartPage(href, &target_page);
   if (!found_anchor && !found_doc)
-    return false;
+    return FOLLOW_NONE;
+  if (found_anchor && TryOpenNotePopup(book, ts, entry, marked, target_page))
+    return FOLLOW_POPUP;
+  PushBackEntry(book, target_page);
   book->ClearFocusedInlineLink();
-  return book_nav::SetPage(book, ts, target_page);
+  return book_nav::SetPage(book, ts, target_page) ? FOLLOW_JUMPED : FOLLOW_NONE;
 }
 
 static bool TryTouchTarget(Book *book, Text *ts, int tx, int ty, bool selection) {
@@ -199,7 +299,65 @@ static bool TryTouchTarget(Book *book, Text *ts, int tx, int ty, bool selection)
 
   book->SetFocusedInlineLinkIndex(best_index);
   if (selection) { book_nav::DrawPage(book, ts); return true; }
-  return FollowFocusedInlineLink(book, ts);
+  return FollowFocusedInlineLink(book, ts) != FOLLOW_NONE;
+}
+
+// Input while the footnote overlay is open. Returns true when the status bar
+// needs a redraw.
+static bool HandleNotePopup(App &app, Book *book, Text *ts,
+                            const FrameInput &input,
+                            const ReaderControls &ctrl) {
+  const uint32_t keys = input.keys_down;
+  const uint32_t go = ctrl.link_activate;
+  const uint32_t next = (ctrl.link_next | ctrl.page_repeat_next_dpad |
+                         ctrl.page_repeat_next_circle) & ~go;
+  const uint32_t prev = (ctrl.link_prev | ctrl.page_repeat_prev_dpad |
+                         ctrl.page_repeat_prev_circle) & ~go;
+  const uint32_t page_next = ctrl.fixed_shoulder_next & ~(go | next | prev);
+  const uint32_t page_prev = ctrl.fixed_shoulder_prev & ~(go | next | prev);
+  const uint32_t close = (ctrl.link_exit | app.key.b | app.key.y) &
+                         ~(go | next | prev | page_next | page_prev);
+  const unsigned char orientation = book->GetOrientation();
+
+  const uint32_t circle_bits =
+      app.key.up | app.key.down | app.key.left | app.key.right;
+  const uint32_t repeat_mask =
+      (app.prefs.get() && app.prefs->circle_pad_page_turn) ? ~0u : ~circle_bits;
+  const reader::PageRepeatAction repeat = app.ResolvePageRepeat(
+      keys, input.keys_held, next & repeat_mask, prev & repeat_mask,
+      input.timestamp_ms, kPageRepeatInitialDelayMs, kPageRepeatIntervalMs);
+
+  int delta = 0;
+  const int page_step =
+      g_note_popup.visible_lines > 1 ? g_note_popup.visible_lines - 1 : 1;
+  if (keys & page_next)
+    delta = page_step;
+  else if (keys & page_prev)
+    delta = -page_step;
+  else if ((keys & next) || repeat == reader::PAGE_REPEAT_NEXT)
+    delta = 1;
+  else if ((keys & prev) || repeat == reader::PAGE_REPEAT_PREVIOUS)
+    delta = -1;
+
+  if ((keys & KEY_TOUCH) || (keys & close)) {
+    CloseNotePopup(book, ts);
+    return true;
+  }
+  if (keys & go) {
+    const uint16_t target = g_note_popup.target_page;
+    CloseNotePopup(book, ts);
+    ExitInlineLinkFocus(&app, book);
+    PushBackEntry(book, target);
+    book_nav::SetPage(book, ts, target);
+    return true;
+  }
+  if (delta != 0) {
+    const int before = g_note_popup.scroll;
+    footnote_popup::Scroll(&g_note_popup, delta);
+    if (g_note_popup.scroll != before)
+      footnote_popup::Draw(ts, g_note_popup, orientation);
+  }
+  return false;
 }
 
 } // namespace
@@ -214,6 +372,13 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
   bool status_dirty = false;
   const bool has_inline_links = CurrentPageHasInlineLinks(book);
   const uint64_t now_ms = input.timestamp_ms;
+
+  if (g_note_popup.open) {
+    if (g_note_popup.owner == book &&
+        g_note_popup.target_page < book->GetPageCount())
+      return HandleNotePopup(app, book, ts, input, ctrl);
+    g_note_popup.open = false; // Stale: book replaced or relaid out.
+  }
 
   if (!app.IsInlineLinkFocusActive() && (keys & ctrl.focus_hold)) {
     app.SetInlineLinkHoldArmed(true);
@@ -260,15 +425,19 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
         app.OpenImageViewer();
         return false;
       }
-      if (FollowFocusedInlineLink(book, ts)) {
+      const FollowResult followed = FollowFocusedInlineLink(book, ts);
+      if (followed == FOLLOW_JUMPED) {
         app.SetInlineLinkFocusActive(false);
+        status_dirty = true;
+      } else if (followed == FOLLOW_POPUP) {
         status_dirty = true;
       }
     } else if (keys & ctrl.link_follow_image) {
       const auto *targets = CurrentPageInlineLinks(book);
       const int selected = book->GetFocusedInlineLinkIndex();
       if (targets && selected >= 0 && selected < (int)targets->size() &&
-          (*targets)[selected].kind == Page::IMAGE && FollowFocusedInlineLink(book, ts)) {
+          (*targets)[selected].kind == Page::IMAGE &&
+          FollowFocusedInlineLink(book, ts) == FOLLOW_JUMPED) {
         app.SetInlineLinkFocusActive(false); status_dirty = true;
       }
     } else if ((keys & ctrl.link_next) ||
@@ -314,6 +483,12 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
         status_dirty = true;
       else
         app.ResetPageRepeat();
+    } else if ((keys & ctrl.color_cycle) && !book->GetNavBackStack().Empty()) {
+      // X doubles as "back" while link/TOC jumps are on the stack; the status
+      // bar shows "X:back". With an empty stack it cycles colours as usual.
+      app.ResetPageRepeat();
+      if (GoBack(book, ts))
+        status_dirty = true;
     } else if (keys & ctrl.color_cycle) {
       int mode = ts->GetColorMode();
       int next = (mode + 1) % 6;
