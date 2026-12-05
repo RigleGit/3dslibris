@@ -43,6 +43,7 @@
 #include "app/reader_controller.h"
 #include "app/settings_controller.h"
 #include "app/status_controller.h"
+#include "app/stats_controller.h"
 #include "app/startup_controller.h"
 #include "app/main_loop_controller.h"
 #include "shared/boot_trace.h"
@@ -160,6 +161,7 @@ App::App()
   reader_controller_ = std::unique_ptr<ReaderController>(new ReaderController(*this));
   settings_controller_ = std::unique_ptr<SettingsController>(new SettingsController(*this));
   status_controller_ = std::unique_ptr<StatusController>(new StatusController(*this));
+  stats_controller_ = std::unique_ptr<StatsController>(new StatsController(*this));
   startup_controller_ = std::unique_ptr<StartupController>(new StartupController(*this));
   main_loop_controller_ = std::unique_ptr<MainLoopController>(new MainLoopController(*this));
 

@@ -9,6 +9,7 @@
 #include "library/browser_presentation_utils.h"
 #include "shared/text_wrap_adapter.h"
 #include "library/browser_view_utils.h"
+#include "stats/reading_stats.h"
 #include "test_assert.h"
 
 static const int TEXT_STYLE_REGULAR = 0;
@@ -18,6 +19,8 @@ struct Book {
   std::string title;
   bool IsBrowserFolder() const { return false; }
   int GetPosition() const { return 0; }
+  const char *GetFolderName() const { return ""; }
+  const char *GetFileName() const { return title.c_str(); }
 };
 
 struct Text {
@@ -34,6 +37,8 @@ struct Text {
   void SetPixelSize(int) {}
   void SetTextColorOverride(u16) {}
   void ClearTextColorOverride() {}
+  int GetStringAdvance(const char *text) const { return 6 * (int)std::string(text).size(); }
+  u16 GetFgColor() const { return 0; }
   void FillRect(u16, u16, u16, u16, u16) {}
   void DrawRect(u16, u16, u16, u16, u16) {}
   bool IsClipToContentEnabled() const { return clip; }
@@ -78,6 +83,8 @@ void BuildMarquee(Text *, BrowserGridMarqueeState &m, Book *book,
 
 namespace browser_presentation_utils {
 std::string BuildBrowserDisplayName(Book *book) { return book->title; }
+static int g_checks = 0;
+void DrawFinishedCheck(Text *, int, int, unsigned short) { g_checks++; }
 #include "browser_wrapped_title_under_test.inc"
 }
 namespace browser_list_view {
@@ -147,6 +154,26 @@ int main() {
     browser_list_view::DrawPage(ctx, marquee, 0, 7);
     test::ExpectEq("unselected long name does not scroll", g_marquee_builds, 1);
     test::ExpectTrue("unselected long name still wraps", text.printed.size() >= 3);
+  }
+  {
+    // Stored progress replaces "Pg N"; finished books get the check mark.
+    reading_stats::Store stats;
+    stats.GetOrCreate(reading_stats::Store::KeyFor("", "Alpha Beta Gamma Delta Epsilon"))
+        ->progress_permille = 427;
+    stats.SetFinished(reading_stats::Store::KeyFor("", "Next book"), true, 1000);
+    Text text;
+    BrowserGridMarqueeState marquee;
+    BrowserDrawContext ctx{&text, &books, &first, nullptr, &stats};
+    browser_list_view::DrawPage(ctx, marquee, 0, 7);
+    bool saw_percent = false, saw_done = false;
+    for (const auto &line : text.printed) {
+      saw_percent |= line.text == "42%";
+      saw_done |= line.text == "Done";
+      test::ExpectTrue("no NEW when stats exist", line.text != "NEW");
+    }
+    test::ExpectTrue("percentage shown", saw_percent);
+    test::ExpectTrue("done label shown", saw_done);
+    test::ExpectEq("one finished check", browser_presentation_utils::g_checks, 1);
   }
   return 0;
 }

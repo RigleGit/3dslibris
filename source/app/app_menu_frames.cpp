@@ -22,6 +22,7 @@
 #include "menus/chapter_menu.h"
 #include "menus/chapter_menu_utils.h"
 #include "shared/string_utils.h"
+#include "stats/reading_stats.h"
 #include "shared/orientation_utils.h"
 #include "shared/text_unicode_utils.h"
 #include "shared/text_wrap_utils.h"
@@ -750,6 +751,9 @@ void App::RunBookInfoFrame(const FrameInput &input)
   if (keys == 0 && !ts->HasDirtyScreens())
     return;
 
+  if ((keys & key.x) && reader_state_.bookcurrent)
+    ToggleBookFinished(reader_state_.bookcurrent);
+
   const int row_h = ts->GetHeight() + 2;
   const int label_x = 8;
   const int value_x = 110;
@@ -803,6 +807,29 @@ void App::RunBookInfoFrame(const FrameInput &input)
       const char *label;
       std::string value;
     };
+    std::string reading_status = "not started", reading_time = "-",
+                reading_sessions = "-", reading_pages = "-";
+    {
+      const reading_stats::BookStats *st = ReadingStats().Find(
+          reading_stats::Store::KeyFor(book->GetFolderName(), book->GetFileName()));
+      if (st) {
+        char buf[32];
+        if (st->finished) {
+          reading_stats::FormatDate(st->finished_at, buf, sizeof(buf));
+          reading_status = std::string("finished ") + buf;
+        } else if (st->progress_permille > 0) {
+          snprintf(buf, sizeof(buf), "%u%% read",
+                   (unsigned)(st->progress_permille / 10));
+          reading_status = buf;
+        }
+        reading_stats::FormatDuration(st->total_seconds, buf, sizeof(buf));
+        reading_time = buf;
+        snprintf(buf, sizeof(buf), "%u", (unsigned)st->sessions);
+        reading_sessions = buf;
+        snprintf(buf, sizeof(buf), "%u", (unsigned)st->pages_read);
+        reading_pages = buf;
+      }
+    }
     const std::string title =
         (book->GetTitle() && book->GetTitle()[0]) ? book->GetTitle() : "(untitled)";
     const std::string author =
@@ -817,7 +844,11 @@ void App::RunBookInfoFrame(const FrameInput &input)
          {"pages", pages},
          {"chapters", chapters},
          {"last read", FormatTimestampLabel(book->GetLastOpenedTime())}},
-        {{"publisher", book->GetPublisher()},
+        {{"status", reading_status},
+         {"time read", reading_time},
+         {"sessions", reading_sessions},
+         {"pages read", reading_pages},
+         {"publisher", book->GetPublisher()},
          {"published", book->GetPublished()},
          {"subjects", book->GetSubjects()},
          {NULL, ""}}};
@@ -945,9 +976,9 @@ void App::RunBookInfoFrame(const FrameInput &input)
   }
 
   ts->SetPen(8, footer_text_y);
-  char pager[24];
-  snprintf(pager, sizeof(pager), "page %d/%d", (int)nav_.book_info_page + 1,
-           kBookInfoPageCount);
+  char pager[48];
+  snprintf(pager, sizeof(pager), "page %d/%d    X: toggle finished",
+           (int)nav_.book_info_page + 1, kBookInfoPageCount);
   ts->PrintString(pager);
 
   buttonback.Draw(false);

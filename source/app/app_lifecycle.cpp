@@ -50,6 +50,8 @@ void App::PrepareForShutdown()
   ResetPageRepeat();
 
   PersistPrefs();
+  EndReadingSession();
+  FlushReadingStats(true);
 
 #ifdef DSLIBRIS_DEBUG
   DBG_LOG(this, "SHUTDOWN cancel workers begin");
@@ -104,6 +106,8 @@ void App::HandleAppletHook(APT_HookType hook)
   case APTHOOK_ONSLEEP:
     lifecycle_state_.SetSuspended(true);
     lifecycle_state_.SetResumePending(false);
+    // Memory only: the file is written on the first idle frame after resume.
+    EndReadingSession();
     OnReaderAppletSuspendRequested();
     lifecycle_state_.SetSuspendHandled(true);
     break;

@@ -87,6 +87,9 @@ public:
   void RunLibrarySearchFrame(const FrameInput &) { std::abort(); }
   void RunSearchFrame(const FrameInput &) { std::abort(); }
   void RunBookInfoFrame(const FrameInput &) { std::abort(); }
+  void RunStatsFrame(const FrameInput &) { std::abort(); }
+  void TickReadingStats(const FrameInput &) {}
+  void FlushReadingStats(bool) {}
   bool ShouldSkipNextBrowserPresent() const { return false; }
   void ClearSkipNextBrowserPresent() { std::abort(); }
   u64 GetBrowserLastInteractionMs() const { return 0; }

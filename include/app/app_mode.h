@@ -20,4 +20,5 @@ enum class AppMode : u8
   ImageViewer = 13,
   LibrarySearch = 14,
   LibraryPreload = 15,
+  Stats = 16,
 };

@@ -397,7 +397,7 @@ void SettingsController::PrefsInit() {
       "reset settings",
       "clear cache",        "publisher indent", "publisher spacing",
       "publisher sides", "search", "disable ebook images", "preload book data",
-      "text alignment", "controls (vertical)"};
+      "text alignment", "controls (vertical)", "reading statistics"};
 
   for (int i = 0; i < PREFS_BUTTON_COUNT; i++) {
     app_.prefsButtons[i].Init(app_.ts.get());
@@ -1133,6 +1133,9 @@ void SettingsController::PrefsRefreshButton(int index) {
                                 : std::string("(open selected book)"));
     }
     break;
+  case PREFS_BUTTON_READING_STATS:
+    button.SetLabel2(std::string("streaks and totals >"));
+    break;
   case PREFS_BUTTON_RESET_DEFAULTS:
     button.SetLabel2(std::string("restore defaults >"));
     break;
@@ -1293,6 +1296,11 @@ void SettingsController::PrefsHandlePress() {
 
   if (selected_button == PREFS_BUTTON_PRELOAD && !is_book_ctx) {
     app_.OpenLibraryPreload();
+    return;
+  }
+
+  if (selected_button == PREFS_BUTTON_READING_STATS) {
+    app_.OpenStats();
     return;
   }
 

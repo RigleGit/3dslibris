@@ -6,6 +6,7 @@
 #include "library/browser_presentation_hit_utils.h"
 #include "library/browser_presentation_utils.h"
 #include "library/browser_view_utils.h"
+#include "stats/reading_stats.h"
 #include "ui/text.h"
 
 namespace browser_list_view {
@@ -75,14 +76,24 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
     }
 
     if (!(*ctx.books)[i]->IsBrowserFolder()) {
-      int pos = (*ctx.books)[i]->GetPosition();
+      Book *entry = (*ctx.books)[i];
+      int pos = entry->GetPosition();
       char msg[16];
-      if (pos > 0)
-        snprintf(msg, sizeof(msg), "Pg %d", pos + 1);
-      else
-        snprintf(msg, sizeof(msg), "NEW");
+      const reading_stats::ProgressKind kind = reading_stats::ProgressLabel(
+          ctx.stats, entry->GetFolderName(), entry->GetFileName(), msg,
+          sizeof(msg));
+      if (kind == reading_stats::kProgressUnknown) {
+        if (pos > 0)
+          snprintf(msg, sizeof(msg), "Pg %d", pos + 1);
+        else
+          snprintf(msg, sizeof(msg), "NEW");
+      }
       ctx.ts->SetPen(progress_x, row_y + 14);
       ctx.ts->PrintString(msg);
+      if (kind == reading_stats::kProgressDone)
+        browser_presentation_utils::DrawFinishedCheck(
+            ctx.ts, progress_x + ctx.ts->GetStringAdvance(msg) + 3, row_y + 6,
+            palette.text);
     }
     ctx.ts->ClearTextColorOverride();
   }

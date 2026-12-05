@@ -249,6 +249,7 @@ int StartupController::RunBootSequence()
   boot_trace::Boot("startup prefs read begin");
   const int prefs_read_err = app_.prefs->Read();
   boot_trace::Boot("startup prefs read done");
+  app_.LoadReadingStats();
   if (prefs_read_err != 0)
   {
     char msg[96];

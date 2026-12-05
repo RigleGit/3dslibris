@@ -17,4 +17,7 @@ void DrawWrappedTitleInsideCover(Text *ts, const std::string &title,
                                  int x, int y, int w, int h,
                                  unsigned char style, int padding_y = 10);
 
+// Small check mark (about 9x7 px) with its top-left corner at (x, y).
+void DrawFinishedCheck(Text *ts, int x, int y, unsigned short color);
+
 } // namespace browser_presentation_utils

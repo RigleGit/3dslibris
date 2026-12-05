@@ -17,6 +17,7 @@ struct State {
   bool IsSuspended() const { return suspended; }
 };
 static std::vector<std::string> events;
+static int stats_ended = 0;
 struct Book;
 struct ReaderController;
 struct App {
@@ -30,6 +31,7 @@ struct App {
   void SetPdfTouchLastX(int v) { last_x=v; }
   void SetPdfTouchLastY(int v) { last_y=v; }
   void SetPdfDeferredReadyAtMs(int v) { deferred=v; }
+  void EndReadingSession() { ++stats_ended; }
   void OnReaderAppletSuspendRequested();
   void HandleAppletHook(APT_HookType);
 };
@@ -88,6 +90,7 @@ int main() {
   assert(reader.preparation_->paused);
   assert((events == std::vector<std::string>{"pdf-signal"}));
   assert(app.lifecycle_state_.suspended && app.lifecycle_state_.handled);
+  assert(stats_ended == 1);  // reading clock stops before HOME/sleep
   assert(!app.touch && app.last_x == -1 && app.last_y == -1 && app.deferred == 0);
   app.HandleAppletHook(APTHOOK_ONRESTORE);
   assert(!app.lifecycle_state_.suspended && app.lifecycle_state_.resume);

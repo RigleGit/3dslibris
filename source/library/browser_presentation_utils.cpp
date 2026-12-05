@@ -263,4 +263,15 @@ void DrawWrappedTitleInsideCover(Text *ts, const std::string &title,
   ts->SetAutoWrapEnabled(saved_wrap);
 }
 
+void DrawFinishedCheck(Text *ts, int x, int y, unsigned short color) {
+  // Each point is a 2x2 block: a short stroke down, then a long one up.
+  static const signed char kPoints[][2] = {{0, 3}, {1, 4}, {2, 5}, {3, 4},
+                                           {4, 3}, {5, 2}, {6, 1}, {7, 0}};
+  for (size_t i = 0; i < sizeof(kPoints) / sizeof(kPoints[0]); i++) {
+    const int px = x + kPoints[i][0];
+    const int py = y + kPoints[i][1];
+    ts->FillRect((u16)px, (u16)py, (u16)(px + 1), (u16)(py + 1), color);
+  }
+}
+
 } // namespace browser_presentation_utils

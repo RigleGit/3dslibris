@@ -260,6 +260,10 @@ int MainLoopController::RunMainLoop()
     case AppMode::BookInfo:
       app_.RunBookInfoFrame(input);
       break;
+
+    case AppMode::Stats:
+      app_.RunStatsFrame(input);
+      break;
     }
 
     if (app_.GetMode() == AppMode::Quit)
@@ -267,6 +271,8 @@ int MainLoopController::RunMainLoop()
       // main() calls PrepareForShutdown, which owns the final save.
       return 0;
     }
+
+    app_.TickReadingStats(input);
 
     if (app_.GetMode() == AppMode::Browser && app_.IsBrowserDirty())
       app_.browser_draw();
@@ -303,6 +309,9 @@ int MainLoopController::RunMainLoop()
     if (!app_.IsAppletSuspended() && aptIsActive() &&
         (leaving_prefs || (input.keys_down == 0 && input.keys_held == 0)))
       wrote_prefs = app_.prefs->FlushPendingWrite(leaving_prefs);
+    if (!wrote_prefs && !app_.IsAppletSuspended() && aptIsActive() &&
+        input.keys_down == 0 && input.keys_held == 0)
+      app_.FlushReadingStats(false);
     if (!wrote_prefs && app_.GetMode() == AppMode::Browser &&
         input.keys_down == 0 && input.keys_held == 0 &&
         !debug_runtime::BrowserWarmupDisabled() &&

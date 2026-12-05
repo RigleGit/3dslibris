@@ -50,6 +50,8 @@ struct App {
   Book *GetCurrentBook() { return current; }
   void SetCurrentBook(Book *book) { current = book; }
   void PersistPrefs() { prefs->Write(); }
+  void EndReadingSession() {}
+  void FlushReadingStats(bool) {}
   void ResetPageRepeat() {}
   size_t PauseBrowserJobs() { return 0; }
   void SetInlineLinkFocusActive(bool) {}

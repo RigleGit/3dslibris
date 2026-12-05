@@ -11,6 +11,7 @@
 #include "library/browser_presentation_utils.h"
 #include "library/browser_view_utils.h"
 #include "shared/text_wrap_adapter.h"
+#include "stats/reading_stats.h"
 #include "ui/button.h"
 #include "ui/text.h"
 
@@ -288,14 +289,24 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
     }
 
     if (!(*ctx.books)[i]->IsBrowserFolder()) {
-      int pos = (*ctx.books)[i]->GetPosition();
+      Book *entry = (*ctx.books)[i];
+      int pos = entry->GetPosition();
       char msg[16];
-      if (pos > 0)
-        snprintf(msg, sizeof(msg), "Pg %d", pos + 1);
-      else
-        snprintf(msg, sizeof(msg), "NEW");
+      const reading_stats::ProgressKind kind = reading_stats::ProgressLabel(
+          ctx.stats, entry->GetFolderName(), entry->GetFileName(), msg,
+          sizeof(msg));
+      if (kind == reading_stats::kProgressUnknown) {
+        if (pos > 0)
+          snprintf(msg, sizeof(msg), "Pg %d", pos + 1);
+        else
+          snprintf(msg, sizeof(msg), "NEW");
+      }
       ctx.ts->SetPen(btnX, btnY + kProgressOffsetY);
       ctx.ts->PrintString(msg);
+      if (kind == reading_stats::kProgressDone)
+        browser_presentation_utils::DrawFinishedCheck(
+            ctx.ts, btnX + ctx.ts->GetStringAdvance(msg) + 3,
+            btnY + kProgressOffsetY - 8, ctx.ts->GetFgColor());
     }
   }
 }

@@ -81,6 +81,8 @@ class LibraryController;
 class ReaderController;
 class SettingsController;
 class StatusController;
+class StatsController;
+namespace reading_stats { class Store; }
 class StartupController;
 class MainLoopController;
 
@@ -179,6 +181,16 @@ public:
   void RunBookmarksMenuFrame(const FrameInput &input);
   void RunChaptersMenuFrame(const FrameInput &input);
   void RunBookInfoFrame(const FrameInput &input);
+  // stats_controller.cpp: reading sessions and the statistics screen.
+  void LoadReadingStats();
+  void TickReadingStats(const FrameInput &input);
+  void EndReadingSession();
+  void FlushReadingStats(bool force);
+  void ToggleBookFinished(Book *book);
+  bool IsBookFinished(Book *book) const;
+  const reading_stats::Store &ReadingStats() const;
+  void OpenStats();
+  void RunStatsFrame(const FrameInput &input);
   bool PresentIfDirty();
   int StartupFindBooks();
   void StartupPrepareLibrary();
@@ -401,6 +413,7 @@ private:
   std::unique_ptr<ReaderController> reader_controller_;
   std::unique_ptr<SettingsController> settings_controller_;
   std::unique_ptr<StatusController> status_controller_;
+  std::unique_ptr<StatsController> stats_controller_;
   std::unique_ptr<StartupController> startup_controller_;
   std::unique_ptr<MainLoopController> main_loop_controller_;
   ReaderRuntimeState reader_state_;

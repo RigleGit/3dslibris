@@ -551,7 +551,7 @@ void LibraryController::browser_draw(void) {
   const int page_size = CurrentBrowserPageSize(app_);
 
   BrowserDrawContext ctx{app_.ts.get(), &app_.books, app_.GetSelectedBook(),
-                         &app_.buttons};
+                         &app_.buttons, &app_.ReadingStats()};
   if (view_mode == BROWSER_VIEW_LIST)
     browser_list_view::DrawPage(ctx, g_marquee, app_.GetBrowserPageStart(),
                                 page_size);

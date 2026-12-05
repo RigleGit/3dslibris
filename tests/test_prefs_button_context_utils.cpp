@@ -243,8 +243,10 @@ int main() {
                      HasButton(page, PREFS_BUTTON_CLEAR_CACHE));
     test::ExpectTrue("text alignment is a global option",
                      HasButton(page, PREFS_BUTTON_TEXT_ALIGN));
+    test::ExpectTrue("reading statistics are a global option",
+                     HasButton(page, PREFS_BUTTON_READING_STATS));
     test::ExpectEq("fourth page row count",
-                   settings::PrefsPageButtonCount(page), 5);
+                   settings::PrefsPageButtonCount(page), 6);
     // Eight rows use 36px pitch (34px boxes hold two 12px lines).
     test::ExpectEq("eight rows pitch", settings::PrefsRowPitch(8), 36);
     test::ExpectEq("seven rows pitch", settings::PrefsRowPitch(7), 38);

@@ -18,4 +18,6 @@ build_test test_browser_list_render -- -I"$ROOT/tests/stubs" \
   "$ROOT/tests/test_browser_list_render.cpp" \
   "$ROOT/source/library/browser_view_utils.cpp" \
   "$ROOT/source/shared/text_wrap_utils.cpp" \
-  "$ROOT/source/shared/text_unicode_utils.cpp"
+  "$ROOT/source/shared/text_unicode_utils.cpp" \
+  "$ROOT/source/stats/reading_stats.cpp" \
+  "$ROOT/source/settings/prefs_file_utils.cpp"
