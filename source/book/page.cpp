@@ -1081,7 +1081,9 @@ void Page::DrawState::PrepareJustifiedLine() {
   const int space_px = std::max(1, (int)ts->GetAdvance(' '));
   int base = 0, remainder = 0;
   if (!page_alignment_utils::ComputeJustifySpacing(
-          scan.width, available, scan.gaps, 2 * space_px, &base, &remainder))
+          scan.width, available, scan.gaps,
+          page_alignment_utils::JustifyMaxExtraPerGap(space_px), &base,
+          &remainder))
     return;
   justify_line_active = true;
   justify_gaps = scan.gaps;

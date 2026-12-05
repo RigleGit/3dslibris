@@ -332,6 +332,10 @@ bool ComputeJustifySpacing(int line_width, int available, int gaps,
   return true;
 }
 
+int JustifyMaxExtraPerGap(int space_px) {
+  return (space_px < 0 ? 0 : space_px) / 2 + 3;
+}
+
 int ComputeAlignedLineStartX(int base_margin_left, int base_margin_right,
                              int current_line_start_x, int display_width,
                              int line_width, int paragraph_align) {
