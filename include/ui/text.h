@@ -72,6 +72,9 @@ public:
   int linespacing;
   bool linebegan, bold, italic;
   bool screenleft_dirty, screenright_dirty;
+  //! True while a screen's cache holds the full conversion of its surface
+  //! installed by InstallPreconvertedScreen; cleared by the blit.
+  bool screenleft_preconverted, screenright_preconverted;
 
   Text();
   ~Text();
@@ -168,6 +171,15 @@ public:
   void ClearScreen(u16 *, u8, u8, u8);
   void CopyScreen(u16 *src, u16 *dst);
   bool BlitToFramebuffer();
+  // Idle pre-conversion of a logical surface to the physical layout, exactly
+  // as a full-rect blit would convert it. False when this screen's layout
+  // (wide top, no framebuffer) is not eligible.
+  bool PreconvertScreen(bool is_left, const u16 *src, std::vector<u8> &out,
+                        framebuffer_blit_utils::PreconvertedKey *key);
+  // Swaps `converted` in as the screen's cache after its surface was replaced
+  // by the pixels it was converted from. `converted` then holds the old cache.
+  bool InstallPreconvertedScreen(bool is_left, std::vector<u8> &converted,
+                                 const framebuffer_blit_utils::PreconvertedKey &key);
 
   void PrintChar(u32 ucs);
   void PrintChar(u32 ucs, u8 style);

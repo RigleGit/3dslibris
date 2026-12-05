@@ -59,6 +59,8 @@ Text::Text() : reporter_(nullptr), wide_top_pixels_(nullptr), wide_top_fb_cache_
   screen = screenleft;
   screenleft_dirty = true;
   screenright_dirty = true;
+  screenleft_preconverted = false;
+  screenright_preconverted = false;
   screenleft_cache_generation = 1;
   screenright_cache_generation = 1;
   screenleft_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
@@ -289,6 +291,15 @@ void Text::ClearScreen(u16 *s, u8 r, u8 g, u8 b) { tr->ClearScreen(s, r, g, b); 
 void Text::CopyScreen(u16 *src, u16 *dst) { tr->CopyScreen(src, dst); }
 
 bool Text::BlitToFramebuffer() { return tr->BlitToFramebuffer(); }
+bool Text::PreconvertScreen(bool is_left, const u16 *src, std::vector<u8> &out,
+                            framebuffer_blit_utils::PreconvertedKey *key) {
+  return tr->PreconvertScreen(is_left, src, out, key);
+}
+bool Text::InstallPreconvertedScreen(
+    bool is_left, std::vector<u8> &converted,
+    const framebuffer_blit_utils::PreconvertedKey &key) {
+  return tr->InstallPreconvertedScreen(is_left, converted, key);
+}
 
 void Text::PrintChar(u32 ucs) { tr->PrintChar(ucs); }
 

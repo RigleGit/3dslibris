@@ -18,6 +18,7 @@
 #include "shared/debug_log.h"
 #include "shared/perf_turn.h"
 #include "shared/text_token_constants.h"
+#include "ui/framebuffer_blit_utils.h"
 #include "ui/screen_constants.h"
 #include "ui/text.h"
 
@@ -25,6 +26,9 @@ namespace page_prerender {
 namespace {
 
 enum Role { kRoleLeft, kRoleRight, kRoleOther };
+
+// Idle conversion of a spare surface to the physical framebuffer layout.
+enum PhysState { kPhysNone, kPhysPending, kPhysReady, kPhysFailed };
 
 struct State {
   u16 *buf_left = nullptr;
@@ -36,6 +40,11 @@ struct State {
   u16 end_pen_x = 0, end_pen_y = 0;
   bool end_linebegan = false, end_bold = false, end_italic = false;
   int new3ds = -1;
+  // Converted caches of the two spare surfaces (0 = top/left, 1 = bottom/
+  // right), installed in place of the screens' caches on a hit.
+  std::vector<u8> phys[2];
+  framebuffer_blit_utils::PreconvertedKey phys_key[2];
+  PhysState phys_state[2] = {kPhysNone, kPhysNone};
 #ifdef PRERENDER_VERIFY
   bool verify_pending = false;
   std::vector<Page::SelectableRenderEntry> verify_selectables;
@@ -148,6 +157,7 @@ bool SameSelectables(const std::vector<Page::SelectableRenderEntry> &a,
 
 void Invalidate() {
   g.valid = false;
+  g.phys_state[0] = g.phys_state[1] = kPhysNone;
 #ifdef PRERENDER_VERIFY
   g.verify_pending = false;
 #endif
@@ -158,6 +168,8 @@ void Release() {
   free(g.buf_left);
   free(g.buf_right);
   g.buf_left = g.buf_right = nullptr;
+  std::vector<u8>().swap(g.phys[0]);
+  std::vector<u8>().swap(g.phys[1]);
 }
 
 bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
@@ -234,9 +246,42 @@ bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
   key.selectables = (unsigned)page->GetRenderedSelectables().size();
   g.key = key;
   g.valid = true;
+  g.phys_state[0] = g.phys_state[1] = kPhysPending;
   DBG_LOGF(reporter, "PRERENDER page=%d rendered ms=%llu selectables=%u",
            target, ms, key.selectables);
   return true;
+}
+
+void ConvertStep(IStatusReporter *reporter, Text *ts) {
+  if (!g.valid || !ts || !g.buf_left || !g.buf_right)
+    return;
+  if (!Enabled(IsNew3DS(), (uint32_t)osGetMemRegionFree(MEMREGION_ALL)) ||
+      ts->IsWideTopScreenActive())
+    return;
+  for (int i = 0; i < 2; ++i) {
+    if (g.phys_state[i] != kPhysPending)
+      continue;
+    const bool left = i == 0;
+    // Vector allocation cannot fail gracefully without exceptions: probe first.
+    const size_t need = (size_t)240 * 400 * 3;
+    if (g.phys[i].size() < need) {
+      void *probe = malloc(need + 4096);
+      if (!probe) {
+        g.phys_state[i] = kPhysFailed;
+        return;
+      }
+      free(probe);
+    }
+    const uint64_t begin = osGetTime();
+    (void)begin; // only read by the debug log
+    const bool ok = ts->PreconvertScreen(left, left ? g.buf_left : g.buf_right,
+                                         g.phys[i], &g.phys_key[i]);
+    g.phys_state[i] = ok ? kPhysReady : kPhysFailed;
+    DBG_LOGF(reporter, "PRERENDER convert screen=%c ok=%d ms=%llu",
+             left ? 'L' : 'R', ok ? 1 : 0,
+             (unsigned long long)(osGetTime() - begin));
+    return; // one screen per idle step
+  }
 }
 
 bool TryUse(Book *book, Text *ts) {
@@ -273,9 +318,20 @@ bool TryUse(Book *book, Text *ts) {
               ts->LogicalHeightFor(true), stride);
   CopyLogical(g.buf_right, ts->screenright, ts->LogicalWidthFor(false),
               ts->LogicalHeightFor(false), stride);
-  // Same dirty marking BeginDrawing performs for a normal page draw.
-  ts->MarkScreenDirty(ts->screenleft);
-  ts->MarkScreenDirty(ts->screenright);
+  // Same dirty marking BeginDrawing performs for a normal page draw. A screen
+  // whose spare surface was already converted takes that conversion as its
+  // cache instead (it marks the screen dirty itself); the blit then only
+  // converts damage drawn after this point.
+  const bool pre_left =
+      g.phys_state[0] == kPhysReady &&
+      ts->InstallPreconvertedScreen(true, g.phys[0], g.phys_key[0]);
+  const bool pre_right =
+      g.phys_state[1] == kPhysReady &&
+      ts->InstallPreconvertedScreen(false, g.phys[1], g.phys_key[1]);
+  if (!pre_left)
+    ts->MarkScreenDirty(ts->screenleft);
+  if (!pre_right)
+    ts->MarkScreenDirty(ts->screenright);
   ts->screen = g.end_screen == kRoleLeft    ? ts->screenleft
                : g.end_screen == kRoleRight ? ts->screenright
                                             : ts->screen;
@@ -285,7 +341,8 @@ bool TryUse(Book *book, Text *ts) {
   ts->SetPen(g.end_pen_x, g.end_pen_y);
   Invalidate();
   book->TrimReflowPageCache();
-  DBG_LOGF(ts->GetReporter(), "PRERENDER hit pos=%d", pos);
+  DBG_LOGF(ts->GetReporter(), "PRERENDER hit pos=%d preconv=%d%d", pos,
+           pre_left ? 1 : 0, pre_right ? 1 : 0);
   return true;
 #endif
 }
@@ -322,6 +379,18 @@ void AfterNormalDraw(Book *book, Text *ts) {
              "selectables=%d state=%d",
              book->GetPosition(), dl, lx, ly, dr, rx, ry, sel_ok ? 1 : 0,
              state_ok ? 1 : 0);
+  for (int i = 0; i < 2; ++i) {
+    if (g.phys_state[i] != kPhysReady)
+      continue;
+    std::vector<u8> expected;
+    framebuffer_blit_utils::PreconvertedKey ek;
+    const bool ok = ts->PreconvertScreen(
+        i == 0, i == 0 ? ts->screenleft : ts->screenright, expected, &ek);
+    const bool same = ok && expected == g.phys[i] &&
+                      framebuffer_blit_utils::SamePreconvertedKey(ek, g.phys_key[i]);
+    DBG_LOGF(ts->GetReporter(), "PRERENDER verify phys screen=%c %s",
+             i == 0 ? 'L' : 'R', same ? "ok" : "mismatch");
+  }
   g.verify_selectables.clear();
   Invalidate();
 #else

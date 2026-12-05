@@ -72,6 +72,8 @@ void GlyphPrewarm::Tick(IStatusReporter *reporter, Book *book, Text *ts,
     if (warm_complete_ && !prerender_tried_) {
       prerender_tried_ = true;
       page_prerender::Render(reporter, book, ts, target_);
+    } else if (prerender_tried_) {
+      page_prerender::ConvertStep(reporter, ts);
     }
     return;
   }

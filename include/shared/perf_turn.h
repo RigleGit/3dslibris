@@ -30,6 +30,10 @@ enum Slot {
   kGlyphMiss,// time inside FontManager::CacheGlyph (FT raster + copy)
   kStatus,   // App::UpdateStatus (HUD)
   kBlit,     // Text::BlitToFramebuffer
+  kBlitConvBot, // blit: RGB565 -> physical BGR888 conversion, bottom screen
+  kBlitCopyBot, // blit: cache -> gfx framebuffer copy, bottom screen
+  kBlitConvTop,
+  kBlitCopyTop,
   kFlush,    // gfxFlushBuffers
   kSwap,     // gfxSwapBuffers
   kSlots
@@ -64,10 +68,13 @@ private:
 #define PERF_TURN_SCOPE(slot) \
   perf_turn::Scope PERF_TURN_CAT(perf_turn_scope_, __LINE__)(perf_turn::slot)
 #define PERF_TURN_COUNT(field) (++perf_turn::C().field)
+#define PERF_TURN_SCOPE_IF(expr) \
+  perf_turn::Scope PERF_TURN_CAT(perf_turn_scope_, __LINE__)(expr)
 
 #else
 
 #define PERF_TURN_SCOPE(slot) ((void)0)
+#define PERF_TURN_SCOPE_IF(expr) ((void)0)
 #define PERF_TURN_COUNT(field) ((void)0)
 
 #endif

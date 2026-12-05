@@ -24,6 +24,9 @@ namespace page_prerender {
 // Draws `target` into the spare surfaces. Returns true when stored. Skips
 // (false) on image pages, link focus, wide top, low memory, Old 3DS.
 bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target);
+// Idle step after Render: converts one stored surface to the physical
+// framebuffer layout (the blit's own conversion) so a hit skips it.
+void ConvertStep(IStatusReporter *reporter, Text *ts);
 // Installs the stored pixels for the current position when the key matches
 // exactly; returns true when the caller must skip the normal draw.
 bool TryUse(Book *book, Text *ts);

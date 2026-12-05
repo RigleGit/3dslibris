@@ -373,4 +373,47 @@ inline void ConvertLogicalRgb565RectToPhysicalBgr888(
   }
 }
 
+// Identifies the framebuffer layout a converted cache was built for, so a
+// cache converted ahead of time is only installed where the blit would have
+// produced the same bytes.
+struct PreconvertedKey {
+  int fb_width;
+  int fb_height;
+  int logical_width;
+  int logical_height;
+  unsigned char orientation;
+};
+
+inline bool SamePreconvertedKey(const PreconvertedKey &a,
+                                const PreconvertedKey &b) {
+  return a.fb_width == b.fb_width && a.fb_height == b.fb_height &&
+         a.logical_width == b.logical_width &&
+         a.logical_height == b.logical_height &&
+         a.orientation == b.orientation;
+}
+
+// Brings the converted cache up to date with a dirty logical surface.
+// `preconverted` means the whole cache already holds the conversion of the
+// whole surface (a full-rect conversion done ahead of time); damage recorded
+// since then is a valid rect and is converted over it, exactly as it would be
+// over a cache converted at blit time. Without a valid rect (and not
+// preconverted) the whole surface is converted.
+inline void ConvertDirtyScreenToCache(
+    uint8_t *dst, const FramebufferGeometry &geometry, const uint16_t *src,
+    int src_stride, int logical_width, int logical_height,
+    unsigned char orientation, const DirtyRect &dirty, bool native_wide,
+    bool preconverted) {
+  if (preconverted && !dirty.valid && !native_wide)
+    return;
+  if (dirty.valid && !native_wide) {
+    ConvertLogicalRgb565RectToPhysicalBgr888(dst, geometry, src, src_stride,
+                                             logical_width, logical_height,
+                                             orientation, dirty);
+  } else {
+    ConvertLogicalRgb565ToPhysicalBgr888(dst, geometry, src, src_stride,
+                                         logical_width, logical_height,
+                                         orientation);
+  }
+}
+
 } // namespace framebuffer_blit_utils

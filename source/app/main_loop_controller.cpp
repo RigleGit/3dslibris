@@ -56,7 +56,7 @@ void EmitPerfTurn(App &app, AppMode mode, u64 vblank_ticks, u64 frame_ticks) {
            "PERF_TURN t=%llu pos=%d vb=%llu frame=%llu handle=%llu pump=%llu setpos=%llu "
            "draw=%llu begin=%llu tokens=%llu hl=%llu trim=%llu gmiss=%llu "
            "status=%llu blit=%llu flush=%llu swap=%llu draws=%u hit=%u miss=%u "
-           "ft=%u readB=%llu resB=%llu%s",
+           "cvb=%llu cpb=%llu cvt=%llu cpt=%llu ft=%u readB=%llu resB=%llu%s",
            (unsigned long long)osGetTime(), book ? book->GetPosition() : -1,
            PerfUs(vblank_ticks),
            PerfUs(frame_ticks), PerfUs(c.t[perf_turn::kHandle]),
@@ -66,7 +66,10 @@ void EmitPerfTurn(App &app, AppMode mode, u64 vblank_ticks, u64 frame_ticks) {
            PerfUs(c.t[perf_turn::kTrim]), PerfUs(c.t[perf_turn::kGlyphMiss]),
            PerfUs(c.t[perf_turn::kStatus]), PerfUs(c.t[perf_turn::kBlit]),
            PerfUs(c.t[perf_turn::kFlush]), PerfUs(c.t[perf_turn::kSwap]),
-           c.draws, c.glyph_hit, c.glyph_miss, c.ft_loads, c.read_bytes,
+           c.draws, c.glyph_hit, c.glyph_miss,
+           PerfUs(c.t[perf_turn::kBlitConvBot]), PerfUs(c.t[perf_turn::kBlitCopyBot]),
+           PerfUs(c.t[perf_turn::kBlitConvTop]), PerfUs(c.t[perf_turn::kBlitCopyTop]),
+           c.ft_loads, c.read_bytes,
            c.resident_bytes, heap);
 }
 } // namespace

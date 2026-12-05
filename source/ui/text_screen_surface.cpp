@@ -13,6 +13,7 @@
 #include "shared/color_utils.h"
 #include "shared/debug_log.h"
 #include "shared/orientation_utils.h"
+#include "shared/perf_turn.h"
 #include "ui/frame_debug_utils.h"
 #include "ui/screen_layout_constants.h"
 #include "ui/text.h"
@@ -347,6 +348,77 @@ bool TextRenderer::HasDirtyScreens() const {
   return parent->screenleft_dirty || parent->screenright_dirty;
 }
 
+bool TextRenderer::PreconvertScreen(
+    bool is_left, const u16 *src, std::vector<u8> &out,
+    framebuffer_blit_utils::PreconvertedKey *key) {
+  if (!src || !key || (is_left && (parent->wide_top_pixels_ ||
+                                   parent->wide_top_fb_cache_ ||
+                                   parent->wide_top_valid_)))
+    return false;
+  u16 fbW = 0, fbH = 0;
+  if (!gfxGetFramebuffer(is_left ? GFX_TOP : GFX_BOTTOM, GFX_LEFT, &fbW, &fbH))
+    return false;
+  const framebuffer_blit_utils::FramebufferGeometry geometry =
+      framebuffer_blit_utils::MakeFramebufferGeometry((int)fbW, (int)fbH);
+  if (geometry.stride <= 0 || geometry.phys_width <= 0 ||
+      geometry.byte_size == 0 || geometry.phys_width == 800)
+    return false;
+  const int logicalWidth = parent->LogicalWidthFor(is_left);
+  const int logicalHeight = parent->LogicalHeightFor(is_left);
+  key->fb_width = (int)fbW;
+  key->fb_height = (int)fbH;
+  key->logical_width = logicalWidth;
+  key->logical_height = logicalHeight;
+  key->orientation = orientation_;
+  // Same state the blit starts from: padding bytes stay white.
+  if (out.size() != geometry.byte_size)
+    out.assign(geometry.byte_size, 0xFF);
+  framebuffer_blit_utils::ConvertLogicalRgb565RectToPhysicalBgr888(
+      out.data(), geometry, src, parent->BufferStride(), logicalWidth,
+      logicalHeight, orientation_,
+      framebuffer_blit_utils::MakeDirtyRect(0, 0, logicalWidth, logicalHeight));
+  return true;
+}
+
+bool TextRenderer::InstallPreconvertedScreen(
+    bool is_left, std::vector<u8> &converted,
+    const framebuffer_blit_utils::PreconvertedKey &key) {
+  if (is_left && (parent->wide_top_pixels_ || parent->wide_top_fb_cache_ ||
+                  parent->wide_top_valid_))
+    return false;
+  u16 fbW = 0, fbH = 0;
+  if (!gfxGetFramebuffer(is_left ? GFX_TOP : GFX_BOTTOM, GFX_LEFT, &fbW, &fbH))
+    return false;
+  const framebuffer_blit_utils::FramebufferGeometry geometry =
+      framebuffer_blit_utils::MakeFramebufferGeometry((int)fbW, (int)fbH);
+  framebuffer_blit_utils::PreconvertedKey now;
+  now.fb_width = (int)fbW;
+  now.fb_height = (int)fbH;
+  now.logical_width = parent->LogicalWidthFor(is_left);
+  now.logical_height = parent->LogicalHeightFor(is_left);
+  now.orientation = orientation_;
+  if (!framebuffer_blit_utils::SamePreconvertedKey(now, key) ||
+      converted.size() != geometry.byte_size)
+    return false;
+
+  u16 *target = is_left ? parent->screenleft : parent->screenright;
+  MarkScreenDirty(target);
+  // The whole cache changes under every framebuffer slot, whatever partial
+  // damage the blit records after this.
+  framebuffer_blit_utils::PhysicalFramebufferSyncState &sync =
+      is_left ? parent->screenleft_hw_sync : parent->screenright_hw_sync;
+  framebuffer_blit_utils::AccumulatePhysicalFramebufferDamage(
+      &sync, framebuffer_blit_utils::DirtyRect(), now.logical_width,
+      now.logical_height, false);
+  (is_left ? parent->screenleft_fb_cache : parent->screenright_fb_cache)
+      .swap(converted);
+  // Damage drawn from here on (HUD, highlights) is a valid rect again.
+  (is_left ? parent->screenleft_dirty_rect : parent->screenright_dirty_rect)
+      .valid = false;
+  (is_left ? parent->screenleft_preconverted : parent->screenright_preconverted) = true;
+  return true;
+}
+
 bool TextRenderer::BlitToFramebuffer() {
   u16 fbW = 0, fbH = 0;
   bool wrote_anything = false;
@@ -356,7 +428,7 @@ bool TextRenderer::BlitToFramebuffer() {
                       framebuffer_blit_utils::DirtyRect &dirty_rect,
                       u64 &cache_generation,
                       framebuffer_blit_utils::PhysicalFramebufferSyncState &sync,
-                      const char *tag) {
+                      bool preconverted, const char *tag) {
     if (!fb || !src)
       return;
 
@@ -406,15 +478,10 @@ bool TextRenderer::BlitToFramebuffer() {
 
     u8 *conversion = hardware_wide ? parent->wide_top_fb_cache_ : cache.data();
     if (dirty) {
-      if (dirty_rect.valid && !native_wide) {
-        framebuffer_blit_utils::ConvertLogicalRgb565RectToPhysicalBgr888(
-            conversion, geometry, src, source_stride,
-            logicalWidth, logicalHeight, orientation_, dirty_rect);
-      } else {
-        framebuffer_blit_utils::ConvertLogicalRgb565ToPhysicalBgr888(
-            conversion, geometry, src, source_stride,
-            logicalWidth, logicalHeight, orientation_);
-      }
+      PERF_TURN_SCOPE_IF(is_top ? perf_turn::kBlitConvTop : perf_turn::kBlitConvBot);
+      framebuffer_blit_utils::ConvertDirtyScreenToCache(
+          conversion, geometry, src, source_stride, logicalWidth,
+          logicalHeight, orientation_, dirty_rect, native_wide, preconverted);
       cache_generation++;
       framebuffer_blit_utils::AccumulatePhysicalFramebufferDamage(
           &sync, dirty_rect, logicalWidth, logicalHeight,
@@ -426,6 +493,7 @@ bool TextRenderer::BlitToFramebuffer() {
     const bool needs_copy = framebuffer_blit_utils::NeedsPhysicalFramebufferCopy(
         sync, slot, cache_generation);
     if (needs_copy) {
+      PERF_TURN_SCOPE_IF(is_top ? perf_turn::kBlitCopyTop : perf_turn::kBlitCopyBot);
       if (slot >= 0 && !sync.full_copy[slot] &&
           sync.pending_rects[slot].valid) {
         framebuffer_blit_utils::CopyLogicalRectFromPhysicalBgr888(
@@ -460,18 +528,21 @@ bool TextRenderer::BlitToFramebuffer() {
            (u16)parent->LogicalHeightFor(false),
            parent->screenright_dirty, parent->screenright_dirty_rect,
            parent->screenright_cache_generation, parent->screenright_hw_sync,
-           "bottom/right");
+           parent->screenright_preconverted, "bottom/right");
 
   if (!fixed_layout_gpu::Active(parent)) {
     u8 *fbTop = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &fbW, &fbH);
     blitPage(fbTop, parent->screenleft_fb_cache, parent->screenleft,
              (u16)parent->LogicalHeightFor(true), parent->screenleft_dirty,
              parent->screenleft_dirty_rect, parent->screenleft_cache_generation,
-             parent->screenleft_hw_sync, "top/left");
+             parent->screenleft_hw_sync, parent->screenleft_preconverted,
+             "top/left");
   }
 
   parent->screenright_dirty = false;
   parent->screenleft_dirty = false;
+  parent->screenright_preconverted = false;
+  parent->screenleft_preconverted = false;
   parent->screenright_dirty_rect.valid = false;
   parent->screenleft_dirty_rect.valid = false;
   return wrote_anything;

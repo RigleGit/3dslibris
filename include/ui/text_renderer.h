@@ -59,6 +59,10 @@ public:
   bool HasDirtyScreens() const;
 
   bool BlitToFramebuffer();
+  bool PreconvertScreen(bool is_left, const u16 *src, std::vector<u8> &out,
+                        framebuffer_blit_utils::PreconvertedKey *key);
+  bool InstallPreconvertedScreen(bool is_left, std::vector<u8> &converted,
+                                 const framebuffer_blit_utils::PreconvertedKey &key);
 
   void PrintSplash(u16 *screen);
 
