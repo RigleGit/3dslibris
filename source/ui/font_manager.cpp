@@ -1,5 +1,6 @@
 #include "shared/perf_turn.h"
 #include "ui/font_manager.h"
+#include "ui/sfnt_advance.h"
 
 #include FT_SIZES_H
 
@@ -396,6 +397,12 @@ int FontManager::CacheGlyph(u32 ucs, FT_Face face) {
   dst->bitmap_top = src->bitmap_top;
   dst->bitmap_left = src->bitmap_left;
   dst->advance = src->advance;
+  // Layout measures fallback glyphs from hmtx (GetAdvance); draw the same.
+  if (IsFallbackFace(face)) {
+    const int px = FallbackAdvancePx(face, src->glyph_index);
+    if (px >= 0)
+      dst->advance.x = (FT_Pos)px << 6;
+  }
   const auto inserted = face_cache->cacheMap.insert(std::make_pair(cache_key, dst));
   face_cache->RememberLatin1(ucs, cache_key, inserted.first->second);
   return ucs;
@@ -656,6 +663,11 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
       if (fb) {
         SetFacePixelSize(fb, face->size->metrics.y_ppem);
 #ifdef ADVANCE_NO_CACHE
+        {
+          const int hmtx_px = FallbackAdvancePx(fb, FT_Get_Char_Index(fb, ucs));
+          if (hmtx_px >= 0)
+            return (u8)hmtx_px;
+        }
         FONT_ADVANCE_COUNT(loads);
         PERF_TURN_COUNT(ft_loads);
 #ifdef DSLIBRIS_DEBUG
@@ -677,6 +689,17 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
           if (fb_cache_key == cache_key)
             faceAdvanceCache.insert(std::make_pair(cache_key, fb_iter->second));
           return fb_iter->second;
+        }
+
+        {
+          const int hmtx_px = FallbackAdvancePx(fb, FT_Get_Char_Index(fb, ucs));
+          if (hmtx_px >= 0) {
+            u8 advance = (u8)hmtx_px;
+            fbAdvanceCache.insert(std::make_pair(fb_cache_key, advance));
+            if (fb_cache_key == cache_key)
+              faceAdvanceCache.insert(std::make_pair(cache_key, advance));
+            return advance;
+          }
         }
 
         FONT_ADVANCE_COUNT(loads);
@@ -887,6 +910,7 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
       textCache.erase(it);
     }
     advanceCache.erase(old_face);
+    fallback_hmtx_.erase(old_face);
     FT_Done_Face(old_face);
   }
 
@@ -916,6 +940,7 @@ void FontManager::UnloadFallbackFonts() {
       textCache.erase(it);
     }
     advanceCache.erase(face);
+    fallback_hmtx_.erase(face);
     FT_Done_Face(face);
     fallback_faces_[i] = nullptr;
     ++font_revision_;
@@ -929,6 +954,55 @@ std::string FontManager::GetFallbackFile(int index) const {
   if (index < 0 || index >= kMaxFallbackFaces)
     return std::string();
   return fallback_filenames_[index];
+}
+
+bool FontManager::IsFallbackFace(FT_Face face) const {
+  for (int i = 0; i < kMaxFallbackFaces; i++) {
+    if (fallback_faces_[i] == face)
+      return true;
+  }
+  return false;
+}
+
+int FontManager::FallbackAdvancePx(FT_Face fb, FT_UInt glyph_index) {
+  // Variable fonts apply HVAR/gvar deltas and unhinted rounding that hmtx
+  // alone does not reproduce (Noto Hebrew/Arabic differ by up to 1 px).
+  if (!fb || !fb->size || FT_HAS_MULTIPLE_MASTERS(fb))
+    return -1;
+  FallbackHmtx &m = fallback_hmtx_[fb];
+  if (!m.tried) {
+    m.tried = true;
+    FT_ULong hhea_len = 0, hmtx_len = 0;
+    if (FT_Load_Sfnt_Table(fb, FT_MAKE_TAG('h', 'h', 'e', 'a'), 0, NULL,
+                           &hhea_len) == 0 &&
+        FT_Load_Sfnt_Table(fb, FT_MAKE_TAG('h', 'm', 't', 'x'), 0, NULL,
+                           &hmtx_len) == 0 &&
+        hhea_len >= 36 && hmtx_len >= 4 && hmtx_len <= 4u * 1024u * 1024u) {
+      unsigned char hhea[64];
+      FT_ULong want = hhea_len < sizeof(hhea) ? hhea_len : sizeof(hhea);
+      if (FT_Load_Sfnt_Table(fb, FT_MAKE_TAG('h', 'h', 'e', 'a'), 0, hhea,
+                             &want) == 0 &&
+          sfnt_advance::ParseNumHMetrics(hhea, want, &m.num_h_metrics)) {
+        m.hmtx.assign((size_t)hmtx_len, 0);
+        FT_ULong got = hmtx_len;
+        m.ok = FT_Load_Sfnt_Table(fb, FT_MAKE_TAG('h', 'm', 't', 'x'), 0,
+                                  m.hmtx.data(), &got) == 0 &&
+               got == hmtx_len;
+        if (!m.ok) {
+          std::vector<unsigned char>().swap(m.hmtx);
+        }
+      }
+    }
+  }
+  if (!m.ok)
+    return -1;
+  uint16_t width = 0;
+  if (!sfnt_advance::LookupAdvanceWidth(m.hmtx.data(), m.hmtx.size(),
+                                        m.num_h_metrics, glyph_index, &width) ||
+      width == 0) // FreeType reports a nonzero advance for some zero-width entries
+    return -1;
+  return sfnt_advance::ScaledAdvancePx(width,
+                                       (int32_t)fb->size->metrics.x_scale);
 }
 
 FT_Face FontManager::FindFallbackFace(u32 ucs) {

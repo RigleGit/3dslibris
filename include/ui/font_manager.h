@@ -11,6 +11,7 @@
 #include "ft2build.h"
 #include FT_FREETYPE_H
 #include FT_CACHE_H
+#include FT_TRUETYPE_TABLES_H
 
 #include "shared/path_constants.h"
 #include "ui/glyph_cache_lru.h"
@@ -147,6 +148,20 @@ private:
   std::string fontdir_;
 
   FT_Face FindFallbackFace(u32 ucs);
+
+  // In-memory hhea/hmtx of a fallback face, loaded lazily on the first
+  // advance request. Lets fallback advances skip a glyph load (file I/O).
+  struct FallbackHmtx {
+    std::vector<unsigned char> hmtx;
+    unsigned short num_h_metrics = 0;
+    bool tried = false;
+    bool ok = false;
+  };
+  std::map<FT_Face, FallbackHmtx> fallback_hmtx_;
+  bool IsFallbackFace(FT_Face face) const;
+  // Pixel advance for glyph_index at the face's current size, or -1 when the
+  // metrics tables are unavailable (caller falls back to FT_Load_Char).
+  int FallbackAdvancePx(FT_Face fb, FT_UInt glyph_index);
   void EnsureFacePixelSize(FT_Face face);
   void SetFacePixelSize(FT_Face face, unsigned size);
   Cache *GetFaceCache(FT_Face face);
