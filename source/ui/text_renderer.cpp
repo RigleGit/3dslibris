@@ -12,6 +12,7 @@
 #include "shared/bugfix_utils.h"
 #include "shared/color_utils.h"
 #include "shared/debug_log.h"
+#include "shared/glyph_blend_utils.h"
 #include "shared/orientation_utils.h"
 #include "shared/path_constants.h"
 #include "shared/stb_image_gif_utils.h"
@@ -26,28 +27,11 @@
 
 namespace {
 
-static inline void RGB565ToU8(u16 c, int *r, int *g, int *b) {
-  const int r5 = (c >> 11) & 0x1F;
-  const int g6 = (c >> 5) & 0x3F;
-  const int b5 = c & 0x1F;
-  *r = (r5 << 3) | (r5 >> 2);
-  *g = (g6 << 2) | (g6 >> 4);
-  *b = (b5 << 3) | (b5 >> 2);
-}
-
-static inline int div255(int x) { return (x * 257 + 128) >> 16; }
-
-static inline u16 BlendRGB565(u16 fg, u16 bg, u8 alpha) {
-  int fr, fgc, fb, br, bgc, bb;
-  RGB565ToU8(fg, &fr, &fgc, &fb);
-  RGB565ToU8(bg, &br, &bgc, &bb);
-  const int a = (int)alpha;
-  const int ia = 255 - a;
-  const int r = div255(fr * a + br * ia + 127);
-  const int g = div255(fgc * a + bgc * ia + 127);
-  const int b = div255(fb * a + bb * ia + 127);
-  return (u16)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
-}
+// Light-on-dark glyph coverage is blended in linear light; dark-on-light keeps
+// the naive sRGB mix (see glyph_blend_utils.h). Text on the flat theme
+// background goes through a 256-entry table; any other backdrop (gradients,
+// images, highlights) takes the per-pixel path in the same blend space.
+static glyph_blend::ThemeLut g_theme_lut;
 
 #ifdef DSLIBRIS_DEBUG
 static int g_text_clip_right_budget = 32;
@@ -164,9 +148,11 @@ void TextRenderer::PrintChar(u32 ucs, FT_Face face) {
   }
 
   // Pre-resolve foreground color components (constant for this character)
-  int fg_r, fg_g, fg_b;
   const u16 fg_color = GetFgColor();
-  RGB565ToU8(fg_color, &fg_r, &fg_g, &fg_b);
+  const u16 bg_color = GetBgColor();
+  glyph_blend::EnsureLut(&g_theme_lut, fg_color, bg_color);
+  const u16 *const blend_lut = g_theme_lut.table;
+  const glyph_blend::FgLinear fg_lin = glyph_blend::PrepareFg(fg_color, bg_color);
 
   const int screenWidth = parent->LogicalWidth();
   const int contentRight = screenWidth - (int)parent->margin.right;
@@ -237,14 +223,10 @@ void TextRenderer::PrintChar(u32 ucs, FT_Face face) {
           parent->screen[dst_index] = fg_color;
           continue;
         }
-        int br, bgc, bb;
-        RGB565ToU8(parent->screen[dst_index], &br, &bgc, &bb);
-        const int ia = 255 - (int)a;
-        const int r = div255(fg_r * (int)a + br * ia + 127);
-        const int g = div255(fg_g * (int)a + bgc * ia + 127);
-        const int b = div255(fg_b * (int)a + bb * ia + 127);
+        const u16 backdrop = parent->screen[dst_index];
         parent->screen[dst_index] =
-            (u16)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+            backdrop == bg_color ? blend_lut[a]
+                                 : glyph_blend::BlendLinear(fg_lin, backdrop, a);
       }
     }
     pen.x += sc_adv;
@@ -319,13 +301,8 @@ void TextRenderer::PrintChar(u32 ucs, FT_Face face) {
           pixel = fg_color;
           continue;
         }
-        int br, bgc, bb;
-        RGB565ToU8(pixel, &br, &bgc, &bb);
-        const int ia = 255 - (int)a;
-        const int r = div255(fg_r * (int)a + br * ia + 127);
-        const int g = div255(fg_g * (int)a + bgc * ia + 127);
-        const int b = div255(fg_b * (int)a + bb * ia + 127);
-        pixel = (u16)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+        pixel = pixel == bg_color ? blend_lut[a]
+                                  : glyph_blend::BlendLinear(fg_lin, pixel, a);
       }
     }
 
