@@ -958,6 +958,11 @@ bool Book::RequestReflowPage(unsigned page) {
     return false;
   return reflow_cache_reader_->Request(page);
 }
+bool Book::PrefetchReflowPage(unsigned page) {
+  if (!reflow_cache_reader_)
+    return page < GetPageCount();
+  return reflow_cache_reader_->PrefetchResident(page);
+}
 void Book::CancelReflowPageRequest() {
   reflow_pending_position_ = -1;
   if (reflow_cache_reader_ && reflow_cache_reader_->IsReady(position))

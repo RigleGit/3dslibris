@@ -56,6 +56,10 @@ public:
   bool ActivatePreparedPages();
   bool Request(unsigned page);
   bool IsReady(unsigned page) const;
+  // Materializes `page` only when the work is free of I/O and cannot hit the
+  // memory budget (its decode blocks are already owned and it fits). Never
+  // changes the pending request or result; returns whether the page is ready.
+  bool PrefetchResident(unsigned page);
   unsigned Links(unsigned page) const;
   void Pin(unsigned page);
   void InvalidateFile();

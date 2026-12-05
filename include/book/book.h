@@ -498,6 +498,8 @@ public:
   bool HasReflowPageCache() const;
   bool IsReflowPageReady(unsigned page) const;
   bool RequestReflowPage(unsigned page);
+  // True when `page` is resident or could be made so without I/O.
+  bool PrefetchReflowPage(unsigned page);
   void CancelReflowPageRequest();
   bool HasPendingReflowNavigation() const;
   bool HasPendingReflowPageRead() const;

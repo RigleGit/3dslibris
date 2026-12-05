@@ -67,6 +67,7 @@ public:
     ts->Present();
   }
   bool PumpReaderPageCache(const FrameInput &) { return false; }
+  void TickReaderGlyphPrewarm(const FrameInput &) {}
   bool ShouldAbortWork() const { return false; }
   Book *GetCurrentBook() { return &book_; }
   // Every non-book branch must stay inactive in this focused reader scenario.

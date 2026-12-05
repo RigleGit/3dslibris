@@ -85,6 +85,7 @@ public:
   void SetPixelSize(u8 size);
   int GetPixelSize() const;
   u32 GetRevision() const;
+  u32 GetGlyphMissCount() const { return glyph_miss_count_; }
 
   FT_Error CreateFace(int style);
   int CacheGlyph(u32 ucs, FT_Face face);
@@ -110,6 +111,7 @@ public:
 
 private:
   Text *parent;
+  u32 glyph_miss_count_ = 0;
   FT_Library library;
   FT_Error error;
   bool ftc;

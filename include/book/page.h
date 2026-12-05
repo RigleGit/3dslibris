@@ -93,4 +93,22 @@ class Page {
 	//	void Draw();
 	struct Highlight { uint32_t begin, end; };
 	void Draw(Text *ts, const Highlight *highlight = NULL);
+
+	//! Resumable glyph-only walk of the draw token stream (idle prewarm).
+	struct GlyphWarmCursor {
+		int i = 0;
+		bool started = false;
+		bool bold = false, italic = false, mono = false;
+		bool superscript = false, subscript = false;
+		u8 pixel_size = 0;
+		u8 script_saved_pixel_size = 0;
+		unsigned new_glyphs = 0;  //!< cache misses inserted so far
+		unsigned glyph_calls = 0; //!< glyph lookups (hits + misses)
+	};
+	enum GlyphWarmStatus { WARM_MORE, WARM_DONE, WARM_ABORTED };
+	//! Fetches (and so caches) the glyphs Draw() would request, through the
+	//! same face/size resolution and GetGlyph path, without drawing. Stops at
+	//! `deadline_ms` (osGetTime) or once `max_new_glyphs` misses were inserted.
+	GlyphWarmStatus WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
+	                           u64 deadline_ms, unsigned max_new_glyphs);
 };

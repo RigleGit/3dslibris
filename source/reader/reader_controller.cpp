@@ -2,13 +2,16 @@
 #include "reader/search_session.h"
 #include "reader/image_viewer_session.h"
 #include "formats/common/reflow_preparation.h"
+#include "reader/glyph_prewarm.h"
 
 #include "app/app.h"
 
 ReaderController::ReaderController(App &app)
     : cache_preparing_(nullptr), cache_draw_ms_(0), app_(app),
       progress_autosave_book_(nullptr), progress_autosave_dirty_(false),
-      last_progress_persist_ms_(0) {}
+      last_progress_persist_ms_(0) {
+  glyph_prewarm_.reset(new GlyphPrewarm());
+}
 
 ReaderController::~ReaderController() {}
 
@@ -43,6 +46,10 @@ void App::OnReaderAppletSuspendRequested() {
 void App::OnReaderAppletSuspended() { reader_controller_->OnAppletSuspended(); }
 
 void App::OnReaderAppletResumed() { reader_controller_->OnAppletResumed(); }
+
+void App::TickReaderGlyphPrewarm(const FrameInput &input) {
+  reader_controller_->TickGlyphPrewarm(input);
+}
 
 bool App::PumpReaderPageCache(const FrameInput &input) {
   return reader_controller_->PumpPageCache(input);

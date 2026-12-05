@@ -1080,6 +1080,30 @@ bool Reader::Request(unsigned page) {
   }
   return true;
 }
+bool Reader::PrefetchResident(unsigned page) {
+  if (IsReady(page))
+    return true;
+  if (!HasIndex() || state_->phase != 2 || state_->validate_only ||
+      !state_->budget || state_->result != Complete ||
+      page >= state_->header.pages)
+    return false;
+  State &s = *state_;
+  const PageRef &ref = s.refs[page];
+  for (const Ref &r : {ref.text, ref.search})
+    if (r.count && !s.Find(r.block))
+      return false;
+  const size_t need = 4 * ((size_t)ref.text.count + ref.search.count);
+  if (s.Memory() + need > s.budget)
+    return false;
+  const unsigned old_target = s.target;
+  s.target = page;
+  s.result = Pending;
+  const Result r = Advance();
+  s.target = old_target;
+  if (r != Complete)
+    s.result = Complete; // Let the real turn report any failure.
+  return IsReady(page);
+}
 Result Reader::Step() {
   const u64 begin = osGetTime();
   const size_t reads = state_ ? state_->read_calls : 0;

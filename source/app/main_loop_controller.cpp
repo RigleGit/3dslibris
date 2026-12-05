@@ -387,6 +387,8 @@ int MainLoopController::RunMainLoop()
             osGetTime(), app_.GetBrowserLastInteractionMs(),
             app_.IsBrowserWaitingInputRelease()))
       app_.ProcessJobs(3);
+    // Idle-only glyph prewarm; also resets itself outside book mode.
+    app_.TickReaderGlyphPrewarm(input);
     fixed_perf::Flush(&app_);
   }
   fixed_perf::Flush(&app_);

@@ -361,6 +361,7 @@ int FontManager::CacheGlyph(u32 ucs, FT_Face face) {
   PERF_TURN_SCOPE(kGlyphMiss);
   PERF_TURN_COUNT(glyph_miss);
   PERF_TURN_COUNT(ft_loads);
+  ++glyph_miss_count_;
   EnsureFacePixelSize(face);
   Cache *face_cache = GetFaceCache(face);
   if (!face || !face_cache)

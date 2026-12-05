@@ -14,6 +14,7 @@
 #include "app/app.h"
 #include "app/reader_controller.h"
 #include "reader/search_session.h"
+#include "reader/glyph_prewarm.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -109,6 +110,8 @@ void ReaderController::OnAppletSuspendRequested()
 
 void ReaderController::OnAppletSuspended()
 {
+  if (glyph_prewarm_)
+    glyph_prewarm_->Reset();
   OnAppletSuspendRequested();
 }
 
@@ -554,6 +557,25 @@ void ReaderController::ReportPageCacheError() {
   DrawOpeningSplashImpl(&app_, 0, 0,
                         oom ? "not enough cache memory; B: back"
                             : "cache read failed; A: rebuild B: back");
+}
+
+void ReaderController::TickGlyphPrewarm(const FrameInput &input) {
+  Book *book = app_.GetCurrentBook();
+  if (!glyph_prewarm_)
+    return;
+  if (app_.GetMode() != AppMode::Book || !book || app_.IsAppletSuspended() ||
+      !aptIsActive()) {
+    glyph_prewarm_->Reset();
+    return;
+  }
+  const bool active =
+      input.keys_down != 0 || input.keys_held != 0 || input.touch_active;
+  const bool blocked =
+      app_.ShouldAbortWork() || cache_page_error_ || cache_page_loading_ ||
+      book->HasPendingReflowPageRead() || book->HasPendingReflowNavigation() ||
+      book->IsAsyncReflowOpenPending() || app_.ts->HasDirtyScreens();
+  glyph_prewarm_->Tick(&app_, book, app_.ts.get(), input.timestamp_ms, active,
+                       blocked);
 }
 
 bool ReaderController::PumpPageCache(const FrameInput &input) {

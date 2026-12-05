@@ -6,6 +6,7 @@
 struct ReaderSearchSession;
 struct ReaderImageViewerSession;
 class ReflowPreparation;
+class GlyphPrewarm;
 
 class App;
 struct FrameInput;
@@ -24,6 +25,8 @@ public:
   void InvalidateSearch(bool forget_query);
 
   bool PumpPageCache(const FrameInput &input);
+  // Idle glyph-cache prewarm for the next page; call once per frame.
+  void TickGlyphPrewarm(const FrameInput &input);
   void CloseBook(bool persist_progress = true);
   int GetBookIndex(Book *book);
   void HandleEventInBook(const FrameInput &input);
@@ -36,6 +39,7 @@ public:
 
 private:
   std::unique_ptr<ReflowPreparation> preparation_;
+  std::unique_ptr<GlyphPrewarm> glyph_prewarm_;
   Book *cache_preparing_;
   std::string cache_label_;
   bool cache_page_error_ = false;

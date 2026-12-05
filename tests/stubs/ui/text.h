@@ -13,6 +13,7 @@
 #include "shared/text_token_constants.h"
 
 class IStatusReporter;
+typedef struct FT_FaceRec_ *FT_Face;
 
 class Text {
 public:
@@ -62,6 +63,8 @@ public:
   u16 GetBgColor() const { return ((bgcolor.r >> 3) << 11) | ((bgcolor.g >> 2) << 5) | (bgcolor.b >> 3); }
   u8 GetPixelSize() const { return (u8)pixelsize; }
   u32 GetFontRevision() const { return font_revision; }
+  FT_Face GetFace(u8) { return nullptr; }
+  bool PrewarmGlyph(u32, FT_Face) { return false; }
   void SetPixelSize(u8 size) { pixelsize = (int)size; }
   int GetStringAdvance(const char *) { return 0; }
 

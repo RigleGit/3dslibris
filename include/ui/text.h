@@ -176,6 +176,10 @@ public:
   void PrintString(const char *string, u8 style);
   void PrintSplash(u16 *screen);
 
+  // Loads a glyph into the glyph cache exactly as drawing would (same face
+  // and fallback resolution). Returns true if it was a cache miss (new entry).
+  bool PrewarmGlyph(u32 ucs, FT_Face face);
+
 private:
   friend class FontManager;
   friend class TextRenderer;

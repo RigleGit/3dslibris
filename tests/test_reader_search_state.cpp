@@ -41,6 +41,7 @@ struct Book {
   bool IsCbz() { return false; }
   bool IsFixedLayout() { return false; }
   void ResetCbzFailureState() {}
+  bool HasPendingReflowNavigation() { return false; }
   void ClearFocusedInlineLink() {}
   void ResetReadingPaceEstimate() {}
   void CancelReflowPageRequest() {}

@@ -352,6 +352,14 @@ u8 Text::GetCharCountInsideWidth(const char *txt, u8 style, u8 pixels) {
 
 int Text::CacheGlyph(u32 ucs, FT_Face face) { return fm->CacheGlyph(ucs, face); }
 
+bool Text::PrewarmGlyph(u32 ucs, FT_Face face) {
+  if (!fm)
+    return false;
+  const u32 misses = fm->GetGlyphMissCount();
+  fm->GetGlyph(ucs, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL, face);
+  return fm->GetGlyphMissCount() != misses;
+}
+
 void Text::ClearCache(FT_Face face) { fm->ClearCache(face); }
 
 FT_GlyphSlot Text::GetGlyph(u32 ucs, int flags, FT_Face face) {

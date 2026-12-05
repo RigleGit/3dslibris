@@ -1342,6 +1342,110 @@ void Page::Draw(Text *ts, const Highlight *highlight) {
   ts->margin.bottom = draw.savedBottomMargin;
 }
 
+Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
+                                       u64 deadline_ms,
+                                       unsigned max_new_glyphs) {
+  if (!ts || !cur || !buf)
+    return WARM_ABORTED;
+  // Mirrors the token walk of DrawState::DrawTokens for everything that
+  // changes which face/size a glyph uses, or consumes an argument word.
+  const u8 base_pixel_size = ts->GetPixelSize();
+  const bool saved_bold = ts->bold, saved_italic = ts->italic;
+  if (!cur->started) {
+    cur->started = true;
+    cur->pixel_size = base_pixel_size;
+    ts->bold = ts->italic = false;
+  }
+  ts->bold = cur->bold;
+  ts->italic = cur->italic;
+  ts->SetPixelSize(cur->pixel_size);
+  GlyphWarmStatus status = WARM_MORE;
+  unsigned tick = 0;
+  int &i = cur->i;
+  while (i < length) {
+    if ((++tick & 31u) == 0 && (u64)osGetTime() >= deadline_ms)
+      break;
+    const u32 c = buf[i];
+    const bool has_arg = i + 1 < length;
+    if (c == TEXT_LINK_START || c == TEXT_RTL_LINE_PX || c == TEXT_COLOR ||
+        c == TEXT_BG_COLOR || c == TEXT_IMAGE_ALIGN ||
+        c == TEXT_IMAGE_AUTHOR_WIDTH || c == TEXT_LINE_START_X ||
+        c == TEXT_UNDERLINE_STYLE || c == TEXT_IMAGE) {
+      i += has_arg ? 2 : 1;
+    } else if (c == TEXT_HR_BOUNDS) {
+      i += 1;
+      if (i < length) i++;
+      if (i < length) i++;
+    } else if (c == TEXT_FONT_SIZE) {
+      if (has_arg) {
+        const u8 size = (u8)buf[i + 1];
+        if (cur->superscript || cur->subscript) {
+          cur->script_saved_pixel_size = size;
+          ts->SetPixelSize(ScriptPixelSize(size));
+        } else {
+          ts->SetPixelSize(size);
+        }
+      }
+      i += has_arg ? 2 : 1;
+    } else if (ApplyFontFaceToken(ts, c, &cur->mono)) {
+      i++;
+    } else if (c == TEXT_SUPERSCRIPT_ON || c == TEXT_SUBSCRIPT_ON) {
+      i++;
+      cur->superscript = c == TEXT_SUPERSCRIPT_ON;
+      cur->subscript = !cur->superscript;
+      if (cur->script_saved_pixel_size == 0)
+        cur->script_saved_pixel_size = ts->GetPixelSize();
+      ts->SetPixelSize(ScriptPixelSize(cur->script_saved_pixel_size));
+    } else if (c == TEXT_SUPERSCRIPT_OFF || c == TEXT_SUBSCRIPT_OFF) {
+      i++;
+      cur->superscript = cur->subscript = false;
+      if (cur->script_saved_pixel_size != 0)
+        ts->SetPixelSize(cur->script_saved_pixel_size);
+      cur->script_saved_pixel_size = 0;
+    } else if (c == TEXT_PARAGRAPH_RTL || c == TEXT_PARAGRAPH_LTR ||
+               c == TEXT_PARAGRAPH_LEFT || c == TEXT_PARAGRAPH_CENTER ||
+               c == TEXT_PARAGRAPH_RIGHT || c == TEXT_PARAGRAPH_JUSTIFY ||
+               c == TEXT_SOFT_WRAP || c == TEXT_LINK_END || c == '\n' ||
+               c == TEXT_SCREEN_BREAK || c == TEXT_UNDERLINE_ON ||
+               c == TEXT_UNDERLINE_OFF || c == TEXT_OVERLINE_ON ||
+               c == TEXT_OVERLINE_OFF || c == TEXT_STRIKETHROUGH_ON ||
+               c == TEXT_STRIKETHROUGH_OFF || c == TEXT_PRE_ON ||
+               c == TEXT_PRE_OFF || c == TEXT_HR ||
+               c == TEXT_IMAGE_CONTEXT_DEFAULT ||
+               c == TEXT_IMAGE_LEADING_PARAGRAPH ||
+               c == TEXT_IMAGE_FIGURE_WITH_CAPTION) {
+      i++;
+    } else {
+      i++;
+      if (c == 0x00AD || c >= 0x110000u)
+        continue; // invisible in PrintChar / out-of-range marker
+      FT_Face face = ts->GetFace(ResolveGlyphStyle(ts, cur->mono));
+      if (!face)
+        continue;
+      const bool inserted = ts->PrewarmGlyph(c, face);
+      cur->glyph_calls++;
+      if (inserted) {
+        cur->new_glyphs++;
+        if (cur->new_glyphs >= max_new_glyphs) {
+          status = WARM_ABORTED;
+          break;
+        }
+        if ((u64)osGetTime() >= deadline_ms)
+          break;
+      }
+    }
+  }
+  if (status == WARM_MORE && i >= length)
+    status = WARM_DONE;
+  cur->bold = ts->bold;
+  cur->italic = ts->italic;
+  cur->pixel_size = ts->GetPixelSize();
+  ts->bold = saved_bold;
+  ts->italic = saved_italic;
+  ts->SetPixelSize(base_pixel_size);
+  return status;
+}
+
 void Page::DrawNumber(Text *ts, u16 *number_screen) {
   //! Draw page number on current screen.
   char msg[64];
