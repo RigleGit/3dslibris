@@ -201,6 +201,22 @@ inline const std::string &GetPrefsBackupFile() {
   return path;
 }
 
+// Reading statistics (binary, see include/stats/reading_stats.h).
+inline const std::string &GetReadingStatsFile() {
+  static const std::string path = GetSdmcBase() + "/reading_stats.bin";
+  return path;
+}
+
+inline const std::string &GetReadingStatsTempFile() {
+  static const std::string path = GetReadingStatsFile() + ".tmp";
+  return path;
+}
+
+inline const std::string &GetReadingStatsBackupFile() {
+  static const std::string path = GetReadingStatsFile() + ".bak";
+  return path;
+}
+
 inline const std::string &GetIconPngDir() {
   static const std::string path = GetResourceDir() + "/ui/icons/png";
   return path;
