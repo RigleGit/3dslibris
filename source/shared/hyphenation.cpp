@@ -151,6 +151,38 @@ bool Hyphenator::Adopt(uint8_t *buf, size_t size) {
     free(buf);
     return false;
   }
+  // One validation pass: every later access in Hyphenate() is then in range.
+  const uint8_t *nodes_p = buf + kHeaderSize + (size_t)alpha * 4;
+  const uint8_t *pool_p = nodes_p + (size_t)nodes * kNodeSize;
+  const uint8_t *exc_off_p = pool_p + pool;
+  const uint8_t *exc_data_p = exc_off_p + (size_t)exc * 4;
+  for (uint32_t i = 0; i < nodes; ++i) {
+    const uint8_t *nd = nodes_p + (size_t)i * kNodeSize;
+    uint32_t count = nd[1];
+    if (count && (uint64_t)RdU32(nd + 4) + count > nodes) {
+      free(buf);
+      return false;
+    }
+    uint32_t voff = RdU16(nd + 2);
+    if (voff) {
+      if (voff >= pool || voff + 1u + pool_p[voff] > pool) {
+        free(buf);
+        return false;
+      }
+    }
+  }
+  for (uint32_t i = 0; i < exc; ++i) {
+    uint32_t off = RdU32(exc_off_p + (size_t)i * 4);
+    if (off >= exc_size) {
+      free(buf);
+      return false;
+    }
+    uint32_t len = exc_data_p[off];
+    if ((uint64_t)off + 1 + len + ((len + 7) >> 3) > exc_size) {
+      free(buf);
+      return false;
+    }
+  }
   data_ = buf;
   size_ = size;
   alpha_count_ = alpha;

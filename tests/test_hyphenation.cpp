@@ -229,6 +229,70 @@ static void TestFootprint() {
   printf("hyphenation footprint: total  %7zu bytes\n", total);
 }
 
+static std::vector<uint8_t> ReadAll(const std::string &path) {
+  std::vector<uint8_t> out;
+  FILE *f = fopen(path.c_str(), "rb");
+  if (!f) test::Fail("cannot open " + path);
+  uint8_t buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.insert(out.end(), buf, buf + n);
+  fclose(f);
+  return out;
+}
+
+static void Wr32(std::vector<uint8_t> *v, size_t off, uint32_t x) {
+  for (int i = 0; i < 4; ++i) (*v)[off + i] = (uint8_t)(x >> (8 * i));
+}
+
+static void TestCorruptImages() {
+  std::string path;
+  hyphenation::PatternPathForLanguage(kDir, "en-US", &path);
+  const std::vector<uint8_t> good = ReadAll(path);
+  Hyphenator h;
+  ++g_checks;
+  if (!h.LoadMemory(good.data(), good.size())) test::Fail("pristine image rejected");
+
+  const size_t alpha = good[4] | (good[5] << 8);
+  const uint32_t nodes = good[8] | (good[9] << 8) | (good[10] << 16) | ((uint32_t)good[11] << 24);
+  const uint32_t pool = good[12] | (good[13] << 8) | (good[14] << 16) | ((uint32_t)good[15] << 24);
+  const uint32_t exc = good[16] | (good[17] << 8) | (good[18] << 16) | ((uint32_t)good[19] << 24);
+  const size_t nodes_off = 24 + alpha * 4;
+  const size_t exc_off = nodes_off + (size_t)nodes * 8 + pool;
+  const size_t exc_data = exc_off + (size_t)exc * 4;
+
+  // Find a node with children and one with a value offset.
+  size_t kid_node = 0, val_node = 0;
+  for (uint32_t i = 0; i < nodes; ++i) {
+    const uint8_t *nd = &good[nodes_off + (size_t)i * 8];
+    if (!kid_node && nd[1]) kid_node = i;
+    if (!val_node && (nd[2] | nd[3])) val_node = i;
+  }
+  if (!kid_node || !val_node || !exc) test::Fail("fixture lacks nodes/exceptions");
+
+  struct Mut { const char *name; std::vector<uint8_t> img; } muts[4];
+  muts[0].name = "child range beyond node_count";
+  muts[0].img = good;
+  Wr32(&muts[0].img, nodes_off + kid_node * 8 + 4, nodes - 1);
+  muts[1].name = "value offset beyond pool";
+  muts[1].img = good;
+  muts[1].img[nodes_off + val_node * 8 + 2] = 0xFF;
+  muts[1].img[nodes_off + val_node * 8 + 3] = 0xFF;
+  muts[2].name = "exception offset beyond exc_data";
+  muts[2].img = good;
+  Wr32(&muts[2].img, exc_off, (uint32_t)(good.size() - exc_data));
+  muts[3].name = "exception entry overruns exc_data";
+  muts[3].img = good;
+  Wr32(&muts[3].img, exc_off, (uint32_t)(good.size() - exc_data - 1));
+  muts[3].img[good.size() - 1] = 0xFF; // len byte of last byte claims 255 letters
+  for (int i = 0; i < 4; ++i) {
+    ++g_checks;
+    if (h.LoadMemory(muts[i].img.data(), muts[i].img.size()))
+      test::Fail(std::string("corrupt image accepted: ") + muts[i].name);
+    ++g_checks;
+    if (h.loaded()) test::Fail("failed load must leave hyphenator unloaded");
+  }
+}
+
 int main() {
   TestLanguageMapping();
   TestEnglish();
@@ -237,6 +301,7 @@ int main() {
   TestSoftHyphen();
   TestMinimumsAndIgnored();
   TestFootprint();
+  TestCorruptImages();
   if (g_failures) test::Fail(std::to_string(g_failures) + " hyphenation mismatches");
   printf("test_hyphenation: %d checks passed\n", g_checks);
   return 0;
