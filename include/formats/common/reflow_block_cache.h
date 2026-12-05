@@ -5,6 +5,7 @@
 class Book;
 namespace reflow_block_cache {
 enum Format { Epub, Mobi, Fb2 };
+enum Prefetch : int { PrefetchNone, PrefetchWorking, PrefetchReady };
 enum Result : int {
   Pending,
   Ready,
@@ -56,10 +57,12 @@ public:
   bool ActivatePreparedPages();
   bool Request(unsigned page);
   bool IsReady(unsigned page) const;
-  // Materializes `page` only when the work is free of I/O and cannot hit the
-  // memory budget (its decode blocks are already owned and it fits). Never
-  // changes the pending request or result; returns whether the page is ready.
-  bool PrefetchResident(unsigned page);
+  // Idle speculative materialization of `page`. Loads at most one missing
+  // decode block per call (PrefetchWorking: call again) and copies the page
+  // once its blocks are owned (PrefetchReady). Everything must fit the budget
+  // without eviction; otherwise, or on any error, PrefetchNone. Never changes
+  // the pending request, target or result, and never touches the pinned page.
+  Prefetch PrefetchResident(unsigned page);
   unsigned Links(unsigned page) const;
   void Pin(unsigned page);
   void InvalidateFile();

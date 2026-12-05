@@ -8,6 +8,7 @@
 #include <3ds.h>
 
 #include "book/book.h"
+#include "formats/common/reflow_block_cache.h"
 #include "shared/debug_log.h"
 #include "shared/perf_turn.h"
 #include "ui/text.h"
@@ -66,9 +67,15 @@ void GlyphPrewarm::Tick(IStatusReporter *reporter, Book *book, Text *ts,
   if (!running_) {
     target_ = glyph_prewarm::TargetPage(k.position, dir_,
                                         (int)book->GetPageCount());
-    // Residency is only extended when the page's decode blocks are already
-    // owned and it fits the budget: no SD read, same copy a turn would do.
-    if (target_ < 0 || !book->PrefetchReflowPage((unsigned)target_)) {
+    // The page's decode blocks are loaded one per iteration (the read a turn
+    // would do anyway) while idle; anything that does not fit the budget or
+    // fails is skipped and left to the real turn.
+    const reflow_block_cache::Prefetch pf =
+        target_ < 0 ? reflow_block_cache::PrefetchNone
+                    : book->PrefetchReflowPage((unsigned)target_);
+    if (pf == reflow_block_cache::PrefetchWorking)
+      return;
+    if (pf != reflow_block_cache::PrefetchReady) {
       DBG_LOGF(reporter, "PREWARM page=%d dir=%d skipped (not resident)",
                target_, dir_);
       done_ = true;

@@ -1080,29 +1080,43 @@ bool Reader::Request(unsigned page) {
   }
   return true;
 }
-bool Reader::PrefetchResident(unsigned page) {
+Prefetch Reader::PrefetchResident(unsigned page) {
   if (IsReady(page))
-    return true;
+    return PrefetchReady;
   if (!HasIndex() || state_->phase != 2 || state_->validate_only ||
       !state_->budget || state_->result != Complete ||
       page >= state_->header.pages)
-    return false;
+    return PrefetchNone;
   State &s = *state_;
   const PageRef &ref = s.refs[page];
-  for (const Ref &r : {ref.text, ref.search})
-    if (r.count && !s.Find(r.block))
-      return false;
   const size_t need = 4 * ((size_t)ref.text.count + ref.search.count);
-  if (s.Memory() + need > s.budget)
-    return false;
+  size_t missing = 0;
+  unsigned load = kNoBlock;
+  for (const Ref &r : {ref.text, ref.search})
+    if (r.count && !s.Find(r.block)) {
+      if (load == kNoBlock)
+        load = r.block;
+      missing += 4 * (size_t)s.blocks[r.block].words;
+    }
+  // Never evict for a speculative load: it must fit as is.
+  if (s.Memory() + missing + need > s.budget)
+    return PrefetchNone;
   const unsigned old_target = s.target;
+  // The target protects its own decode blocks from Trim while it loads.
   s.target = page;
+  if (load != kNoBlock) {
+    // One block per call, the read a turn would do anyway. Errors are dropped
+    // (result stays Complete) so the real turn reports them.
+    const Result r = s.LoadBlock(load);
+    s.target = old_target;
+    return r == Pending ? PrefetchWorking : PrefetchNone;
+  }
   s.result = Pending;
   const Result r = Advance();
   s.target = old_target;
   if (r != Complete)
     s.result = Complete; // Let the real turn report any failure.
-  return IsReady(page);
+  return IsReady(page) ? PrefetchReady : PrefetchNone;
 }
 Result Reader::Step() {
   const u64 begin = osGetTime();

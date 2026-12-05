@@ -41,6 +41,7 @@ struct fz_outline;
 namespace epub_page_cache { class StreamWriter; }
 namespace reflow_block_cache {
 enum Result : int;
+enum Prefetch : int;
 class Reader;
 class Writer;
 }
@@ -498,8 +499,8 @@ public:
   bool HasReflowPageCache() const;
   bool IsReflowPageReady(unsigned page) const;
   bool RequestReflowPage(unsigned page);
-  // True when `page` is resident or could be made so without I/O.
-  bool PrefetchReflowPage(unsigned page);
+  // Idle prefetch of `page` (see reflow_block_cache::Reader::PrefetchResident).
+  reflow_block_cache::Prefetch PrefetchReflowPage(unsigned page);
   void CancelReflowPageRequest();
   bool HasPendingReflowNavigation() const;
   bool HasPendingReflowPageRead() const;

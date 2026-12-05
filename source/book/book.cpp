@@ -958,9 +958,10 @@ bool Book::RequestReflowPage(unsigned page) {
     return false;
   return reflow_cache_reader_->Request(page);
 }
-bool Book::PrefetchReflowPage(unsigned page) {
+reflow_block_cache::Prefetch Book::PrefetchReflowPage(unsigned page) {
   if (!reflow_cache_reader_)
-    return page < GetPageCount();
+    return page < GetPageCount() ? reflow_block_cache::PrefetchReady
+                                 : reflow_block_cache::PrefetchNone;
   return reflow_cache_reader_->PrefetchResident(page);
 }
 void Book::CancelReflowPageRequest() {

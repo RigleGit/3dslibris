@@ -288,6 +288,92 @@ void TestCancelLeavesNoPartialCache() {
             access(path.c_str(), F_OK) != 0,
         "mid-document cancel leaves nothing behind");
 }
+
+// Idle prefetch loads the missing decode blocks one call at a time, never
+// changes the pending request/result, never evicts, and respects the budget.
+void TestPrefetchLoadsBlocksWithinBudget() {
+  Fixture f;
+  f.AddPages(200);
+  const std::string path = f.Path("prefetch.mpc");
+  WriteBook(f, path, 8, 0); // one document (and block) per eight pages
+  {
+    Book loaded(f.ctx);
+    reflow_block_cache::Reader reader;
+    Require(reader.Begin(&loaded, path, 4u * 1024u * 1024u, false,
+                         reflow_block_cache::Mobi) ==
+                reflow_block_cache::Pending,
+            "begin reader");
+    while (reader.Step() == reflow_block_cache::Pending) {
+    }
+    Require(reader.GetResult() == reflow_block_cache::Complete, "page 0 loaded");
+    Check(reader.IsReady(0), "page 0 resident");
+    const size_t before = reader.ResidentBytes();
+    Check(!reader.IsReady(120), "far page not resident yet");
+    unsigned calls = 0;
+    reflow_block_cache::Prefetch r;
+    while ((r = reader.PrefetchResident(120)) ==
+               reflow_block_cache::PrefetchWorking &&
+           ++calls < 8) {
+      Check(!reader.IsReady(120), "no page copy while blocks load");
+      Check(reader.GetResult() == reflow_block_cache::Complete,
+            "prefetch keeps the result Complete");
+      Check(reader.IsReady(0), "pinned page untouched");
+    }
+    Check(r == reflow_block_cache::PrefetchReady && calls >= 1 && calls <= 2,
+          "prefetch loads at most one block per call, then copies the page");
+    Check(reader.IsReady(120) && reader.IsReady(0), "target and pinned ready");
+    Check(reader.GetResult() == reflow_block_cache::Complete,
+          "result still Complete");
+    Check(reader.ResidentBytes() > before, "resident bytes grew");
+    Page *a = loaded.GetPage(120), *b = f.book.GetPage(120);
+    bool same = a->GetLength() == b->GetLength();
+    for (int j = 0; same && j < a->GetLength(); ++j)
+      same = a->GetBuffer()[j] == b->GetBuffer()[j];
+    Check(same, "prefetched page has the cached content");
+    Check(reader.PrefetchResident(120) == reflow_block_cache::PrefetchReady,
+          "already ready");
+    reader.Close();
+    loaded.Close();
+  }
+  {
+    // A budget that cannot hold another block: nothing is loaded or evicted.
+    Book loaded(f.ctx);
+    reflow_block_cache::Reader reader;
+    Require(reader.Begin(&loaded, path, 1, false, reflow_block_cache::Mobi) ==
+                reflow_block_cache::Pending,
+            "begin tiny budget reader");
+    while (reader.Step() == reflow_block_cache::Pending) {
+    }
+    const size_t before = reader.ResidentBytes();
+    Check(reader.PrefetchResident(120) == reflow_block_cache::PrefetchNone,
+          "over-budget prefetch is refused");
+    Check(reader.ResidentBytes() == before && !reader.IsReady(120),
+          "refused prefetch loads nothing");
+    Check(reader.GetResult() != reflow_block_cache::Pending,
+          "refused prefetch leaves no pending request");
+    reader.Close();
+    loaded.Close();
+  }
+  {
+    // Out-of-range pages and a premature call are refused without side effects.
+    Book loaded(f.ctx);
+    reflow_block_cache::Reader reader;
+    Require(reader.Begin(&loaded, path, 4u * 1024u * 1024u, false,
+                         reflow_block_cache::Mobi) ==
+                reflow_block_cache::Pending,
+            "begin reader 3");
+    Check(reader.PrefetchResident(1) == reflow_block_cache::PrefetchNone,
+          "no prefetch before the index is read");
+    while (reader.Step() == reflow_block_cache::Pending) {
+    }
+    Check(reader.PrefetchResident(100000) == reflow_block_cache::PrefetchNone,
+          "out-of-range page refused");
+    Check(reader.GetResult() == reflow_block_cache::Complete,
+          "result stays Complete after a refused prefetch");
+    reader.Close();
+    loaded.Close();
+  }
+}
 } // namespace
 
 int main() {
@@ -297,6 +383,7 @@ int main() {
   TestPartialLastBlockAndSingleDocument();
   TestWriterSliceHonorsBudget();
   TestCancelLeavesNoPartialCache();
+  TestPrefetchLoadsBlocksWithinBudget();
   if (failures)
     fprintf(stderr, "%d failure(s)\n", failures);
   return failures ? 1 : 0;
