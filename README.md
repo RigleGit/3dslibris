@@ -26,6 +26,11 @@ Nintendo 3DS homebrew ebook and manga reader based on the original Nintendo DS p
 - Six reading themes with matching splash screens and reader gradients.
 - Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `DOCX`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ`, `XPS` and `DjVu` (`.djvu`, `.djv`; single-file documents).
 - `EPUB` reflow with TOC support, bookmarks, `go to page`, cached pagination, and broad inline/block formatting support.
+- Hyphenation of justified text in English (US and UK), Spanish, French, German, Italian, Portuguese and Catalan. It follows the book language, respects soft hyphens, and can be turned off in `GENERAL` settings (last page). Justified spacing is capped, and paragraphs keep at least two lines together at the top or bottom of a screen.
+- Light text on dark themes is blended to look fuller.
+- Footnotes open in a popup on the other screen. After following a link or jumping to a chapter, `X` returns to where you were (the status bar shows `X:back`).
+- Reading statistics: the library shows progress and a check on finished books, `X` in book information toggles finished, and the statistics screen is on the last `GENERAL` settings page.
+- Faster page turns: the next page is prepared while you read.
 - Word and phrase search in reflowable books, with whole-word matching and next/previous results.
 - Zoom and pan illustrations in EPUB, MOBI and FB2, with pad and touch controls.
 - Portrait and landscape reading, with separate handedness and PDF/CBZ reading direction settings.
@@ -100,7 +105,7 @@ Standard reading:
 - `ZL` / `ZR` (New 3DS): previous or next page
 - `D-Pad Left` / `D-Pad Right`: jump between bookmarks
 - `Y`: toggle bookmark; hold `Y` to select links and images, then D-Pad to move and `A` to open. For linked images, `X` follows the link; `B` / `Y` exits selection.
-- `X`: change background color
+- `X`: change background color; after following a link or chapter jump (status bar shows `X:back`), go back to the previous place
 - `SELECT`: open `BOOK` settings
 - `START`: return to library
 - Settings > `GENERAL` page 3 > `controls (vertical)` / `controls (horizontal)`: choose `Default` or `One-handed` per orientation. `One-handed` adds `D-Pad Left` (vertical) or `D-Pad Up` (horizontal) to the bookmark/link-selection key, moves link selection to the D-Pad and Circle Pad bookmark jumps, and lets `L` / `R` and that same D-Pad key leave link selection. That D-Pad key also closes the image viewer; panning in that direction stays on the Circle Pad.
