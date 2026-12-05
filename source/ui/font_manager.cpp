@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <new>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string>
 #include <string.h>
 
@@ -14,6 +15,7 @@
 #include "shared/debug_log.h"
 #include "shared/main.h"
 #include "ui/font_constants.h"
+#include "ui/font_memory_policy.h"
 #include "shared/path_constants.h"
 #include "ui/screen_constants.h"
 #include "ui/text.h"
@@ -141,6 +143,8 @@ FontManager::~FontManager() {
     if (face)
       FT_Done_Face(face);
   }
+  for (int i = 0; i < (int)face_mem_.size(); ++i)
+    ReleasePrimaryFace(i);
   if (library)
     FT_Done_FreeType(library);
 }
@@ -235,13 +239,71 @@ FT_Error FontManager::InitFreeTypeCache(void) {
   return 0;
 }
 
+FT_Error FontManager::OpenPrimaryFace(int style, const std::string &path,
+                                      FT_Face *out, unsigned char **mem,
+                                      size_t *mem_size) {
+  *mem = nullptr;
+  *mem_size = 0;
+#ifdef __3DS__
+  static int new3ds = -1;
+  if (new3ds < 0) {
+    bool n = false;
+    APT_CheckNew3DS(&n);
+    new3ds = n ? 1 : 0;
+  }
+  if (new3ds == 1) {
+    FILE *f = fopen(path.c_str(), "rb");
+    if (f) {
+      long len = -1;
+      if (fseek(f, 0, SEEK_END) == 0)
+        len = ftell(f);
+      size_t resident = 0;
+      for (size_t i = 0; i < face_mem_size_.size(); ++i)
+        if ((int)i != style)
+          resident += face_mem_size_[i];
+      if (len > 0 && fseek(f, 0, SEEK_SET) == 0 &&
+          font_memory::ShouldLoadIntoMemory(
+              true, (size_t)len, resident,
+              (uint32_t)osGetMemRegionFree(MEMREGION_ALL))) {
+        unsigned char *buf = (unsigned char *)malloc((size_t)len);
+        if (buf && fread(buf, 1, (size_t)len, f) == (size_t)len) {
+          if (FT_New_Memory_Face(library, buf, (FT_Long)len, 0, out) == 0) {
+            fclose(f);
+            *mem = buf;
+            *mem_size = (size_t)len;
+            DBG_LOGF(parent ? parent->reporter_ : nullptr,
+                     "[OK] Font memory-backed style=%d bytes=%u: %s", style,
+                     (unsigned)len, path.c_str());
+            return 0;
+          }
+        }
+        free(buf);
+      }
+      fclose(f);
+    }
+  }
+#else
+  (void)style;
+#endif
+  return FT_New_Face(library, path.c_str(), 0, out);
+}
+
+void FontManager::ReleasePrimaryFace(int style) {
+  free(face_mem_[(size_t)style]);
+  face_mem_[(size_t)style] = nullptr;
+  face_mem_size_[(size_t)style] = 0;
+}
+
 FT_Error FontManager::CreateFace(int style) {
   if (style < 0 || (size_t)style >= faces.size())
     return FT_Err_Invalid_Argument;
   face_load_attempted_[(size_t)style] = true;
   const std::string path = ResolveFontPath(fontdir_, filenames[style]);
   FT_Face loaded_face = nullptr;
-  error = FT_New_Face(library, path.c_str(), 0, &loaded_face);
+  unsigned char *loaded_mem = nullptr;
+  size_t loaded_mem_size = 0;
+  error = OpenPrimaryFace(style, path, &loaded_face, &loaded_mem,
+                          &loaded_mem_size);
   if (error) {
     printf("[FAIL] Font(%d): %s\n", error, path.c_str());
     return error;
@@ -251,6 +313,7 @@ FT_Error FontManager::CreateFace(int style) {
   if (error) {
     printf("[FAIL] Charmap(%d): %s\n", error, path.c_str());
     FT_Done_Face(loaded_face);
+    free(loaded_mem);
     return error;
   }
 
@@ -262,6 +325,7 @@ FT_Error FontManager::CreateFace(int style) {
   if (error) {
     printf("[FAIL] Pixel size(%d): %s\n", error, path.c_str());
     FT_Done_Face(loaded_face);
+    free(loaded_mem);
     return error;
   }
 
@@ -269,6 +333,7 @@ FT_Error FontManager::CreateFace(int style) {
   if (!new_cache) {
     printf("[FAIL] Glyph cache alloc: %s\n", path.c_str());
     FT_Done_Face(loaded_face);
+    free(loaded_mem);
     return FT_Err_Out_Of_Memory;
   }
 
@@ -288,6 +353,10 @@ FT_Error FontManager::CreateFace(int style) {
     }
     FT_Done_Face(old_face);
   }
+  // The old face is gone; replace its buffer with the new face's.
+  ReleasePrimaryFace(style);
+  face_mem_[(size_t)style] = loaded_mem;
+  face_mem_size_[(size_t)style] = loaded_mem_size;
 
   printf("[OK] Font: %s\n", path.c_str());
 

@@ -167,6 +167,15 @@ private:
   Cache *GetFaceCache(FT_Face face);
   FT_Error CreateConfiguredFace(int style);
 
+  // New 3DS: primary faces may be opened from a RAM copy of the font file so
+  // glyph loads do no SD I/O. face_mem_[style] lives exactly as long as
+  // faces[style]; every FT_Done_Face of a primary face frees it.
+  std::array<unsigned char *, 9> face_mem_{};
+  std::array<size_t, 9> face_mem_size_{};
+  FT_Error OpenPrimaryFace(int style, const std::string &path, FT_Face *out,
+                           unsigned char **mem, size_t *mem_size);
+  void ReleasePrimaryFace(int style);
+
   FT_Error InitFreeTypeCache();
   int InitCache();
 };
