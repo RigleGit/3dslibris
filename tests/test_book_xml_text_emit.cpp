@@ -950,6 +950,97 @@ void TestAtMostTwoConsecutiveHyphenatedLines() {
   ExpectTrue("never more than two in a row", max_streak == 2);
 }
 
+
+// ---- Widow control ----------------------------------------------------------
+
+struct ForceCtx {
+  int calls;
+  int buflen_at_call;
+};
+
+void CountingForce(parsedata_t *p, void *ctx) {
+  ForceCtx *c = (ForceCtx *)ctx;
+  c->calls++;
+  c->buflen_at_call = p->buflen;
+  parse_append_page_byte(p, TEXT_SCREEN_BREAK);
+}
+
+std::vector<text_layout_utils::ShapedGlyph> ShapeMono(const char *text) {
+  std::vector<text_layout_utils::ShapedGlyph> run;
+  bool rtl = false;
+  ExpectTrue("shape", text_layout_utils::ShapeTextRunBidi(
+                          text, std::strlen(text), NULL, MeasureMono, NULL,
+                          &run, &rtl));
+  return run;
+}
+
+void TestLineSimulationMatchesEmission() {
+  hyphenation::Hyphenator hy;
+  ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
+  const char *texts[] = {
+      "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu",
+      "aa hyphenation hyphenation hyphenation hyphenation hyphenation tail",
+      "one two three four five six seven eight nine ten eleven twelve",
+  };
+  const int widths[] = {12, 17, 23};
+  for (size_t t = 0; t < 3; ++t) {
+    for (size_t w = 0; w < 3; ++w) {
+      for (int justified = 0; justified < 2; ++justified) {
+        parsedata_t p{};
+        EmitHyph(&p, texts[t], widths[w], justified != 0, &hy);
+        const int actual = (int)BufferLines(p).size();
+        parsedata_t fresh{};
+        parse_init(&fresh);
+        fresh.pen.y = 10;
+        if (justified)
+          MakeJustified(&fresh);
+        book_xml_text_emit::FlowEmitMetrics m = BaseMetrics();
+        m.display_width = widths[w];
+        m.hyphen_advance = 1;
+        m.hyphen_max_streak = 2;
+        m.hyphen_min_word = 5;
+        m.hyphenator = &hy;
+        std::vector<text_layout_utils::ShapedGlyph> run = ShapeMono(texts[t]);
+        const int counted = book_xml_text_emit::CountFlowedLines(
+            &fresh, run, m, actual - 1);
+        if (counted != actual)
+          Fail("simulated " + std::to_string(counted) + " lines, emitted " +
+               std::to_string(actual) + " (text " + std::to_string(t) +
+               ", width " + std::to_string(widths[w]) + ")");
+      }
+    }
+  }
+}
+
+void TestWidowBreakLeavesTwoLinesOnNextScreen() {
+  parsedata_t p{};
+  parse_init(&p);
+  p.pen.y = 10;
+  const char *text = "alpha beta gamma delta epsilon zeta eta theta iota kappa";
+  std::vector<text_layout_utils::ShapedGlyph> run = ShapeMono(text);
+  book_xml_text_emit::FlowEmitMetrics m = BaseMetrics();
+  m.display_width = 12;
+  ForceCtx ctx = {0, 0};
+  m.widow_break_after_lines = 2;
+  m.force_advance_screen = CountingForce;
+  m.force_advance_ctx = &ctx;
+  book_xml_text_emit::EmitFlowedShapedText(
+      &p, text, run, false, std::vector<text_bidi_utils::BidiRun>(), m, NULL,
+      NULL);
+  ExpectEq("forced exactly once", ctx.calls, 1);
+  // Everything after the forced break is the rest of the paragraph.
+  int lines_after = 1;
+  for (int i = ctx.buflen_at_call + 1; i < p.buflen; ++i)
+    if (p.buf[i] == '\n')
+      ++lines_after;
+  ExpectTrue("next screen holds at least two lines", lines_after >= 2);
+  int lines_before = 0;
+  for (int i = 0; i < ctx.buflen_at_call; ++i)
+    if (p.buf[i] == '\n')
+      ++lines_before;
+  ExpectEq("two lines (one wrap each) stay before the break", lines_before, 2);
+}
+
 int main() {
   TestEmitFlowedLtrWrapsIntoPageBuffer();
   TestSearchContinuityAcrossVisualWrap();
@@ -982,5 +1073,7 @@ int main() {
   TestShortAndDigitWordsAreNotHyphenated();
   TestSoftHyphenIsInvisibleUnlessUsedAsBreak();
   TestAtMostTwoConsecutiveHyphenatedLines();
+  TestLineSimulationMatchesEmission();
+  TestWidowBreakLeavesTwoLinesOnNextScreen();
   return 0;
 }

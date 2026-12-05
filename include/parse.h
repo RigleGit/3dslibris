@@ -89,6 +89,9 @@ struct parsedata_t {
 	bool strip_leading_list_marker;
 	bool in_paragraph;
 	bool paragraph_has_content;
+	//! True while the coalesced text tail of a paragraph is flushed at its end
+	//! tag: the fragment being emitted is the paragraph's whole text.
+	bool paragraph_text_complete;
 	bool paragraph_has_standalone_band_image;
 	bool paragraph_has_decorative_band_image;
 	bool last_block_was_standalone_band_image;

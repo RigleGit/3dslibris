@@ -167,6 +167,11 @@ struct OverflowThunkCtx {
   const FlowEmissionFns *fns;
 };
 
+static void ForceAdvanceScreenThunk(parsedata_t *p, void *ctx) {
+  const OverflowThunkCtx *c = (const OverflowThunkCtx *)ctx;
+  c->fns->advance_screen(p);
+}
+
 static void OverflowThunkLocal(parsedata_t *p, int lh, void *ctx) {
   const OverflowThunkCtx *c = (const OverflowThunkCtx *)ctx;
   c->fns->advance_page_overflow(p, lh);
@@ -652,6 +657,42 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
                   slot1, slot2, one_line_paragraph);
           if (should_advance) {
             fns.advance_screen(p);
+          } else if (slot1 && slot2 && p->paragraph_text_complete &&
+                     !p->linebegan &&
+                     white_space ==
+                         book_xml_css_style_utils::WhiteSpaceMode::Normal) {
+            // Widow control (the paragraph end of the orphan guard above): a
+            // paragraph that would leave exactly one line on the next screen
+            // either moves whole (3 lines, 2 free) or breaks a line earlier so
+            // the next screen gets two.
+            int slots = 0;
+            for (int k = 0; k < 32; ++k) {
+              if (!text_render_layout_utils::CurrentLineFitsScreen(
+                      p->pen.y + k * step, lh, ls, sm.max_height,
+                      bottom_margin))
+                break;
+              ++slots;
+            }
+            if (!run_prepared) {
+              bool shaped_rtl = false;
+              if (text_layout_utils::ShapeTextRunBidi(
+                      flow_txt, flow_txtlen, NULL, MeasureParsedTextAdvance,
+                      (void *)&measure_ctx, &p->shaped_run, &shaped_rtl,
+                      &p->bidi_cps, &p->bidi_runs)) {
+                run_prepared = true;
+                run_has_rtl = shaped_rtl;
+              }
+            }
+            if (run_prepared && !run_has_rtl) {
+              const int lines = book_xml_text_emit::CountFlowedLines(
+                  p, p->shaped_run, emit_metrics, slots);
+              if (lines == slots + 1 && slots >= 2) {
+                if (slots == 2)
+                  fns.advance_screen(p);
+                else
+                  emit_metrics.widow_break_after_lines = slots - 1;
+              }
+            }
           }
         }
       }
@@ -741,6 +782,8 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
 
   if (run_prepared) {
     OverflowThunkCtx thunk_ctx{&fns};
+    emit_metrics.force_advance_screen = ForceAdvanceScreenThunk;
+    emit_metrics.force_advance_ctx = &thunk_ctx;
     book_xml_text_emit::EmitFlowedShapedText(
         p, flow_txt, p->shaped_run, run_has_rtl, p->bidi_runs, emit_metrics,
         OverflowThunkLocal, &thunk_ctx);

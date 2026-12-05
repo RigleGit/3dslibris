@@ -51,6 +51,12 @@ struct FlowEmitMetrics {
   int hyphen_min_word;
   // Pattern hyphenator; nullptr = only the book's own U+00AD are break points.
   const hyphenation::Hyphenator *hyphenator;
+  // Widow control: when > 0, force a screen advance after this many lines of
+  // the fragment were laid out on the current screen (so the next screen gets
+  // at least two). force_advance_screen performs the advance.
+  int widow_break_after_lines;
+  void (*force_advance_screen)(parsedata_t *p, void *ctx);
+  void *force_advance_ctx;
 };
 
 typedef void (*AdvancePageOnOverflowFn)(parsedata_t *p, int lineheight,
@@ -69,6 +75,15 @@ void EmitBidiSegment(parsedata_t *p,
                      bool apply_text_transform = true);
 bool DetectParagraphRTL(
     const std::vector<text_layout_utils::ShapedGlyph> &run);
+
+// Number of lines the fragment `run` would take when flowed from a fresh line
+// at the current pen, mirroring EmitFlowedShapedText (same word measure, wrap
+// rule and hyphenation). `slots` is how many lines still fit on the screen;
+// returns 0 without simulating when the fragment clearly cannot end up one
+// line past `slots` (the only count widow control cares about).
+int CountFlowedLines(const parsedata_t *p,
+                     const std::vector<text_layout_utils::ShapedGlyph> &run,
+                     const FlowEmitMetrics &metrics, int slots);
 
 void EmitFlowedShapedText(
     parsedata_t *p, const char *txt,

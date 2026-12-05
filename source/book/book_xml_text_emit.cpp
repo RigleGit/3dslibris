@@ -118,11 +118,12 @@ bool IsHyphenationLetter(uint32_t cp) {
 // punctuation is ignored, digits/URL characters inside disable it), at most
 // hyphen_max_streak hyphenated lines in a row, longest fitting prefix wins.
 size_t FindHyphenationBreak(
-    const parsedata_t *p, const std::vector<text_layout_utils::ShapedGlyph> &run,
+    int pen_x, int streak,
+    const std::vector<text_layout_utils::ShapedGlyph> &run,
     size_t start, size_t end, const FlowEmitMetrics &metrics,
     const LineLimits &limits, const hyphenation::Hyphenator *patterns,
     int *prefix_px) {
-  if (metrics.hyphen_advance <= 0 || p->hyphen_streak >= metrics.hyphen_max_streak)
+  if (metrics.hyphen_advance <= 0 || streak >= metrics.hyphen_max_streak)
     return 0;
   if (end <= start || end > run.size())
     return 0;
@@ -165,12 +166,24 @@ size_t FindHyphenationBreak(
     const size_t prefix_end = core_start + i + 1;
     const int px =
         text_layout_utils::MeasureTextRun(run, start, prefix_end);
-    if (p->pen.x + px + metrics.hyphen_advance < limits.right_edge) {
+    if (pen_x + px + metrics.hyphen_advance < limits.right_edge) {
       *prefix_px = px;
       return prefix_end;
     }
   }
   return 0;
+}
+
+// Widow control: after `widow_break_after_lines` wrapped lines, move to the next
+// screen so that it starts with at least two lines of the paragraph.
+void ForceWidowBreakIfDue(parsedata_t *p, const FlowEmitMetrics &metrics,
+                          int *lines_done) {
+  if (metrics.widow_break_after_lines <= 0 || !metrics.force_advance_screen)
+    return;
+  if (++*lines_done != metrics.widow_break_after_lines)
+    return;
+  metrics.force_advance_screen(p, metrics.force_advance_ctx);
+  p->pen.x = std::max(metrics.base_margin_left, metrics.margin_left);
 }
 
 void AdvancePageIfNeeded(parsedata_t *p, int lineheight,
@@ -436,6 +449,95 @@ bool DetectParagraphRTL(
   return false;
 }
 
+int CountFlowedLines(const parsedata_t *p,
+                     const std::vector<text_layout_utils::ShapedGlyph> &run,
+                     const FlowEmitMetrics &metrics, int slots) {
+  if (!p || run.empty() || slots < 2 || p->linebegan)
+    return 0;
+  // Per-screen widths differ in landscape: the simulation would be inexact.
+  if (metrics.per_screen_valid &&
+      metrics.screen_width_by_screen[0] != metrics.screen_width_by_screen[1])
+    return 0;
+  const LineLimits limits = ResolveLineLimits(p, metrics);
+  // Cheap gate: n >= ceil(width / line) and rarely exceeds 1.5x that. Only a
+  // fragment that can land exactly one line past `slots` needs the simulation.
+  const int total_px =
+      text_layout_utils::MeasureTextRun(run, 0, run.size());
+  const int min_lines = (total_px + limits.max_line_width - 1) /
+                        limits.max_line_width;
+  if (min_lines > slots + 1 || (min_lines * 3) / 2 + 1 < slots + 1)
+    return 0;
+
+  const hyphenation::Hyphenator *patterns =
+      ActiveBlockIsJustified(p) ? metrics.hyphenator : NULL;
+  int x = std::max(metrics.base_margin_left, metrics.margin_left);
+  if (metrics.text_indent_px > 0)
+    x += std::min(metrics.text_indent_px,
+                  std::max(0, limits.right_edge - x - 1));
+  int lines = 1;
+  int streak = p->hyphen_streak;
+  bool linebegan = false;
+  bool space_pending = false;
+  size_t i = 0;
+  while (i < run.size() && lines <= slots + 1) {
+    const text_layout_utils::ShapedGlyph &unit = run[i];
+    if (unit.text.codepoint == '\r') {
+      i++;
+      continue;
+    }
+    if (unit.text.whitespace) {
+      if (unit.text.breakable_space) {
+        if (linebegan && !space_pending) {
+          x += metrics.spaceadvance;
+          space_pending = true;
+        }
+      } else {
+        if (x + unit.advance >= limits.right_edge) {
+          lines++;
+          x = metrics.margin_left;
+        }
+        x += unit.advance;
+        linebegan = true;
+        space_pending = false;
+      }
+      i++;
+      continue;
+    }
+    text_layout_utils::LineBreakMeasureResult seg =
+        text_layout_utils::FindLineBreakAndMeasure(run, i,
+                                                   limits.max_line_width);
+    size_t end = seg.end_index > i ? seg.end_index : i + 1;
+    const bool attached =
+        SegmentIsOnlyClosingAttachedPunctuation(run, i, end);
+    const bool need_wrap =
+        (x + seg.width >= limits.right_edge) && !(linebegan && attached);
+    if (need_wrap && linebegan && metrics.hyphen_advance > 0) {
+      int prefix_px = 0;
+      const size_t prefix_end = FindHyphenationBreak(
+          x, streak, run, i, end, metrics, limits, patterns, &prefix_px);
+      if (prefix_end > i && seg.width <= limits.max_line_width) {
+        lines++;
+        streak++;
+        x = metrics.margin_left;
+        linebegan = false;
+        space_pending = false;
+        i = prefix_end;
+        continue;
+      }
+    }
+    if (need_wrap) {
+      lines++;
+      streak = 0;
+      x = metrics.margin_left;
+    }
+    x += seg.width;
+    linebegan = true;
+    space_pending = false;
+    i = end;
+  }
+  return lines;
+}
+
 void EmitFlowedShapedText(
     parsedata_t *p, const char *txt,
     const std::vector<text_layout_utils::ShapedGlyph> &run, bool has_rtl,
@@ -456,6 +558,7 @@ void EmitFlowedShapedText(
   size_t unit_index = 0;
   if (!p->linebegan)
     p->hyphen_streak = 0; // fresh line: a new paragraph or after a break
+  int lines_done = 0;     // layout wraps so far (widow control)
   AlignFreshLineToEffectiveLeftMargin(p, metrics);
   if (metrics.text_indent_px > 0 && !p->linebegan) {
     const int indent_limit = limits.right_edge - p->pen.x - 1;
@@ -653,7 +756,7 @@ void EmitFlowedShapedText(
       // The word does not fit: try to fill the line with a hyphenated prefix.
       int prefix_px = 0;
       const size_t prefix_end = FindHyphenationBreak(
-          p, run, unit_index, segment_end_index, metrics, limits,
+          p->pen.x, p->hyphen_streak, run, unit_index, segment_end_index, metrics, limits,
           ActiveBlockIsJustified(p) ? metrics.hyphenator : NULL, &prefix_px);
       if (prefix_end > unit_index && segment.width <= limits.max_line_width) {
         AppendShapedCodepoints(p, run, unit_index, prefix_end,
@@ -672,6 +775,7 @@ void EmitFlowedShapedText(
         p->pen.y += (metrics.lineheight + metrics.linespacing);
         p->linebegan = false;
         unit_index = prefix_end;
+        ForceWidowBreakIfDue(p, metrics, &lines_done);
         continue;
       }
     }
@@ -689,6 +793,7 @@ void EmitFlowedShapedText(
       p->pen.x = metrics.margin_left;
       p->pen.y += (metrics.lineheight + metrics.linespacing);
       p->linebegan = false;
+      ForceWidowBreakIfDue(p, metrics, &lines_done);
 #if defined(DSLIBRIS_DEBUG) && EPUB_LINE_TRACE
       TraceParserLineEvent(p, metrics, "wrap-width-after", p->pen.y,
                            p->pen.x, segment_text.c_str());

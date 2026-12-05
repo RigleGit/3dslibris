@@ -144,6 +144,7 @@ void parse_init(parsedata_t *data) {
   data->strip_leading_list_marker = false;
   data->in_paragraph = false;
   data->paragraph_has_content = false;
+  data->paragraph_text_complete = false;
   data->paragraph_has_standalone_band_image = false;
   data->paragraph_has_decorative_band_image = false;
   data->last_block_was_standalone_band_image = false;

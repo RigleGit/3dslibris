@@ -1932,7 +1932,93 @@ void TestFootnoteSuperscriptClassRestoresSize() {
   }
 }
 
+
+// Widow/orphan control: build many paragraphs of 2..9 lines, flatten the pages
+// into screens, and check that no paragraph leaves a single line at the bottom
+// of a screen (orphan) or a single continuation line at the top (widow).
+void TestParagraphsNeverLeaveWidowsOrOrphans() {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  p.coalesce_text_segments = true;
+  std::string html = "<html><body>";
+  const char *words[] = {"alpha", "bravo", "charlie", "delta", "echo",
+                         "foxtrot", "golf", "hotel", "india", "juliet"};
+  for (int para = 0; para < 120; ++para) {
+    html += "<p>P" + std::to_string(para);
+    const int count = 6 + (para * 7) % 52; // 2..9 lines of ~7 words
+    for (int w = 0; w < count; ++w) {
+      html += " ";
+      html += words[(para + w * 3) % 10];
+    }
+    html += " END" + std::to_string(para) + "</p>";
+  }
+  html += "</body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  ExpectTrue("widow-orphan: pages produced", book.GetPageCount() > 3);
+
+  // Flatten into screens of lines.
+  std::vector<std::vector<std::string> > screens(1);
+  screens.back().push_back(std::string());
+  for (int pi = 0; pi < book.GetPageCount(); ++pi) {
+    if (pi > 0) {
+      screens.push_back(std::vector<std::string>(1));
+    }
+    const u32 *b = book.GetPage(pi)->GetBuffer();
+    const int n = book.GetPage(pi)->GetLength();
+    for (int i = 0; i < n; ++i) {
+      const u32 c = b[i];
+      if (c == TEXT_SCREEN_BREAK) {
+        screens.push_back(std::vector<std::string>(1));
+      } else if (c == '\n') {
+        screens.back().push_back(std::string());
+      } else if (c == TEXT_LINE_START_X || c == TEXT_FONT_SIZE ||
+                 c == TEXT_COLOR || c == TEXT_BG_COLOR || c == TEXT_LINK_START ||
+                 c == TEXT_IMAGE_ALIGN || c == TEXT_UNDERLINE_STYLE) {
+        ++i;
+      } else if (c >= 32 && c < 127) {
+        screens.back().back().push_back((char)c);
+      }
+    }
+  }
+  int checked = 0, violations = 0;
+  for (size_t sc = 0; sc < screens.size(); ++sc) {
+    std::vector<std::string> lines;
+    for (size_t l = 0; l < screens[sc].size(); ++l)
+      if (screens[sc][l].find_first_not_of(' ') != std::string::npos)
+        lines.push_back(screens[sc][l]);
+    if (lines.empty())
+      continue;
+    // Widow: the screen opens with the last line of a paragraph that started
+    // earlier (END<n> present, no P<n> start on this screen).
+    bool first_has_end = lines[0].find("END") != std::string::npos;
+    size_t run = 0; // lines before the first paragraph start on this screen
+    while (run < lines.size() && lines[run].find(" P") == std::string::npos &&
+           lines[run].compare(0, 1, "P") != 0)
+      ++run;
+    const bool continuation_only_one = first_has_end && run == 1;
+    if (sc > 0 && continuation_only_one) {
+      ++violations;
+      fprintf(stderr, "widow at screen %zu: '%s'\n", sc, lines[0].c_str());
+    }
+    // Orphan: the last line of the screen starts a paragraph that does not end
+    // on this screen.
+    const std::string &last = lines.back();
+    const bool starts = last.compare(0, 1, "P") == 0;
+    const bool ends = last.find("END") != std::string::npos;
+    if (sc + 1 < screens.size() && starts && !ends) {
+      ++violations;
+      fprintf(stderr, "orphan at screen %zu: '%s'\n", sc, last.c_str());
+    }
+    ++checked;
+  }
+  ExpectTrue("widow-orphan: screens inspected", checked >= 4);
+  ExpectIntEq("widow-orphan: no single-line paragraph pieces", violations, 0);
+}
+
 int main() {
+  TestParagraphsNeverLeaveWidowsOrOrphans();
   TestFootnoteSuperscriptClassRestoresSize();
   TestScriptSpanWithFontSizeRestoresBaseSize();
   TestScriptTokensStayBalanced();

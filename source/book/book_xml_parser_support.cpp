@@ -515,7 +515,11 @@ void FlushInlineTailBeforeElementEnd(parsedata_t *p, Text *ts, const char *el) {
     return;
   }
 
+  // A paragraph end flushes the whole (coalesced) paragraph text at once, which
+  // lets the emitter plan its line count (widow/orphan control).
+  p->paragraph_text_complete = el && !strcmp(el, "p");
   FlushInlineTailAndDeferredStyle(p, ts);
+  p->paragraph_text_complete = false;
 }
 
 void SetCurrentStackHidden(parsedata_t *p, bool hidden) {
