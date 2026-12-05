@@ -1882,7 +1882,58 @@ void TestTableDoesNotInheritSiblingFontSize() {
   }
 }
 
+// Regression (#189): footnote markup from a real InDesign export. The
+// superscript class carries font-size and vertical-align, wraps <a>, and a
+// self-closing empty span with the same class follows. Text after the number
+// must be drawn at the base size.
+static int FinalFontSizeAfterText(const char *css, const char *body, int *base_out) {
+  int base = 0;
+  TestCtx tc;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+  const std::string html = std::string("<html><body>") + body + "</body></html>";
+  base = (int)tc.text.GetPixelSize();
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  int size = base;
+  int at_z = -1;
+  for (int pi = 0; pi < (int)book.GetPageCount(); ++pi) {
+    const u32 *b = book.GetPage(pi)->GetBuffer();
+    const int n = book.GetPage(pi)->GetLength();
+    for (int i = 0; i < n; ++i) {
+      if (b[i] == TEXT_FONT_SIZE && i + 1 < n) { size = (int)b[i + 1]; ++i; }
+      else if (b[i] == 'Z') at_z = size;
+    }
+  }
+  *base_out = base;
+  return at_z;
+}
+
+void TestFootnoteSuperscriptClassRestoresSize() {
+  const char *css =
+      ".SUP{font-size:0.7em;vertical-align:super}\n.c1{color:#112233}\n"
+      ".BO{background-color:#000}\n";
+  const char *cases[] = {
+      "<p>A<span class=\"SUP c1\"><span><a href=\"#f\" epub:type=\"noteref\">6</a></span></span> ZZ</p>",
+      "<p>A<span class=\"SUP c1\"><span><a href=\"#f\" epub:type=\"noteref\">6</a></span></span>"
+      "<span class=\"SUP c1\"/> ZZ</p>",
+      "<p><span class=\"BO c1\"><span>xxxx6</span></span><span class=\"SUP c1\"><span>"
+      "<a href=\"#f\">6</a></span></span><span class=\"SUP c1\"/><span> ZZ</span></p>",
+      "<p>A<a href=\"#f\"><span class=\"SUP\">6</span></a> ZZ</p>",
+      "<p>A<a href=\"#f\" class=\"SUP\">6</a> ZZ</p>",
+  };
+  int n = 0;
+  for (const char *html : cases) {
+    char label[64];
+    snprintf(label, sizeof(label), "footnote-size: case %d restores base", n++);
+    int base = 0;
+    const int z = FinalFontSizeAfterText(css, html, &base);
+    ExpectIntEq(label, z, base);
+  }
+}
+
 int main() {
+  TestFootnoteSuperscriptClassRestoresSize();
   TestScriptSpanWithFontSizeRestoresBaseSize();
   TestScriptTokensStayBalanced();
   TestJustifyMarkersAndSoftWraps();
