@@ -1,0 +1,299 @@
+#include "shared/hyphenation.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "utf8proc.h"
+
+namespace hyphenation {
+
+namespace {
+
+const uint32_t kSoftHyphen = 0x00AD;
+const size_t kHeaderSize = 24;
+const size_t kNodeSize = 8;
+
+uint32_t RdU32(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+         ((uint32_t)p[3] << 24);
+}
+uint32_t RdU16(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
+}
+
+bool RegionIn(const char *region, const char *const *list) {
+  for (; *list; ++list) {
+    if (strncmp(region, *list, 2) == 0) return true;
+  }
+  return false;
+}
+
+} // namespace
+
+const char *PatternNameForLanguage(const char *bcp47) {
+  if (!bcp47 || !*bcp47) return nullptr;
+  // Lowercase copy with '_' normalised to '-'; extra subtags are irrelevant.
+  char tag[24];
+  size_t n = 0;
+  for (; bcp47[n] && n < sizeof(tag) - 1; ++n) {
+    char c = bcp47[n];
+    if (c == '_') c = '-';
+    if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+    tag[n] = c;
+  }
+  tag[n] = 0;
+
+  size_t plen = 0;
+  while (tag[plen] && tag[plen] != '-') ++plen;
+  if (plen < 2 || plen > 3) return nullptr;
+
+  const char *region = "";
+  if (tag[plen] == '-') {
+    region = tag + plen + 1;
+    // Skip an optional 4-letter script subtag ("zh-Hant-TW" style).
+    const char *dash = strchr(region, '-');
+    if (dash && dash - region == 4) region = dash + 1;
+  }
+
+  if (plen == 2 && tag[0] == 'e' && tag[1] == 'n') {
+    static const char *const kBritish[] = {"gb", "au", "nz", "ie", "za", "in",
+                                           nullptr};
+    return RegionIn(region, kBritish) ? "en-gb" : "en-us";
+  }
+  static const char *const kNames[] = {"es", "fr", "de", "it", "pt", "ca"};
+  for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); ++i) {
+    if (plen == 2 && tag[0] == kNames[i][0] && tag[1] == kNames[i][1])
+      return kNames[i];
+  }
+  return nullptr;
+}
+
+bool PatternPathForLanguage(const char *dir, const char *bcp47,
+                            std::string *out) {
+  const char *name = PatternNameForLanguage(bcp47);
+  if (!name || !dir || !out) return false;
+  *out = dir;
+  if (!out->empty() && (*out)[out->size() - 1] != '/') *out += '/';
+  *out += name;
+  *out += ".hyb";
+  return true;
+}
+
+Hyphenator::Hyphenator()
+    : data_(nullptr), size_(0), left_min_(2), right_min_(3), alpha_count_(0),
+      node_count_(0), exc_count_(0), alphabet_(nullptr), nodes_(nullptr),
+      pool_(nullptr), exc_offsets_(nullptr), exc_data_(nullptr) {}
+
+Hyphenator::~Hyphenator() { Unload(); }
+
+void Hyphenator::Unload() {
+  free(data_);
+  data_ = nullptr;
+  size_ = 0;
+  alpha_count_ = node_count_ = exc_count_ = 0;
+  alphabet_ = nodes_ = pool_ = exc_offsets_ = exc_data_ = nullptr;
+}
+
+bool Hyphenator::LoadFile(const char *path) {
+  Unload();
+  if (!path) return false;
+  FILE *f = fopen(path, "rb");
+  if (!f) return false;
+  if (fseek(f, 0, SEEK_END) != 0) {
+    fclose(f);
+    return false;
+  }
+  long len = ftell(f);
+  if (len < (long)kHeaderSize || len > (4L << 20) ||
+      fseek(f, 0, SEEK_SET) != 0) {
+    fclose(f);
+    return false;
+  }
+  uint8_t *buf = (uint8_t *)malloc((size_t)len);
+  if (!buf) {
+    fclose(f);
+    return false;
+  }
+  size_t got = fread(buf, 1, (size_t)len, f);
+  fclose(f);
+  if (got != (size_t)len) {
+    free(buf);
+    return false;
+  }
+  return Adopt(buf, (size_t)len);
+}
+
+bool Hyphenator::LoadMemory(const uint8_t *data, size_t size) {
+  Unload();
+  if (!data || size < kHeaderSize) return false;
+  uint8_t *buf = (uint8_t *)malloc(size);
+  if (!buf) return false;
+  memcpy(buf, data, size);
+  return Adopt(buf, size);
+}
+
+// Takes ownership of buf (freed on failure).
+bool Hyphenator::Adopt(uint8_t *buf, size_t size) {
+  if (size < kHeaderSize || memcmp(buf, "HYB1", 4) != 0) {
+    free(buf);
+    return false;
+  }
+  uint32_t alpha = RdU16(buf + 4);
+  uint32_t nodes = RdU32(buf + 8);
+  uint32_t pool = RdU32(buf + 12);
+  uint32_t exc = RdU32(buf + 16);
+  uint32_t exc_size = RdU32(buf + 20);
+  uint64_t need = (uint64_t)kHeaderSize + (uint64_t)alpha * 4 +
+                  (uint64_t)nodes * kNodeSize + pool + (uint64_t)exc * 4 +
+                  exc_size;
+  if (need != size || nodes == 0 || alpha == 0 || alpha > 254) {
+    free(buf);
+    return false;
+  }
+  data_ = buf;
+  size_ = size;
+  alpha_count_ = alpha;
+  node_count_ = nodes;
+  exc_count_ = exc;
+  alphabet_ = buf + kHeaderSize;
+  nodes_ = alphabet_ + (size_t)alpha * 4;
+  pool_ = nodes_ + (size_t)nodes * kNodeSize;
+  exc_offsets_ = pool_ + pool;
+  exc_data_ = exc_offsets_ + (size_t)exc * 4;
+  return true;
+}
+
+int Hyphenator::LetterIndex(uint32_t cp) const {
+  uint32_t lo = 0, hi = alpha_count_;
+  while (lo < hi) {
+    uint32_t mid = (lo + hi) / 2;
+    uint32_t v = RdU32(alphabet_ + (size_t)mid * 4);
+    if (v == cp) return (int)mid + 1;
+    if (v < cp) lo = mid + 1;
+    else hi = mid;
+  }
+  return -1;
+}
+
+bool Hyphenator::LookupException(const uint8_t *letters, size_t n,
+                                 const uint8_t **mask) const {
+  uint32_t lo = 0, hi = exc_count_;
+  while (lo < hi) {
+    uint32_t mid = (lo + hi) / 2;
+    const uint8_t *e = exc_data_ + RdU32(exc_offsets_ + (size_t)mid * 4);
+    size_t elen = e[0];
+    size_t m = elen < n ? elen : n;
+    int c = memcmp(e + 1, letters, m);
+    if (c == 0) c = elen < n ? -1 : (elen > n ? 1 : 0);
+    if (c == 0) {
+      *mask = e + 1 + elen;
+      return true;
+    }
+    if (c < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return false;
+}
+
+bool Hyphenator::Hyphenate(const uint32_t *cps, size_t n,
+                           uint8_t *breaks_out) const {
+  if (!breaks_out) return false;
+  if (n) memset(breaks_out, 0, n);
+  if (!data_ || !cps || n < 2) return false;
+
+  bool any = false;
+  bool has_shy = false;
+  for (size_t i = 0; i < n; ++i) {
+    if (cps[i] == kSoftHyphen) {
+      has_shy = true;
+      break;
+    }
+  }
+  if (has_shy) {
+    for (size_t i = 0; i + 1 < n; ++i) {
+      // A trailing soft hyphen is not a break inside the word.
+      if (cps[i] == kSoftHyphen) {
+        breaks_out[i] = 1;
+        any = true;
+      }
+    }
+    return any;
+  }
+
+  if (n > kMaxWordLength) return false;
+  if (n < (size_t)left_min_ + right_min_) return false;
+
+  // Padded word: '.' letters '.'
+  uint8_t w[kMaxWordLength + 2];
+  w[0] = 0;
+  for (size_t i = 0; i < n; ++i) {
+    uint32_t cp = cps[i];
+    if (cp >= '0' && cp <= '9') return false;
+    int32_t lc = utf8proc_tolower((utf8proc_int32_t)cp);
+    int li = LetterIndex((uint32_t)lc);
+    if (li < 0) return false;
+    w[i + 1] = (uint8_t)li;
+  }
+  w[n + 1] = 0;
+
+  // hv[p] = max pattern value before padded position p; a break after t
+  // letters sits before padded position t + 1.
+  uint8_t hv[kMaxWordLength + 3];
+  memset(hv, 0, n + 3);
+
+  const uint8_t *mask = nullptr;
+  const bool is_exc = LookupException(w + 1, n, &mask);
+  if (is_exc) {
+    for (size_t t = 1; t < n; ++t) {
+      if (mask[t >> 3] & (1u << (t & 7))) hv[t + 1] = 1;
+    }
+  } else {
+    const size_t total = n + 2;
+    for (size_t i = 0; i < total; ++i) {
+      uint32_t node = 0; // root
+      for (size_t j = i; j < total; ++j) {
+        const uint8_t *nd = nodes_ + (size_t)node * kNodeSize;
+        uint32_t count = nd[1];
+        if (count == 0) break;
+        uint32_t child0 = RdU32(nd + 4);
+        uint32_t lo = 0, hi = count;
+        uint8_t ch = w[j];
+        bool found = false;
+        while (lo < hi) {
+          uint32_t mid = (lo + hi) / 2;
+          uint8_t mc = nodes_[((size_t)child0 + mid) * kNodeSize];
+          if (mc == ch) {
+            node = child0 + mid;
+            found = true;
+            break;
+          }
+          if (mc < ch) lo = mid + 1;
+          else hi = mid;
+        }
+        if (!found) break;
+        uint32_t voff = RdU16(nodes_ + (size_t)node * kNodeSize + 2);
+        if (voff) {
+          const uint8_t *v = pool_ + voff;
+          uint32_t vn = v[0];
+          for (uint32_t k = 0; k < vn; ++k) {
+            size_t pos = i + k;
+            if (pos < n + 3 && v[1 + k] > hv[pos]) hv[pos] = v[1 + k];
+          }
+        }
+      }
+    }
+  }
+
+  for (size_t t = left_min_ ? left_min_ : 1; t < n; ++t) {
+    if (n - t < right_min_) break;
+    bool brk = is_exc ? hv[t + 1] != 0 : (hv[t + 1] & 1) != 0;
+    if (brk) {
+      breaks_out[t - 1] = 1;
+      any = true;
+    }
+  }
+  return any;
+}
+
+} // namespace hyphenation

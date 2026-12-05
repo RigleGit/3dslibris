@@ -98,3 +98,9 @@ RomFS for `.cia` builds) includes:
 - **Droid Sans Fallback** (Android Open Source Project): CJK fallback font
   covering Japanese, Korean, and Chinese scripts
   (`DroidSansFallbackFull.ttf`).
+
+## Hyphenation patterns
+
+`sdmc/3ds/3dslibris/hyph/*.hyb` are compiled from the hyph-utf8 TeX patterns
+(MIT, BSD-3-Clause, LPPL or a permissive copy notice depending on language).
+Sources, authors and licence headers: `third_party/hyph-utf8/`.
