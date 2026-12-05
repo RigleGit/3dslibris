@@ -163,6 +163,16 @@ int main() {
   Inputs epub = MkMobi(5 * MiB, 0, true, 512 * MiB);
   epub.format = reflow_open_profile::Epub;
   test::ExpectEq("epub stays safe", Choose(epub).tier == Safe, 1);
+  // One EPUB Step is a spine document: a longer frame budget batches short
+  // documents, and the budget plus a long document's own overrun is bounded
+  // by the Fast tier's own frame budget.
+  test::ExpectEq("epub batches short documents",
+                 Choose(epub).frame_budget_ms > SafeProfile().frame_budget_ms, 1);
+  test::ExpectEq("epub frame budget stays within the fast one",
+                 Choose(epub).frame_budget_ms <= fast.frame_budget_ms, 1);
+  test::ExpectEq("epub keeps the safe batch sizes",
+                 Choose(epub).read_chunk == SafeProfile().read_chunk &&
+                     Choose(epub).page_budget_ms == SafeProfile().page_budget_ms, 1);
 
   // Zero size book never picks Fast.
   test::ExpectEq("empty file is safe", Choose(MkMobi(0, 0, true, 512 * MiB)).tier == Safe, 1);

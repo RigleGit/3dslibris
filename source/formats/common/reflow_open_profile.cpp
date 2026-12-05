@@ -101,8 +101,14 @@ Profile Choose(const Inputs &in) {
   Profile p = SafeProfile();
   p.estimated_peak = EstimateFastPeak(in);
   p.required = RequiredFor(in);
-  if (in.format == Epub)
-    return p; // EPUB keeps its own pipeline; only the tier is reported
+  if (in.format == Epub) {
+    // EPUB keeps its own pipeline; only the tier is reported. Its Step() is
+    // one spine document, usually a few ms, so a longer frame budget batches
+    // short documents instead of presenting a frame after each one. Long
+    // documents still end the frame on their own, as before.
+    p.frame_budget_ms = 45;
+    return p;
+  }
   // Safe does not fit either: MOBI streams its records from the file instead.
   const bool stream = in.format == Mobi && in.file_size && in.free_bytes &&
                       in.free_bytes < RequiredForSafe(in);
