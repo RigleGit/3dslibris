@@ -28,6 +28,7 @@
 #include "book/page.h"
 
 #include "book/book.h"
+#include "shared/perf_turn.h"
 #include "shared/screen_dimensions.h"
 #include "book/inline_image_layout.h"
 #include "book/page_alignment_utils.h"
@@ -1306,19 +1307,30 @@ void Page::DrawState::DrawHighlights() {
 }
 
 void Page::Draw(Text *ts, const Highlight *highlight) {
+  PERF_TURN_COUNT(draws);
+  PERF_TURN_SCOPE(kDraw);
   DrawState draw(*this, ts, highlight);
-  draw.BeginDrawing();
-  draw.DrawTokens();
+  {
+    PERF_TURN_SCOPE(kBegin);
+    draw.BeginDrawing();
+  }
+  {
+    PERF_TURN_SCOPE(kTokens);
+    draw.DrawTokens();
+  }
   cached_inline_link_count_ = (int)rendered_selectables_.size();
   draw.FlushRenderLine("page-end");
   if (draw.in_preformatted_block)
     ts->SetClipToContentEnabled(draw.saved_clip_to_content);
   ts->ClearTextColorOverride();
-  draw.DrawHighlights();
-  ts->SetPixelSize(draw.saved_pixel_size);
-  // Landscape shows the page number in the status HUD instead.
-  if (!orientation_utils::IsLandscape(draw.orientation))
-    DrawNumber(ts, draw.second_screen);
+  {
+    PERF_TURN_SCOPE(kHighNum);
+    draw.DrawHighlights();
+    ts->SetPixelSize(draw.saved_pixel_size);
+    // Landscape shows the page number in the status HUD instead.
+    if (!orientation_utils::IsLandscape(draw.orientation))
+      DrawNumber(ts, draw.second_screen);
+  }
 #ifdef OFFSCREEN
   ts->SetScreen(draw.second_screen);
   ts->CopyScreen(ts->offscreen, ts->screen);

@@ -25,9 +25,52 @@
 #include "library/browser_warmup_utils.h"
 #include "shared/debug_runtime_mode.h"
 #include "shared/mcp_input_mailbox.h"
+#include "shared/perf_turn.h"
+#ifdef DSLIBRIS_DEBUG
+#include <malloc.h>
+#include <string.h>
+#endif
 #include "settings/prefs.h"
 
 MainLoopController::MainLoopController(App &app) : app_(app) {}
+
+
+#ifdef DSLIBRIS_PERF_TURN
+namespace {
+unsigned long long PerfUs(u64 ticks) {
+  return ticks * 1000000ull / SYSCLOCK_ARM11;
+}
+
+// One unbuffered line per frame that drew or presented a book page.
+void EmitPerfTurn(App &app, AppMode mode, u64 vblank_ticks, u64 frame_ticks) {
+  perf_turn::Counters &c = perf_turn::C();
+  static unsigned s_lines = 0;
+  if (!(c.draws || (mode == AppMode::Book && c.t[perf_turn::kSwap])))
+    return;
+  Book *book = app.GetCurrentBook();
+  char heap[48] = "";
+  if ((s_lines++ % 25u) == 0u)
+    snprintf(heap, sizeof(heap), " heap_used=%d heap_free=%d",
+             (int)mallinfo().uordblks, (int)osGetMemRegionFree(MEMREGION_ALL));
+  DBG_LOGF(&app,
+           "PERF_TURN t=%llu pos=%d vb=%llu frame=%llu handle=%llu pump=%llu setpos=%llu "
+           "draw=%llu begin=%llu tokens=%llu hl=%llu trim=%llu gmiss=%llu "
+           "status=%llu blit=%llu flush=%llu swap=%llu draws=%u hit=%u miss=%u "
+           "ft=%u readB=%llu resB=%llu%s",
+           (unsigned long long)osGetTime(), book ? book->GetPosition() : -1,
+           PerfUs(vblank_ticks),
+           PerfUs(frame_ticks), PerfUs(c.t[perf_turn::kHandle]),
+           PerfUs(c.t[perf_turn::kPump]), PerfUs(c.t[perf_turn::kSetPos]),
+           PerfUs(c.t[perf_turn::kDraw]), PerfUs(c.t[perf_turn::kBegin]),
+           PerfUs(c.t[perf_turn::kTokens]), PerfUs(c.t[perf_turn::kHighNum]),
+           PerfUs(c.t[perf_turn::kTrim]), PerfUs(c.t[perf_turn::kGlyphMiss]),
+           PerfUs(c.t[perf_turn::kStatus]), PerfUs(c.t[perf_turn::kBlit]),
+           PerfUs(c.t[perf_turn::kFlush]), PerfUs(c.t[perf_turn::kSwap]),
+           c.draws, c.glyph_hit, c.glyph_miss, c.ft_loads, c.read_bytes,
+           c.resident_bytes, heap);
+}
+} // namespace
+#endif
 
 int MainLoopController::RunMainLoop()
 {
@@ -93,7 +136,15 @@ int MainLoopController::RunMainLoop()
       lifecycle_log_budget--;
     }
 #endif
+#ifdef DSLIBRIS_PERF_TURN
+    const u64 perf_vb_begin = perf_turn::Now();
+#endif
     gspWaitForVBlank(); // Sync with display refresh to avoid tearing and control frame timing.
+#ifdef DSLIBRIS_PERF_TURN
+    const u64 perf_frame_begin = perf_turn::Now();
+    const u64 perf_vb_ticks = perf_frame_begin - perf_vb_begin;
+    memset(&perf_turn::C(), 0, sizeof(perf_turn::Counters));
+#endif
 #ifdef DSLIBRIS_DEBUG
     if (lifecycle_log_budget > 0)
     {
@@ -160,17 +211,31 @@ int MainLoopController::RunMainLoop()
     uint64_t browser_input_ms = 0;
     uint64_t browser_warmup_ms = 0;
 #endif
-    if(app_.PumpReaderPageCache(input)) {
+    bool perf_pumped;
+    {
+      PERF_TURN_SCOPE(kPump);
+      perf_pumped = app_.PumpReaderPageCache(input);
+    }
+    if(perf_pumped) {
       app_.PresentIfDirty();
+#ifdef DSLIBRIS_PERF_TURN
+      EmitPerfTurn(app_, input_mode, perf_vb_ticks, perf_turn::Now() - perf_frame_begin);
+#endif
       continue;
     }
     switch (app_.GetMode())
     {
     case AppMode::Book:
-      app_.HandleEventInBook(input);
+      {
+        PERF_TURN_SCOPE(kHandle);
+        app_.HandleEventInBook(input);
+      }
       // Present the page and its HUD together. Painting the HUD first marks
       // the retained preview dirty before each pan and then gets erased by it.
-      app_.UpdateStatus();
+      {
+        PERF_TURN_SCOPE(kStatus);
+        app_.UpdateStatus();
+      }
       break;
 
     case AppMode::Opening:
@@ -209,7 +274,8 @@ int MainLoopController::RunMainLoop()
       {
         heap_log_countdown = 300; // ~5 seconds at 60fps
         app_.PrintStatus(std::string("MEM heap_free=") +
-                         std::to_string((int)osGetMemRegionFree(MEMREGION_ALL)));
+                         std::to_string((int)osGetMemRegionFree(MEMREGION_ALL)) +
+                         " heap_used=" + std::to_string((int)mallinfo().uordblks));
       }
 #endif
       break;
@@ -287,7 +353,8 @@ int MainLoopController::RunMainLoop()
     {
       app_.PresentIfDirty();
     }
-#ifdef DSLIBRIS_DEBUG
+#ifdef DSLIBRIS_PERF_TURN
+    EmitPerfTurn(app_, input_mode, perf_vb_ticks, perf_turn::Now() - perf_frame_begin);
     const uint64_t input_elapsed_ms = osGetTime() - input_started_ms;
     if (input_elapsed_ms >= 32 && input_mode == AppMode::Browser)
       DBG_LOGF(&app_, "TIMING: ui_frame mode=%d ms=%llu keys=%lu held=%lu browser_input_ms=%llu browser_warmup_ms=%llu browser_draw_present_ms=%llu",

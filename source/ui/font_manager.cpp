@@ -1,3 +1,4 @@
+#include "shared/perf_turn.h"
 #include "ui/font_manager.h"
 
 #include FT_SIZES_H
@@ -357,6 +358,9 @@ void FontManager::ReportFace(FT_Face face) {
 }
 
 int FontManager::CacheGlyph(u32 ucs, FT_Face face) {
+  PERF_TURN_SCOPE(kGlyphMiss);
+  PERF_TURN_COUNT(glyph_miss);
+  PERF_TURN_COUNT(ft_loads);
   EnsureFacePixelSize(face);
   Cache *face_cache = GetFaceCache(face);
   if (!face || !face_cache)
@@ -431,6 +435,7 @@ FT_GlyphSlot FontManager::GetGlyph(u32 ucs, int flags, FT_Face face) {
       const u32 key = GlyphCacheKey(ucs, face);
       FT_GlyphSlot glyph = primary_cache->FindGlyph(ucs, key);
       if (glyph) {
+        PERF_TURN_COUNT(glyph_hit);
         if (parent->tr)
           parent->tr->SetHit(true);
         primary_cache->lru.Touch(key);
@@ -474,6 +479,7 @@ FT_GlyphSlot FontManager::GetGlyph(u32 ucs, int flags, FT_Face face) {
   const u32 cache_key = GlyphCacheKey(ucs, face);
   FT_GlyphSlot glyph = face_cache->FindGlyph(ucs, cache_key);
   if (glyph) {
+    PERF_TURN_COUNT(glyph_hit);
     if (parent->tr)
       parent->tr->SetHit(true);
     face_cache->lru.Touch(cache_key);
@@ -590,6 +596,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
       needs_fallback = true;
     } else {
       FONT_ADVANCE_COUNT(loads);
+      PERF_TURN_COUNT(ft_loads);
 #ifdef DSLIBRIS_DEBUG
       const u64 advance_load_begin = osGetTime();
 #endif
@@ -620,6 +627,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
       needs_fallback = true;
     } else {
       FONT_ADVANCE_COUNT(loads);
+      PERF_TURN_COUNT(ft_loads);
 #ifdef DSLIBRIS_DEBUG
       const u64 advance_load_begin = osGetTime();
 #endif
@@ -648,6 +656,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
         SetFacePixelSize(fb, face->size->metrics.y_ppem);
 #ifdef ADVANCE_NO_CACHE
         FONT_ADVANCE_COUNT(loads);
+        PERF_TURN_COUNT(ft_loads);
 #ifdef DSLIBRIS_DEBUG
       const u64 advance_load_begin = osGetTime();
 #endif
@@ -670,6 +679,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
         }
 
         FONT_ADVANCE_COUNT(loads);
+        PERF_TURN_COUNT(ft_loads);
 #ifdef DSLIBRIS_DEBUG
       const u64 advance_load_begin = osGetTime();
 #endif

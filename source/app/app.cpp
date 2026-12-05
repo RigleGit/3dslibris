@@ -13,6 +13,7 @@
 */
 
 #include "app/app.h"
+#include "shared/perf_turn.h"
 #include "shared/cache_io_probe.h"
 #ifdef DSLIBRIS_CACHE_IO_PROBE
 #include "reader/app_book_internal.h"
@@ -275,7 +276,11 @@ bool App::PresentIfDirty()
   const bool measure_present = fixed_perf::NeedsPresentationTiming();
   uint64_t perf_phase = measure_present ? fixed_perf::Now() : 0;
   const bool had_dirty = ts->HasDirtyScreens();
-  const bool wrote = ts->BlitToFramebuffer() || fixed_layout_gpu::NeedsPresent(ts.get());
+  bool wrote;
+  {
+    PERF_TURN_SCOPE(kBlit);
+    wrote = ts->BlitToFramebuffer() || fixed_layout_gpu::NeedsPresent(ts.get());
+  }
   if (measure_present)
     fixed_perf::ViewStage("present.framebuffer_copy",
                           fixed_perf::Now() - perf_phase, wrote ? 1 : 0);
@@ -289,8 +294,11 @@ bool App::PresentIfDirty()
     // A GPU draw ends with the SDK's full Linear flush, including CPU bottom
     // writes. Retained-target transfers and software-only frames still need it.
     const bool gpu_will_draw = fixed_layout_gpu::WillDraw(ts.get());
-    if (!gpu_will_draw)
-      gfxFlushBuffers();
+    {
+      PERF_TURN_SCOPE(kFlush);
+      if (!gpu_will_draw)
+        gfxFlushBuffers();
+    }
     const bool gpu_wrote = fixed_layout_gpu::Present(ts.get());
     if (gpu_will_draw && !gpu_wrote)
       gfxFlushBuffers(); // FrameBegin failure must still present coherent CPU UI.
@@ -298,7 +306,10 @@ bool App::PresentIfDirty()
       fixed_perf::ViewStage("present.flush", fixed_perf::Now() - perf_phase);
       perf_phase = fixed_perf::Now();
     }
-    gfxSwapBuffers();
+    {
+      PERF_TURN_SCOPE(kSwap);
+      gfxSwapBuffers();
+    }
     if (measure_present)
       fixed_perf::ViewStage("present.swap", fixed_perf::Now() - perf_phase);
     fixed_perf::Presented();

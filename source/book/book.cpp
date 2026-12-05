@@ -11,6 +11,7 @@
     - Page ownership/lifetime and parser integration points.
 */
 
+#include "shared/perf_turn.h"
 #include "book/book.h"
 #include "shared/string_utils.h"
 #include "shared/path_constants.h"
@@ -800,6 +801,7 @@ void Book::SetPage(u16 index) {
 }
 
 void Book::SetPosition(int pos) {
+  PERF_TURN_SCOPE(kSetPos);
   const int prev = position;
   const int next = ClampPositionToPageCount(pos, GetPageCount());
   if (reflow_cache_reader_ && reflow_cache_reader_->HasIndex() &&
@@ -982,8 +984,14 @@ unsigned Book::ReflowPageLinkCount(unsigned page) {
                                  : 0;
 }
 void Book::TrimReflowPageCache() {
-  if (reflow_cache_reader_)
+  PERF_TURN_SCOPE(kTrim);
+  if (reflow_cache_reader_) {
     reflow_cache_reader_->FrameEnd();
+#ifdef DSLIBRIS_PERF_TURN
+    perf_turn::C().read_bytes = reflow_cache_reader_->BytesRead();
+    perf_turn::C().resident_bytes = reflow_cache_reader_->ResidentBytes();
+#endif
+  }
 }
 int Book::AdvanceReflowPageCache() {
   if (!reflow_cache_reader_)

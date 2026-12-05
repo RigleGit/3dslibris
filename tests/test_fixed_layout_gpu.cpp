@@ -19,6 +19,7 @@ struct App {
   std::unique_ptr<Text> ts{new Text};
   bool PresentIfDirty();
 };
+#define PERF_TURN_SCOPE(slot) ((void)0)
 #include "gpu_present_under_test.inc"
 using namespace fixed_layout_gpu;
 int main(int argc, char **argv) {
