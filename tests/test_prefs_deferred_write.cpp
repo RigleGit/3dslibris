@@ -354,6 +354,16 @@ static void TestParagraphPreferenceContracts() {
   WriteXml("<dslibris><paragraph spacing=\"1\"/></dslibris>");
   App legacy; legacy.ts.reset(new Text()); Prefs legacy_prefs(&legacy);
   assert(legacy_prefs.Read() == 0 && legacy.reader_layout.text_align_mode == 0);
+  // Hyphenation: default on, absent keeps it on, explicit 0/1 round-trips.
+  assert(legacy.reader_layout.hyphenation);
+  for (int on = 0; on < 2; ++on) {
+    WriteXml(std::string("<dslibris><paragraph hyphenation=\"") + std::to_string(on) + "\"/></dslibris>");
+    App h; h.ts.reset(new Text()); Prefs h_prefs(&h);
+    assert(h_prefs.Read() == 0 && h.reader_layout.hyphenation == (on != 0));
+    assert(h_prefs.Write() == 0);
+    App h2; h2.ts.reset(new Text()); Prefs h2_prefs(&h2);
+    assert(h2_prefs.Read() == 0 && h2.reader_layout.hyphenation == (on != 0));
+  }
   puts("PASS: paragraph defaults, byte conversion, limits, legacy migration and save/read");
 }
 

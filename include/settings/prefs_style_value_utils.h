@@ -19,6 +19,7 @@ struct ParagraphPreferences {
   bool publisher_horizontal_margins;
   bool line_spacing_specified;
   int text_align_mode;
+  bool hyphenation;
 };
 
 ParagraphPreferences ParseParagraphPreferences(

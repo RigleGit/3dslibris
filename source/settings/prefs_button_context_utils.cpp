@@ -20,6 +20,9 @@ int PrefsButtonIndexForAction(int action) {
   // General page 2 only; library sort lives on page 0 and sets its own labels.
   if (action == PREFS_ACTION_CONTROL_SCHEME_LANDSCAPE)
     return PREFS_BUTTON_LIBRARY_SORT;
+  // Global options page 3 only; library view lives on page 0.
+  if (action == PREFS_ACTION_HYPHENATION)
+    return PREFS_BUTTON_LIBRARY_VIEW;
   return action >= 0 && action < PREFS_BUTTON_COUNT ? action : -1;
 }
 
@@ -49,6 +52,7 @@ static const int kGeneralExtraButtons[] = {
 static const int kGeneralMoreButtons[] = {
     PREFS_BUTTON_CIRCLE_PAD_PAGE_TURN,
     PREFS_BUTTON_TEXT_ALIGN,
+    PREFS_ACTION_HYPHENATION,
     PREFS_BUTTON_RESET_DEFAULTS,
     PREFS_BUTTON_CLEAR_CACHE,
 };

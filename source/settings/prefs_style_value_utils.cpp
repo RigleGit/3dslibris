@@ -49,6 +49,9 @@ ParagraphPreferences ParseParagraphPreferences(
       current.publisher_block_margins = atoi(attributes[i + 1]) != 0;
     if (!strcmp(attributes[i], "textAlign"))
       current.text_align_mode = ClampTextAlignMode(atoi(attributes[i + 1]));
+    // Absent in configs written before hyphenation existed: keeps `current`.
+    if (!strcmp(attributes[i], "hyphenation"))
+      current.hyphenation = atoi(attributes[i + 1]) != 0;
   }
   // Old configs used block margins for both axes. Explicit -1 continues to
   // convert to true for the global boolean, as the existing reader did.

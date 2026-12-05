@@ -59,6 +59,7 @@ static void ApplyParagraphPreferences(
   app->reader_layout.publisher_block_margins = values.publisher_block_margins;
   app->reader_layout.publisher_horizontal_margins = values.publisher_horizontal_margins;
   app->reader_layout.text_align_mode = values.text_align_mode;
+  app->reader_layout.hyphenation = values.hyphenation;
 }
 
 }
@@ -129,7 +130,7 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
         app->reader_layout.paragraph_spacing, app->reader_layout.paragraph_indent, app->reader_layout.line_spacing,
         app->reader_layout.publisher_text_indent, app->reader_layout.publisher_block_margins,
         app->reader_layout.publisher_horizontal_margins, false,
-        app->reader_layout.text_align_mode};
+        app->reader_layout.text_align_mode, app->reader_layout.hyphenation};
     const settings::ParagraphPreferences values =
         settings::ParseParagraphPreferences(attr, current);
     ApplyParagraphPreferences(app, ts, values);
@@ -757,12 +758,13 @@ int Prefs::Write() {
           font_mono_bolditalic.c_str(), fallback1.c_str(), fallback2.c_str(),
           fallback3.c_str(), fallback4.c_str());
   fprintf(fp,
-          "\t<paragraph indent=\"%d\" spacing=\"%d\" lineSpacing=\"%d\" publisherTextIndent=\"%d\" publisherBlockMargins=\"%d\" publisherHorizontalMargins=\"%d\" textAlign=\"%d\" />\n",
+          "\t<paragraph indent=\"%d\" spacing=\"%d\" lineSpacing=\"%d\" publisherTextIndent=\"%d\" publisherBlockMargins=\"%d\" publisherHorizontalMargins=\"%d\" textAlign=\"%d\" hyphenation=\"%d\" />\n",
           app->reader_layout.paragraph_indent, app->reader_layout.paragraph_spacing, app->reader_layout.line_spacing,
           app->reader_layout.publisher_text_indent ? 1 : 0,
           app->reader_layout.publisher_block_margins ? 1 : 0,
           app->reader_layout.publisher_horizontal_margins ? 1 : 0,
-          app->reader_layout.text_align_mode);
+          app->reader_layout.text_align_mode,
+          app->reader_layout.hyphenation ? 1 : 0);
   fprintf(fp, "\t<books reopen=\"%d\">\n", app->reopen);
 
   // Merge the visible folder into the complete state loaded from disk. Browser

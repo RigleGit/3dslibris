@@ -274,6 +274,15 @@ static void TogglePublisherHorizontalMarginsSetting(App *app, Book *book,
     app->prefs->RequestWrite();
 }
 
+static void ToggleHyphenationSetting(App *app) {
+  if (!app)
+    return;
+  app->reader_layout.hyphenation = !app->reader_layout.hyphenation;
+  app->MarkBookLayoutDirty();
+  if (app->prefs)
+    app->prefs->RequestWrite();
+}
+
 static void CycleTextAlignSetting(App *app, Book *book, bool is_book_ctx) {
   if (!app)
     return;
@@ -1159,6 +1168,11 @@ void SettingsController::PrefsRefreshButton(int index) {
         book ? book->GetStyleTextAlignOverride() : -1,
         app_.reader_layout.text_align_mode));
     break;
+  case PREFS_ACTION_HYPHENATION:
+    button.SetLabel1(std::string("hyphenation"));
+    button.SetLabel2(app_.reader_layout.hyphenation ? std::string("on")
+                                                    : std::string("off"));
+    break;
   case PREFS_BUTTON_PUBLISHER_HORIZONTAL_MARGINS:
     button.SetLabel1(
         std::string("publisher sides"));
@@ -1244,6 +1258,7 @@ void SettingsController::ResetToDefaults() {
   app_.reader_layout.publisher_block_margins = true;
   app_.reader_layout.publisher_horizontal_margins = true;
   app_.reader_layout.text_align_mode = 0;
+  app_.reader_layout.hyphenation = true;
   if (app_.reader_layout.orientation != orientation_utils::ORIENT_TURNED_LEFT)
     app_.SetOrientation(orientation_utils::ORIENT_TURNED_LEFT);
   // Keep App::colorMode (gradients, menus) in step with Text and the button skin.
@@ -1440,6 +1455,13 @@ void SettingsController::PrefsHandlePress() {
   if (selected_button == PREFS_BUTTON_TEXT_ALIGN) {
     CycleTextAlignSetting(&app_, book, is_book_ctx);
     PrefsRefreshButton(PREFS_BUTTON_TEXT_ALIGN);
+    app_.MarkPrefsDirty();
+    return;
+  }
+
+  if (selected_button == PREFS_ACTION_HYPHENATION) {
+    ToggleHyphenationSetting(&app_);
+    PrefsRefreshButton(PREFS_ACTION_HYPHENATION);
     app_.MarkPrefsDirty();
     return;
   }

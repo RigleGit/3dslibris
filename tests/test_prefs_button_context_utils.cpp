@@ -231,13 +231,20 @@ int main() {
     page.page = 3;
     test::ExpectTrue("Circle Pad remains a global option",
                      HasButton(page, PREFS_BUTTON_CIRCLE_PAD_PAGE_TURN));
+    test::ExpectTrue("hyphenation is a global option with its own action id",
+                     HasButton(page, PREFS_ACTION_HYPHENATION));
+    test::ExpectEq("hyphenation borrows an off-page visual button",
+                   settings::PrefsButtonIndexForAction(PREFS_ACTION_HYPHENATION),
+                   PREFS_BUTTON_LIBRARY_VIEW);
+    test::ExpectTrue("page 3 stays within eight rows",
+                     settings::PrefsPageButtonCount(page) <= 8);
     test::ExpectTrue("global options keep reset and cache cleanup",
                      HasButton(page, PREFS_BUTTON_RESET_DEFAULTS) &&
                      HasButton(page, PREFS_BUTTON_CLEAR_CACHE));
     test::ExpectTrue("text alignment is a global option",
                      HasButton(page, PREFS_BUTTON_TEXT_ALIGN));
     test::ExpectEq("fourth page row count",
-                   settings::PrefsPageButtonCount(page), 4);
+                   settings::PrefsPageButtonCount(page), 5);
     // Eight rows use 36px pitch (34px boxes hold two 12px lines).
     test::ExpectEq("eight rows pitch", settings::PrefsRowPitch(8), 36);
     test::ExpectEq("seven rows pitch", settings::PrefsRowPitch(7), 38);
