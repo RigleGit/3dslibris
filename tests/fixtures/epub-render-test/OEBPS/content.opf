@@ -48,6 +48,7 @@
     <item id="ch29" href="text/chapter-29-justify.xhtml" media-type="application/xhtml+xml"/>
     <item id="ch30" href="text/chapter-30-colors.xhtml" media-type="application/xhtml+xml"/>
     <item id="ch31" href="text/chapter-31-composition.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch32" href="text/chapter-32-footnotes.xhtml" media-type="application/xhtml+xml"/>
   </manifest>
 
   <spine toc="ncx">
@@ -85,6 +86,7 @@
     <itemref idref="ch29"/>
     <itemref idref="ch30"/>
     <itemref idref="ch31"/>
+    <itemref idref="ch32"/>
   </spine>
 
   <guide>
