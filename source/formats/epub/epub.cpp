@@ -49,6 +49,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "formats/common/book_error.h"
 #include "formats/common/xml_parse_utils.h"
 #include "formats/epub/epub_page_cache.h"
+#include "formats/epub/epub_relayout_memo_utils.h"
+#include "formats/common/cache_memory_utils.h"
 #include "settings/prefs.h"
 #include "formats/epub/epub_cover.h"
 #include "formats/epub/epub_limits.h"
@@ -279,12 +281,10 @@ static int ParseEpubSpineDocuments(
 #endif
       work.inline_zip =
           book->GetEbookImagesEnabled() ? unzOpen(archive_path.c_str()) : NULL;
-      work.css_zip = unzOpen(archive_path.c_str());
     }
     work.initialized = true;
   }
   book->SetInlineImageProbeZip(work.inline_zip);
-  unzFile css_scan_uf = work.css_zip;
   int &chapter_num = work.chapter;
   size_t &spine_doc_index = work.document;
 #ifdef DSLIBRIS_DEBUG
@@ -329,6 +329,16 @@ static int ParseEpubSpineDocuments(
       rc = unzOpenCurrentFile(uf);
       if (rc != UNZ_OK)
         break;
+      // The stylesheet handle is only needed when this document's CSS sources
+      // are not known yet; a relayout that reuses them never opens it.
+      if (!work.css_zip && parsedata->css_sources_by_doc.find(path) ==
+                               parsedata->css_sources_by_doc.end()) {
+#ifdef DSLIBRIS_DEBUG
+        epub_parse_perf::ScopedTime perf_zip_open_ms(&epub_parse_perf::Snapshot::zip_open_ms);
+#endif
+        work.css_zip = unzOpen(archive_path.c_str());
+      }
+      unzFile css_scan_uf = work.css_zip;
       parsedata->docpath = path;
       parsedata->archive_path = archive_path;
       const int parse_rc = epub_parse_currentfile(
@@ -718,6 +728,53 @@ namespace {
 size_t g_page_release_threshold_for_test = 0;
 } // namespace
 
+namespace {
+// Layout-independent results of the last prepared EPUB, kept across a relayout
+// of the same file (see epub_relayout_memo_utils.h).
+struct RelayoutMemo {
+  epub_relayout_memo::Identity id;
+  epub_data_t data;
+  std::string folder;
+  epub_zip_utils::ZipEntryIndex zip_index;
+  epub_relayout_memo::TocMemo toc;
+  epub_relayout_memo::ImageMap images;
+  RelayoutMemo() : data() {}
+  ~RelayoutMemo() { epub_data_delete(&data); }
+};
+size_t EstimateRelayoutMemo(const RelayoutMemo &m) {
+  size_t bytes = sizeof(RelayoutMemo) + m.folder.capacity();
+  const epub_data_t &d = m.data;
+  for (const epub_item *item : d.manifest)
+    if (item)
+      bytes += sizeof(epub_item) + 32 + item->id.capacity() +
+               item->href.capacity() + item->media_type.capacity() +
+               item->properties.capacity();
+  for (const epub_itemref *ref : d.spine)
+    if (ref)
+      bytes += sizeof(epub_itemref) + 32 + ref->idref.capacity();
+  bytes += d.rootfile.capacity() + d.title.capacity() + d.creator.capacity() +
+           d.series.capacity() + d.language.capacity() +
+           d.publisher.capacity() + d.published.capacity() +
+           d.subjects.capacity() + d.description.capacity() +
+           d.coverid.capacity() + d.tocid.capacity() + d.navid.capacity();
+  for (const auto &doc : d.css_sources_by_doc) {
+    bytes += 64 + doc.first.capacity();
+    for (const std::string &key : doc.second)
+      bytes += 32 + key.capacity();
+  }
+  for (const auto &sheet : d.css_class_map_by_path) {
+    bytes += 64 + sheet.first.capacity();
+    for (const auto &rule : sheet.second)
+      bytes += 32 + rule.first.capacity() +
+               sizeof(epub_css_class_map::CssClassMargins);
+  }
+  for (const auto &entry : m.zip_index.offset_by_key)
+    bytes += 48 + entry.first.capacity();
+  return bytes + epub_relayout_memo::EstimateToc(m.toc) +
+         epub_relayout_memo::EstimateImages(m.images);
+}
+} // namespace
+
 struct Preparation::State {
   Book *book;
   std::string source, path, folder;
@@ -752,6 +809,10 @@ struct Preparation::State {
   unsigned unreleased_from;
   size_t written_bytes;
   u64 started, parse_ms, cache_ms;
+  epub_relayout_memo::Identity identity;
+  epub_relayout_memo::ImageMap images;
+  epub_relayout_memo::TocMemo toc_memo;
+  bool memo_reused;
 #ifdef DSLIBRIS_DEBUG
   u64 last_step_end_ms = 0;
 #endif
@@ -761,8 +822,10 @@ struct Preparation::State {
         persistence_failed(false), writer_open(false), migration(false),
         before(0), range(0), residency_budget(0), resident(false),
         released(false), reopened(false), unreleased_from(0), written_bytes(0),
-        started(osGetTime()), parse_ms(0), cache_ms(0) {}
+        started(osGetTime()), parse_ms(0), cache_ms(0), memo_reused(false) {}
   ~State() {
+    if (epub_relayout_memo::ActiveImages() == &images)
+      epub_relayout_memo::ActiveImages() = NULL;
     if (book)
       book->SetInlineImageProbeZip(NULL);
     if (zip)
@@ -825,6 +888,60 @@ struct Preparation::State {
     phase = Cache;
     return result = Pending;
   }
+  // Reuse the package, CSS maps, ZIP offsets, TOC entries and image
+  // dimensions of the last prepared copy of this very file (same path, size
+  // and mtime). Anything else drops the slot.
+  bool TakeMemo() {
+    std::shared_ptr<void> held;
+    held.swap(epub_relayout_memo::Slot());
+    epub_relayout_memo::SlotBytes() = 0;
+    RelayoutMemo *m = static_cast<RelayoutMemo *>(held.get());
+    if (!m || !m->id.Matches(identity))
+      return false;
+    std::swap(data, m->data);
+    folder.swap(m->folder);
+    std::swap(spine.zip_index, m->zip_index);
+    std::swap(toc_memo, m->toc);
+    images.swap(m->images);
+    data.book = book;
+    memo_reused = true;
+    DBG_LOGF(deps.reporter, "EPUB relayout memo: reused css_docs=%u zip=%u toc=%u images=%u",
+             (unsigned)data.css_sources_by_doc.size(),
+             (unsigned)spine.zip_index.offset_by_key.size(),
+             (unsigned)toc_memo.entries.size(), (unsigned)images.size());
+    return true;
+  }
+  // Keep the parse-time results for a later relayout, within the byte budget.
+  void StashMemo() {
+    if (epub_relayout_memo::ActiveImages() == &images)
+      epub_relayout_memo::ActiveImages() = NULL;
+    if (cached || !spine.done || !identity.Valid())
+      return;
+    std::shared_ptr<RelayoutMemo> m(new (std::nothrow) RelayoutMemo);
+    if (!m)
+      return;
+    m->id = identity;
+    std::swap(m->data, data);
+    m->folder.swap(folder);
+    std::swap(m->zip_index, spine.zip_index);
+    std::swap(m->toc, toc_memo);
+    m->images.swap(images);
+    const size_t bytes = EstimateRelayoutMemo(*m);
+    if (!epub_relayout_memo::WithinBudget(
+            bytes, epub_relayout_memo::ByteBudget(residency_budget)) ||
+        !cache_memory::HasHeadroom(bytes, 1024u * 1024u)) {
+      DBG_LOGF(deps.reporter, "EPUB relayout memo: dropped estimate=%u budget=%u",
+               (unsigned)bytes,
+               (unsigned)epub_relayout_memo::ByteBudget(residency_budget));
+      return;
+    }
+    DBG_LOGF(deps.reporter, "EPUB relayout memo: kept estimate=%u budget=%u reused=%u",
+             (unsigned)bytes,
+             (unsigned)epub_relayout_memo::ByteBudget(residency_budget),
+             memo_reused ? 1u : 0u);
+    epub_relayout_memo::Slot() = m;
+    epub_relayout_memo::SlotBytes() = bytes;
+  }
   bool StartWriter() {
     writer_open = writer.Begin(book, path);
     if (!writer_open) {
@@ -878,6 +995,14 @@ bool Preparation::Begin(Book *book, const std::string &source,
   }
   book->PrepareForOpen();
   book->CaptureEbookImageSetting();
+  {
+    struct stat st;
+    if (paths::StatWithMtime(source.c_str(), &st)) {
+      s.identity.path = source;
+      s.identity.size = (long long)st.st_size;
+      s.identity.mtime = (long long)st.st_mtime;
+    }
+  }
   s.deps = BuildEpubDeps(book);
   const auto &l = s.deps.layout;
   const auto params = page_cache_utils::BuildLayoutParams(
@@ -968,6 +1093,8 @@ void Preparation::Cancel() {
   if (!state_)
     return;
   State &s = *state_;
+  if (epub_relayout_memo::ActiveImages() == &s.images)
+    epub_relayout_memo::ActiveImages() = NULL;
   s.writer.Abort();
   s.loader.Cancel();
   s.book->SetInlineImageProbeZip(NULL);
@@ -1044,13 +1171,18 @@ Preparation::Result Preparation::Step() {
 #ifdef DSLIBRIS_DEBUG
     u64 container = 0, root = 0;
 #endif
+    // Only a fresh parse may reuse the memo; a cache hit that re-reads the
+    // package (empty TOC repair) always parses it again.
     const int rc =
-        LoadEpubPackageForParse(s.zip, s.book, &s.data, &s.folder, false, s.deps
+        (!s.cached && s.TakeMemo())
+            ? 0
+            : LoadEpubPackageForParse(s.zip, s.book, &s.data, &s.folder, false,
+                                      s.deps
 #ifdef DSLIBRIS_DEBUG
-                                ,
-                                &container, &root
+                                      ,
+                                      &container, &root
 #endif
-        );
+              );
     if (rc) {
       if (rc == BOOK_ERR_CANCELLED || ShouldAbortEpubOpen(s.book)) {
         Cancel();
@@ -1073,6 +1205,8 @@ Preparation::Result Preparation::Step() {
       }
     } else {
       s.hrefs = BuildEpubSpineDocumentList(s.data);
+      if (s.identity.Valid())
+        epub_relayout_memo::ActiveImages() = &s.images;
       s.StartWriter();
       s.phase = State::Spine;
     }
@@ -1138,7 +1272,9 @@ Preparation::Result Preparation::Step() {
     if (!s.book->GetPageCount())
       return s.result = Failed;
     ResolveEpubTocFromPackageData(s.zip, s.book, s.data, s.folder,
-                                  s.page_starts, s.deps.reporter);
+                                  s.page_starts, s.deps.reporter,
+                                  &s.toc_memo);
+    s.StashMemo();
     if (s.writer_open && s.writer.Finish())
       s.phase = State::Commit;
     else if (s.released) {

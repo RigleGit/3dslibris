@@ -98,7 +98,7 @@ static bool ResolveTocProxyTarget(
 void ResolveEpubTocFromPackageData(
     unzFile uf, Book *book, epub_data_t &parsedata, const std::string &folder,
     const std::map<std::string, u16> &page_start_by_href,
-    IStatusReporter *reporter) {
+    IStatusReporter *reporter, epub_relayout_memo::TocMemo *toc_memo) {
   if (!epub_limits::kEnableRealTocResolve) {
     if (reporter)
       DBG_LOG(reporter, "EPUB: TOC resolve skipped (safe mode)");
@@ -109,7 +109,17 @@ void ResolveEpubTocFromPackageData(
   if (reporter)
     DBG_LOG(reporter, "EPUB: TOC resolve begin");
 
-  LoadTocEntriesFromPackage(uf, parsedata, folder, &toc_entries, reporter);
+  // The entries are a function of the archive alone, so a relayout of the same
+  // file reuses them; page mapping below still runs on the new layout.
+  if (toc_memo && toc_memo->loaded) {
+    toc_entries = toc_memo->entries;
+  } else {
+    LoadTocEntriesFromPackage(uf, parsedata, folder, &toc_entries, reporter);
+    if (toc_memo) {
+      toc_memo->entries = toc_entries;
+      toc_memo->loaded = true;
+    }
+  }
   if (reporter && !toc_entries.empty())
     LogTocEntrySamples(reporter, "TOC package load", toc_entries, 5);
   if (!toc_entries.empty()) {

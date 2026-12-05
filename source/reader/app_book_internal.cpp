@@ -8,6 +8,7 @@
     No behavior change — bodies are byte-identical to the originals.
 */
 
+#include "formats/epub/epub_relayout_memo_utils.h"
 #include "reader/app_book_internal.h"
 
 #include "app/app.h"
@@ -335,6 +336,8 @@ void DetachCurrentBookForSwitch(App *app, Book *next_book,
   app->SetCurrentBook(NULL);
   app->SetCurrentBookSessionId(0);
   app->SetPdfDeferredReadyAtMs(0);
+  // Retained EPUB relayout results belong to the book being left.
+  epub_relayout_memo::Clear();
   current->Close();
   DBG_LOGF(app, "BOOK switch: current closed current=%s", SafeBookName(current));
 }

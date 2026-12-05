@@ -1,6 +1,7 @@
 #include "shared/path_utils.h"
 #include "formats/common/reflow_preparation.h"
 #include "formats/epub/epub_preparation.h"
+#include "formats/epub/epub_relayout_memo_utils.h"
 #include "formats/common/reflow_block_cache.h"
 #include "formats/common/reflow_open_clock.h"
 #include "formats/common/reflow_open_stats.h"
@@ -331,7 +332,14 @@ bool ReflowPreparation::Begin(Book *book, const std::string &source,
       }
     }
 #endif
-    const unsigned long long headroom = reflow_open_stats::HeapHeadroom();
+    unsigned long long headroom = reflow_open_stats::HeapHeadroom();
+    // Retained EPUB relayout results are only for the same EPUB, and they are
+    // memory the open would otherwise have free: count them back so the tier
+    // choice is the same as without them, and drop them under pressure.
+    if (s.format != reflow_block_cache::Epub ||
+        epub_relayout_memo::UnderMemoryPressure(headroom))
+      epub_relayout_memo::Clear();
+    headroom += epub_relayout_memo::SlotBytes();
     in.free_bytes = headroom;
     s.profile = reflow_open_profile::Choose(in);
 #ifdef DSLIBRIS_DEBUG

@@ -1,3 +1,4 @@
+#include "formats/epub/epub_relayout_memo_utils.h"
 #include "reader/book_switch_utils.h"
 
 #include <cassert>

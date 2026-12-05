@@ -10,6 +10,7 @@
 */
 
 #include "book/book.h"
+#include "formats/epub/epub_relayout_memo_utils.h"
 #include "formats/common/reflow_block_cache.h"
 #include "shared/screen_dimensions.h"
 
@@ -541,6 +542,33 @@ bool Book::EnsureInlineImageMetadata(u16 image_id, InlineImageMetadata *out) {
     entry.source_width = 0;
     entry.source_height = 0;
 
+    // Dimensions are a function of the archive alone: a relayout of the same
+    // file replays them instead of reading each image prefix again.
+    epub_relayout_memo::ImageMap *const probe_memo =
+        epub_relayout_memo::ActiveImages();
+    const std::string original_path = entry.path;
+    const bool memo_eligible =
+        probe_memo && original_path.compare(0, 4, "fb2:") != 0 &&
+        original_path.compare(0, 14, "mobi:recindex:") != 0;
+    if (memo_eligible) {
+      const epub_relayout_memo::ImageMap::const_iterator hit =
+          probe_memo->find(original_path);
+      if (hit != probe_memo->end()) {
+        entry.metadata_probed = true;
+        entry.metadata_ok = true;
+        entry.source_width = hit->second.width;
+        entry.source_height = hit->second.height;
+        if (!hit->second.resolved_path.empty())
+          entry.path = hit->second.resolved_path;
+        if (out) {
+          out->width = entry.source_width;
+          out->height = entry.source_height;
+          out->ok = true;
+        }
+        return true;
+      }
+    }
+
     const std::string &image_path = entry.path;
     image_memory::Bytes compressed;
     std::string resolved_path;
@@ -625,6 +653,13 @@ bool Book::EnsureInlineImageMetadata(u16 image_id, InlineImageMetadata *out) {
         if (!resolved_path.empty() &&
             resolved_path.compare(0, 5, "data:") != 0) {
           entry.path = resolved_path;
+        }
+        if (memo_eligible) {
+          epub_relayout_memo::ImageProbe &stored = (*probe_memo)[original_path];
+          stored.width = info_w;
+          stored.height = info_h;
+          stored.resolved_path = entry.path == original_path ? std::string()
+                                                             : entry.path;
         }
       }
     }

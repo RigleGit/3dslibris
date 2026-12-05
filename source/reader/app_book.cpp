@@ -11,6 +11,7 @@
     - Applies 3DS input mapping and draw/status refresh synchronization.
 */
 
+#include "formats/epub/epub_relayout_memo_utils.h"
 #include "app/app.h"
 #include "app/reader_controller.h"
 #include "reader/search_session.h"
@@ -799,6 +800,8 @@ void ReaderController::CloseBook(bool persist_progress)
     preparation_->Cancel();
     preparation_.reset();
   }
+  // Back to the library: nothing is kept for a later relayout.
+  epub_relayout_memo::Clear();
   cache_preparing_ = nullptr;
   InvalidateImageViewer();
   InvalidateSearch(true);
