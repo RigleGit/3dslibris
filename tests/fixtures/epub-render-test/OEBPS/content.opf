@@ -46,7 +46,9 @@
     <item id="ch27" href="text/chapter-27-cache-toggle.xhtml" media-type="application/xhtml+xml"/>
     <item id="ch28" href="text/chapter-28-stress-test.xhtml" media-type="application/xhtml+xml"/>
     <item id="ch29" href="text/chapter-29-justify.xhtml" media-type="application/xhtml+xml"/>
-    <item id="ch30" href="text/chapter-30-colors.xhtml" media-type="application/xhtml+xml"/>  </manifest>
+    <item id="ch30" href="text/chapter-30-colors.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch31" href="text/chapter-31-composition.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
 
   <spine toc="ncx">
     <itemref idref="nav"/>
@@ -81,7 +83,9 @@
     <itemref idref="ch27"/>
     <itemref idref="ch28"/>
     <itemref idref="ch29"/>
-    <itemref idref="ch30"/>  </spine>
+    <itemref idref="ch30"/>
+    <itemref idref="ch31"/>
+  </spine>
 
   <guide>
     <reference type="toc" title="Índice" href="nav.xhtml"/>

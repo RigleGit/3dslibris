@@ -168,7 +168,12 @@
     <navPoint id="nav-34" playOrder="34">
       <navLabel><text>Publisher colours</text></navLabel>
       <content src="text/chapter-30-colors.xhtml#qa-colors"/>
-    </navPoint>    <navPoint id="nav-24" playOrder="24">
+    </navPoint>
+    <navPoint id="nav-35" playOrder="35">
+      <navLabel><text>Composición justificada</text></navLabel>
+      <content src="text/chapter-31-composition.xhtml#qa-composition"/>
+    </navPoint>
+    <navPoint id="nav-24" playOrder="24">
       <navLabel><text>Capítulo 20: Listas anidadas</text></navLabel>
       <content src="text/chapter-20-nested-lists.xhtml#capitulo-20"/>
     </navPoint>
