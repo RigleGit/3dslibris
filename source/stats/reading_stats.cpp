@@ -96,7 +96,7 @@ bool ReadWholeFile(const std::string &path, std::string *out) {
 
 uint32_t DayOf(uint32_t wall) { return wall / kSecondsPerDay; }
 
-int YearOfDay(uint32_t day) {
+void CivilFromDay(uint32_t day, int *year, int *month, int *mday) {
   // Howard Hinnant's civil_from_days.
   const int64_t z = (int64_t)day + 719468;
   const int64_t era = z / 146097;
@@ -106,10 +106,53 @@ int YearOfDay(uint32_t day) {
   int64_t y = yoe + era * 400;
   const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
   const int64_t mp = (5 * doy + 2) / 153;
+  const int64_t d = doy - (153 * mp + 2) / 5 + 1;
   const int64_t m = mp < 10 ? mp + 3 : mp - 9;
   if (m <= 2)
     y++;
-  return (int)y;
+  if (year)
+    *year = (int)y;
+  if (month)
+    *month = (int)m;
+  if (mday)
+    *mday = (int)d;
+}
+
+int YearOfDay(uint32_t day) {
+  int y = 0;
+  CivilFromDay(day, &y, NULL, NULL);
+  return y;
+}
+
+void FormatDuration(uint32_t seconds, char *buf, size_t n) {
+  const uint32_t minutes = seconds / 60;
+  if (minutes >= 60)
+    snprintf(buf, n, "%uh %02um", (unsigned)(minutes / 60),
+             (unsigned)(minutes % 60));
+  else if (minutes > 0)
+    snprintf(buf, n, "%um", (unsigned)minutes);
+  else
+    snprintf(buf, n, "<1m");
+}
+
+void FormatDate(uint32_t wall, char *buf, size_t n) {
+  if (wall == 0) {
+    snprintf(buf, n, "-");
+    return;
+  }
+  int y, m, d;
+  CivilFromDay(DayOf(wall), &y, &m, &d);
+  snprintf(buf, n, "%04d-%02d-%02d", y, m, d);
+}
+
+int RemainingMinutes(uint32_t pages, uint32_t seconds_per_page) {
+  if (pages == 0)
+    return 0;
+  if (seconds_per_page == 0)
+    return -1;
+  const uint64_t total = (uint64_t)pages * seconds_per_page;
+  const int64_t minutes = (int64_t)((total + 59) / 60);
+  return minutes < 1 ? 1 : (int)(minutes > 99999 ? 99999 : minutes);
 }
 
 uint32_t FirstDayOfYear(int year) {
@@ -449,6 +492,25 @@ bool Store::Save(const std::string &path, const std::string &temp,
     return false;
   dirty_ = false;
   return true;
+}
+
+ProgressKind ProgressLabel(const Store *store, const char *folder,
+                           const char *filename, char *buf, size_t n) {
+  if (buf && n)
+    buf[0] = 0;
+  if (!store || !buf || n < 6)
+    return kProgressUnknown;
+  const BookStats *b = store->Find(Store::KeyFor(folder, filename));
+  if (!b)
+    return kProgressUnknown;
+  if (b->finished) {
+    snprintf(buf, n, "Done");
+    return kProgressDone;
+  }
+  if (b->progress_permille == 0)
+    return kProgressUnknown;
+  snprintf(buf, n, "%u%%", (unsigned)(b->progress_permille / 10));
+  return kProgressPercent;
 }
 
 SessionTracker::SessionTracker(Store *store)

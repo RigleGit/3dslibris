@@ -259,6 +259,30 @@ static void TestAggregates() {
   test::ExpectEqU("finished total", s.BooksFinishedTotal(), 2);
 }
 
+static void TestFormatting() {
+  char b[32];
+  FormatDate(20792u * kDay + 5, b, sizeof(b));
+  test::ExpectStrEq("date", b, "2026-12-05");
+  FormatDate(20454u * kDay, b, sizeof(b));
+  test::ExpectStrEq("jan 1", b, "2026-01-01");
+  FormatDate(20453u * kDay + 86399, b, sizeof(b));
+  test::ExpectStrEq("dec 31", b, "2025-12-31");
+  FormatDate(951782400u, b, sizeof(b));  // 2000-02-29
+  test::ExpectStrEq("leap day", b, "2000-02-29");
+  FormatDate(0, b, sizeof(b));
+  test::ExpectStrEq("none", b, "-");
+  FormatDuration(30, b, sizeof(b));
+  test::ExpectStrEq("under a minute", b, "<1m");
+  FormatDuration(12 * 60 + 59, b, sizeof(b));
+  test::ExpectStrEq("minutes", b, "12m");
+  FormatDuration(3600 + 5 * 60, b, sizeof(b));
+  test::ExpectStrEq("hours", b, "1h 05m");
+  test::ExpectEq("remaining", RemainingMinutes(10, 90), 15);
+  test::ExpectEq("remaining min 1", RemainingMinutes(1, 5), 1);
+  test::ExpectEq("remaining none", RemainingMinutes(0, 90), 0);
+  test::ExpectEq("remaining unknown", RemainingMinutes(5, 0), -1);
+}
+
 static void TestRoundtripAndCorruption() {
   const std::string dir = TempDir();
   const std::string path = dir + "/stats.bin";
@@ -386,6 +410,7 @@ int main() {
   TestStreaks();
   TestHistoryPruneKeepsBestStreak();
   TestAggregates();
+  TestFormatting();
   TestRoundtripAndCorruption();
   TestBookSwitchAndPeriodicFlush();
   printf("test_reading_stats: all tests passed\n");

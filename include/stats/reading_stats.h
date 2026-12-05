@@ -63,9 +63,24 @@ uint32_t DayOf(uint32_t wall);
 int YearOfDay(uint32_t day);
 // First day number of the given year.
 uint32_t FirstDayOfYear(int year);
+void CivilFromDay(uint32_t day, int *year, int *month, int *mday);
+// "1h 05m", "12m", "<1m".
+void FormatDuration(uint32_t seconds, char *buf, size_t n);
+// "2026-12-05", or "-" for 0.
+void FormatDate(uint32_t wall, char *buf, size_t n);
+// Minutes left for `remaining_seconds_per_page * pages`, rounded up, min 1.
+int RemainingMinutes(uint32_t pages, uint32_t seconds_per_page);
 // Shared "reached the end of the book" rule (>= 99%, needs two pages).
 bool IsFinishedPosition(int position, int page_count);
 uint16_t ProgressPermille(int position, int page_count);
+
+class Store;
+
+enum ProgressKind { kProgressUnknown, kProgressPercent, kProgressDone };
+// Library label for one book from the stored stats: "Done", "NN%", or nothing
+// (kProgressUnknown) when the book has no recorded progress yet.
+ProgressKind ProgressLabel(const Store *store, const char *folder,
+                           const char *filename, char *buf, size_t n);
 
 class Store {
  public:
