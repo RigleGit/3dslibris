@@ -487,6 +487,30 @@ bool TextRenderer::BlitToFramebuffer() {
           &sync, dirty_rect, logicalWidth, logicalHeight,
           !hardware_wide && !native_wide && dirty_rect.valid);
     }
+#ifdef BLIT_VERIFY
+    // Every presented cache must equal a fresh conversion of the surface; a
+    // surface write that skipped its dirty rect shows up here.
+    // Checked on frames that convert something; a stale area then fails on
+    // the next dirty frame (HUD clock, page turn).
+    if (dirty && !hardware_wide && !native_wide && geometry.phys_width != 800 &&
+        cache.size() == geometry.byte_size) {
+      static std::vector<u8> expected;
+      expected.assign(geometry.byte_size, 0xFF);
+      framebuffer_blit_utils::ConvertLogicalRgb565RectToPhysicalBgr888(
+          expected.data(), geometry, src, source_stride, logicalWidth,
+          logicalHeight, orientation_,
+          framebuffer_blit_utils::MakeDirtyRect(0, 0, logicalWidth,
+                                                logicalHeight));
+      const bool same = expected == cache;
+      static unsigned blit_verify_ok = 0;
+      if (same)
+        blit_verify_ok++;
+      if (parent->reporter_ && (!same || (blit_verify_ok % 50) == 1))
+        DBG_LOGF(parent->reporter_, "BLIT verify %s screen=%s preconv=%d ok_count=%u",
+                 same ? "ok" : "mismatch", tag ? tag : "?",
+                 preconverted ? 1 : 0, blit_verify_ok);
+    }
+#endif
 
     const int slot =
         framebuffer_blit_utils::ResolvePhysicalFramebufferSlot(&sync, fb);
