@@ -37,6 +37,13 @@ PageCacheLayoutParams BuildLayoutParams(
     int margin_left, int margin_right, int margin_top, int margin_bottom,
     const char *regular_font);
 
+// Page-composition part of the layout key, shared by every reflowable format.
+// "c<N>" is the composition rules version (hyphenation, justification stretch
+// cap, widow/orphan control): bump N whenever those rules change pagination so
+// older caches are never reused. "hy0" means no pattern hyphenation (pref off
+// or language unsupported); otherwise the pattern name selects the language.
+std::string CompositionVariantToken(const std::string &hyphenation_pattern);
+
 typedef std::vector<uint32_t> CachedPage;
 
 struct CachedChapter {

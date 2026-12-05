@@ -202,7 +202,7 @@ void TestPreviousLayoutCacheIsRejected() {
   Fixture fixture;
   fixture.AddPages(1);
   fixture.Save();
-  Check(fixture.CacheFile() == fixture.directory + "/769f8093c62c4147.epc",
+  Check(fixture.CacheFile() == fixture.directory + "/b51a1fadf54241d4.epc",
         "EPUB layout cache identity (includes table emphasis layout)");
   for (u16 version : {21,22,23}) {
     fixture.Save();
@@ -1089,7 +1089,37 @@ static void TestTextAlignModeInvalidates() {
   Check(book.GetStyleTextAlignOverride() == -1, "invalid override is dropped");
 }
 
+static void TestHyphenationInvalidates() {
+  Text text;
+  bool hyphenation = true;
+  BookContext context; context.text = &text; context.hyphenation = &hyphenation;
+  Book book(context);
+  const auto params = page_cache_utils::BuildLayoutParams(kBookPath,14,2,0,0,0,12,12,10,36,"");
+  // Unknown language: nothing to hyphenate, same layout as hyphenation off.
+  const std::string unknown_on = epub_page_cache::CachePath(&book,kBookPath,params);
+  hyphenation = false;
+  const std::string unknown_off = epub_page_cache::CachePath(&book,kBookPath,params);
+  Check(unknown_on == unknown_off, "hyphenation without a supported language shares the layout");
+  hyphenation = true;
+  book.SetLanguage("es");
+  const std::string es_on = epub_page_cache::CachePath(&book,kBookPath,params);
+  hyphenation = false;
+  const std::string es_off = epub_page_cache::CachePath(&book,kBookPath,params);
+  Check(es_on != es_off, "toggling hyphenation selects a separate persistent layout");
+  Check(es_off == unknown_off, "hyphenation off ignores the language");
+  hyphenation = true;
+  book.SetLanguage("en-GB");
+  const std::string gb_on = epub_page_cache::CachePath(&book,kBookPath,params);
+  Check(gb_on != es_on, "the hyphenation language selects a separate persistent layout");
+  book.SetLanguage("en-US");
+  Check(epub_page_cache::CachePath(&book,kBookPath,params) != gb_on,
+        "en-US and en-GB patterns differ");
+  Check(page_cache_utils::CompositionVariantToken("").find(":c") == 0,
+        "composition rules carry a version tag");
+}
+
 int main(int argc, char **argv) {
+  TestHyphenationInvalidates();
   TestTextAlignModeInvalidates();
   const std::string selected = argc > 1 ? argv[1] : "all";
   if (argc > 2 || (selected != "all" && selected != "maps" &&

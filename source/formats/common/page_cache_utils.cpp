@@ -44,6 +44,14 @@ PageCacheLayoutParams BuildLayoutParams(
   return params;
 }
 
+std::string CompositionVariantToken(const std::string &hyphenation_pattern) {
+  static const char kCompositionVersion = '1';
+  std::string token = std::string(":c") + kCompositionVersion;
+  token += hyphenation_pattern.empty() ? std::string(":hy0")
+                                       : ":hy-" + hyphenation_pattern;
+  return token;
+}
+
 std::string BuildPageCachePath(const std::string &cache_dir,
                                const std::string &extension,
                                const std::string &book_path,

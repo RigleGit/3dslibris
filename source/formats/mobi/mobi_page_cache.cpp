@@ -110,6 +110,8 @@ static std::string BuildCachePath(Book *book, const char *book_path,
   params.variant_token = line_wrap_fix_enabled ? "1" : "0";
   params.variant_token +=
       std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
+  params.variant_token += page_cache_utils::CompositionVariantToken(
+      book ? book->GetHyphenationPatternName() : std::string());
   if (book && !book->GetEbookImagesEnabled())
     params.variant_token += ":no-images";
   params.variant_token += Kf8VariantSuffix(book_path);
@@ -231,6 +233,8 @@ std::string CachePath(Book *book,const char *source,const page_cache_utils::Page
   auto p=params;
   p.variant_token=book && book->GetMobiLineWrapFix() ? "1" : "0";
   p.variant_token += std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
+  p.variant_token += page_cache_utils::CompositionVariantToken(
+      book ? book->GetHyphenationPatternName() : std::string());
   if (book && !book->GetEbookImagesEnabled()) p.variant_token+=":no-images";
   p.variant_token += Kf8VariantSuffix(source);
   p.variant_token += CapturePageCacheFontIdentity(book ? book->GetText() : NULL);

@@ -3089,14 +3089,17 @@ void TestKf8Reading() {
     // and the KF8 key is that token with ":kf8-1" before the font identity.
     page_cache_utils::PageCacheLayoutParams legacy_params = params;
     legacy_params.variant_token =
-        std::string("0:a") + (char)('0' + book.GetTextAlignMode());
+        std::string("0:a") + (char)('0' + book.GetTextAlignMode()) +
+        page_cache_utils::CompositionVariantToken(book.GetHyphenationPatternName());
     const std::string font_identity = CapturePageCacheFontIdentity(book.GetText());
     legacy_params.variant_token += font_identity;
     test::ExpectTrue("MOBI7 cache key is unchanged",
                      mobi7_key == page_cache_utils::BuildPageCachePath(
                                       cache_dir, ".mpc", keyed, legacy_params));
     legacy_params.variant_token =
-        std::string("0:a") + (char)('0' + book.GetTextAlignMode()) + ":kf8-1" + font_identity;
+        std::string("0:a") + (char)('0' + book.GetTextAlignMode()) +
+        page_cache_utils::CompositionVariantToken(book.GetHyphenationPatternName()) +
+        ":kf8-1" + font_identity;
     WriteFileBytes(keyed, src);
     utime(keyed.c_str(), &times);
     test::ExpectTrue("KF8 cache key carries the KF8 variant",
