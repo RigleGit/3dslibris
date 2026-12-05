@@ -1306,7 +1306,7 @@ void Page::DrawState::DrawHighlights() {
   ts->SetScreen(search_saved_screen);
 }
 
-void Page::Draw(Text *ts, const Highlight *highlight) {
+void Page::Draw(Text *ts, const Highlight *highlight, int position_override) {
   PERF_TURN_COUNT(draws);
   PERF_TURN_SCOPE(kDraw);
   DrawState draw(*this, ts, highlight);
@@ -1329,7 +1329,7 @@ void Page::Draw(Text *ts, const Highlight *highlight) {
     ts->SetPixelSize(draw.saved_pixel_size);
     // Landscape shows the page number in the status HUD instead.
     if (!orientation_utils::IsLandscape(draw.orientation))
-      DrawNumber(ts, draw.second_screen);
+      DrawNumber(ts, draw.second_screen, position_override);
   }
 #ifdef OFFSCREEN
   ts->SetScreen(draw.second_screen);
@@ -1446,12 +1446,12 @@ Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
   return status;
 }
 
-void Page::DrawNumber(Text *ts, u16 *number_screen) {
+void Page::DrawNumber(Text *ts, u16 *number_screen, int position) {
   //! Draw page number on current screen.
   char msg[64];
 
   // Find out if the page is bookmarked or not
-  u16 pagecurrent = book->GetPosition();
+  u16 pagecurrent = position >= 0 ? (u16)position : book->GetPosition();
   u16 pagecount = book->GetPageCount();
   const bool isBookmark =
       app_flow_utils::IsPageBookmarked(book->GetBookmarks(), pagecurrent);

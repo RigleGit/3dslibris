@@ -45,6 +45,9 @@ private:
   int dir_;
   uint64_t last_activity_ms_;
   bool running_, done_;
+  // Glyph walk reached the end of the page (not aborted): the idle step
+  // after it is the page pre-render, attempted once per idle period.
+  bool warm_complete_, prerender_tried_;
   int target_;
   uint64_t elapsed_ms_;
   Page::GlyphWarmCursor cursor_;

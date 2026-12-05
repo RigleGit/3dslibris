@@ -13,6 +13,7 @@
 
 #include "book/book.h"
 #include "book/book_renderer.h"
+#include "reader/page_prerender.h"
 #include "ui/text.h"
 
 namespace book_nav {
@@ -20,7 +21,12 @@ namespace book_nav {
 void DrawPage(Book *book, Text *ts) {
   if (!book || !ts || book->GetPageCount() == 0)
     return;
+  // A page pre-rendered while idle is swapped in only when its whole key
+  // matches; anything else (or verify mode) takes the normal draw.
+  if (page_prerender::TryUse(book, ts))
+    return;
   book_renderer::DrawCurrentView(book, ts);
+  page_prerender::AfterNormalDraw(book, ts);
 }
 
 bool SetPage(Book *book, Text *ts, uint16_t page, bool draw) {

@@ -60,7 +60,7 @@ class Page {
 	page_search::Events search_events_;
 	std::vector<SelectableRenderEntry> rendered_selectables_;
 	mutable int cached_inline_link_count_;
-	void DrawNumber(Text *ts, u16 *number_screen);
+	void DrawNumber(Text *ts, u16 *number_screen, int position);
 	void SyncBufferAlias();
 	void InvalidateLinkCountCache();
 
@@ -92,7 +92,10 @@ class Page {
 	size_t GetSelectableCount() const;
 	//	void Draw();
 	struct Highlight { uint32_t begin, end; };
-	void Draw(Text *ts, const Highlight *highlight = NULL);
+	//! `position_override` >= 0 draws as if the book were on that page (page
+	//! number and bookmark mark); used by the idle pre-render only.
+	void Draw(Text *ts, const Highlight *highlight = NULL,
+	          int position_override = -1);
 
 	//! Resumable glyph-only walk of the draw token stream (idle prewarm).
 	struct GlyphWarmCursor {

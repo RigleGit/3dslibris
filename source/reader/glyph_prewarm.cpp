@@ -9,19 +9,23 @@
 
 #include "book/book.h"
 #include "formats/common/reflow_block_cache.h"
+#include "reader/page_prerender.h"
 #include "shared/debug_log.h"
 #include "shared/perf_turn.h"
 #include "ui/text.h"
 
 GlyphPrewarm::GlyphPrewarm()
     : key_(), have_key_(false), dir_(1), last_activity_ms_(0), running_(false),
-      done_(false), target_(-1), elapsed_ms_(0) {}
+      done_(false), warm_complete_(false), prerender_tried_(false), target_(-1), elapsed_ms_(0) {}
 
 void GlyphPrewarm::Reset() {
   have_key_ = false;
   running_ = false;
   done_ = false;
+  warm_complete_ = prerender_tried_ = false;
   dir_ = 1;
+  // Book closed, mode left, suspend or fixed layout: give the surfaces back.
+  page_prerender::Release();
 }
 
 void GlyphPrewarm::Tick(IStatusReporter *reporter, Book *book, Text *ts,
@@ -59,10 +63,18 @@ void GlyphPrewarm::Tick(IStatusReporter *reporter, Book *book, Text *ts,
     last_activity_ms_ = now_ms;
     running_ = false;
     done_ = false;
+    warm_complete_ = prerender_tried_ = false;
     return;
   }
-  if (done_ || blocked || !glyph_prewarm::IsIdle(now_ms, last_activity_ms_))
+  if (blocked || !glyph_prewarm::IsIdle(now_ms, last_activity_ms_))
     return;
+  if (done_) {
+    if (warm_complete_ && !prerender_tried_) {
+      prerender_tried_ = true;
+      page_prerender::Render(reporter, book, ts, target_);
+    }
+    return;
+  }
 
   if (!running_) {
     target_ = glyph_prewarm::TargetPage(k.position, dir_,
@@ -111,6 +123,7 @@ void GlyphPrewarm::Tick(IStatusReporter *reporter, Book *book, Text *ts,
   if (status != Page::WARM_MORE) {
     done_ = true;
     running_ = false;
+    warm_complete_ = status == Page::WARM_DONE;
     DBG_LOGF(reporter,
              "PREWARM page=%d dir=%d glyph_calls=%u new=%u ms=%llu %s",
              target_, dir_, cursor_.glyph_calls, cursor_.new_glyphs,
