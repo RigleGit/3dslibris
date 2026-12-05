@@ -1,4 +1,5 @@
 #include "book/book_search_source.h"
+#include "reader/footnote_utils.h"
 #include "formats/common/reflow_preparation.h"
 #include "formats/common/reflow_block_cache.h"
 #include "formats/fb2/fb2_page_cache.h"
@@ -1093,7 +1094,10 @@ void TestDocxRich() {
   const int ref2 = LinkOf(flat, "[2] end.");
   test::ExpectTrue("body reference is an inline link", ref1 > 0 && ref2 > 0 && ref1 != ref2);
   const std::string *href1 = ref1 > 0 ? book.GetInlineLinkHref((u16)ref1) : NULL;
-  test::ExpectTrue("reference link target", href1 && *href1 == "word/document.xml#fn2");
+  test::ExpectTrue("reference link target", href1 &&
+                   footnote_utils::StripNoteMarker(*href1) == "word/document.xml#fn2");
+  test::ExpectTrue("note reference is marked for the popup",
+                   href1 && footnote_utils::IsMarkedNoteHref(*href1));
   u16 target = 0xFFFF;
   test::ExpectTrue("reference resolves to the note page",
                    href1 && book.FindChapterAnchorPage(*href1, &target) && (int)target == note_page);
