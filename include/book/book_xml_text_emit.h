@@ -1,6 +1,7 @@
 #pragma once
 
 #include "parse.h"
+#include "shared/hyphenation.h"
 #include "shared/text_bidi_utils.h"
 #include "shared/text_layout_utils.h"
 
@@ -38,6 +39,18 @@ struct FlowEmitMetrics {
   int screen_width_by_screen[2];
   int screen_max_height_by_screen[2];
   int screen_bottom_margin_by_screen[2];
+  // Hyphenation. All zero (the default) = line breaks never split words except
+  // at existing hyphens.
+  // Advance of '-' in the active style; > 0 only where hyphenation is allowed
+  // (not in headings, monospace or preformatted text). Measuring and drawing
+  // use this same advance for the hyphen emitted at the line end.
+  int hyphen_advance;
+  // Consecutive hyphenated lines allowed.
+  int hyphen_max_streak;
+  // Shortest word (in letters) that may be split.
+  int hyphen_min_word;
+  // Pattern hyphenator; nullptr = only the book's own U+00AD are break points.
+  const hyphenation::Hyphenator *hyphenator;
 };
 
 typedef void (*AdvancePageOnOverflowFn)(parsedata_t *p, int lineheight,

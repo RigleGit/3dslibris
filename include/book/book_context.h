@@ -21,6 +21,7 @@ struct BookContext {
   const bool *publisher_block_margins;    //! Non-owning.
   const bool *publisher_horizontal_margins; //! Non-owning.
   const int *text_align_mode;             //! Non-owning; 0 editorial, 1 left, 2 justify.
+  const bool *hyphenation;                //! Non-owning; pattern hyphenation on/off.
   const bool *disable_ebook_images;        //! Non-owning.
   const unsigned char *orientation;       //! Non-owning.
   IStatusReporter *status_reporter;   //! Non-owning.
@@ -40,6 +41,7 @@ struct BookContext {
         publisher_block_margins(nullptr),
         publisher_horizontal_margins(nullptr),
         text_align_mode(nullptr),
+        hyphenation(nullptr),
         disable_ebook_images(nullptr),
         orientation(nullptr),
         status_reporter(nullptr),

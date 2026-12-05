@@ -1,6 +1,8 @@
 #include "book/book_xml_text_emit.h"
 
+#include "book/book_xml_css_style_utils.h"
 #include "parse.h"
+#include "shared/hyphenation.h"
 #include "shared/text_layout_utils.h"
 #include "shared/text_token_constants.h"
 
@@ -801,6 +803,153 @@ void TestNewRunWordUsesCurrentVisibleLineIfItFits() {
 
 } // namespace
 
+
+// ---- Hyphenation -----------------------------------------------------------
+
+int MeasureMonoShy(uint32_t cp, void *) { return cp == 0x00AD ? 0 : 1; }
+
+void MakeJustified(parsedata_t *p) {
+  p->stacksize = 1;
+  p->block_text_align_stack[0] = true;
+  p->block_text_align_value_stack[0] =
+      (u8)book_xml_css_style_utils::TextAlign::Justify;
+}
+
+// Buffer split into visible lines, without layout markers.
+std::vector<std::string> BufferLines(const parsedata_t &p) {
+  std::vector<std::string> lines(1);
+  for (int i = 0; i < p.buflen; ++i) {
+    const uint32_t c = p.buf[i];
+    if (c == '\n')
+    {
+      while (!lines.back().empty() && lines.back()[lines.back().size() - 1] == ' ')
+        lines.back().erase(lines.back().size() - 1);
+      lines.push_back(std::string());
+    } else if (c == 0x00AD)
+      lines.back() += "~";
+    else if (c < 0x80)
+      lines.back() += (char)c;
+  }
+  return lines;
+}
+
+void EmitHyph(parsedata_t *p, const char *text, int width, bool justified,
+              const hyphenation::Hyphenator *hy,
+              int (*measure)(uint32_t, void *) = MeasureMono) {
+  parse_init(p);
+  p->pen.y = 10;
+  if (justified)
+    MakeJustified(p);
+  std::vector<text_layout_utils::ShapedGlyph> run;
+  bool rtl = false;
+  ExpectTrue("shape", text_layout_utils::ShapeTextRunBidi(
+                          text, std::strlen(text), NULL, measure, NULL, &run,
+                          &rtl));
+  book_xml_text_emit::FlowEmitMetrics m = BaseMetrics();
+  m.display_width = width;
+  m.hyphen_advance = 1;
+  m.hyphen_max_streak = 2;
+  m.hyphen_min_word = 5;
+  m.hyphenator = hy;
+  book_xml_text_emit::EmitFlowedShapedText(
+      p, text, run, rtl, std::vector<text_bidi_utils::BidiRun>(), m, NULL,
+      NULL);
+}
+
+void TestHyphenatedLineFillsExactly() {
+  hyphenation::Hyphenator hy;
+  ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
+  // "ab " leaves pen.x=3; "hyphen-" needs 3+6+1=10 which fits width 11 (the
+  // wrap rule keeps pen.x + advance < right_edge) but not width 10.
+  parsedata_t p{};
+  EmitHyph(&p, "ab hyphenation", 11, true, &hy);
+  std::vector<std::string> lines = BufferLines(p);
+  ExpectEq("two lines", (int)lines.size(), 2);
+  ExpectTrue("prefix + visible hyphen", lines[0] == "ab hyphen-");
+  ExpectTrue("remainder continues", lines[1] == "ation");
+  ExpectEq("pen after remainder", p.pen.x, 5);
+  ExpectEq("one hyphenated line", p.hyphen_streak, 1);
+  // Search skips the inserted hyphen.
+  std::string logical;
+  for (int i = 0; i < p.buflen; ++i) {
+    if (!(page_search::FlagsAt(p.search_events, i) & page_search::Skip) &&
+        p.buf[i] < 0x80 && p.buf[i] != TEXT_SOFT_WRAP)
+      logical += (char)p.buf[i];
+  }
+  ExpectTrue("hyphen invisible to search", logical == "ab hyphenation");
+
+  // One pixel less: the longer prefix no longer fits, the shorter one does.
+  EmitHyph(&p, "ab hyphenation", 10, true, &hy);
+  lines = BufferLines(p);
+  ExpectTrue("shorter prefix when exact fit fails", lines[0] == "ab hy-");
+  ExpectTrue("remainder after shorter prefix", lines[1] == "phenation");
+}
+
+void TestHyphenationNeedsJustifiedBlockForPatterns() {
+  hyphenation::Hyphenator hy;
+  ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
+  parsedata_t p{};
+  EmitHyph(&p, "ab hyphenation", 11, false, &hy);
+  std::vector<std::string> lines = BufferLines(p);
+  ExpectTrue("ragged text keeps whole word", lines[0] == "ab" &&
+             lines[1] == "hyphenation");
+}
+
+void TestShortAndDigitWordsAreNotHyphenated() {
+  hyphenation::Hyphenator hy;
+  ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
+  parsedata_t p{};
+  EmitHyph(&p, "ab computers", 8, true, &hy); // "computers" does not fit
+  EmitHyph(&p, "ab abcd123456", 11, true, &hy);
+  std::vector<std::string> lines = BufferLines(p);
+  ExpectTrue("digits keep word whole", lines[0] == "ab" && lines[1] == "abcd123456");
+  EmitHyph(&p, "ab http://example.org/page", 14, true, &hy);
+  lines = BufferLines(p);
+  ExpectTrue("url not hyphenated", lines[0].find('-') == std::string::npos);
+}
+
+void TestSoftHyphenIsInvisibleUnlessUsedAsBreak() {
+  parsedata_t p{};
+  // Fits: the soft hyphen stays in the buffer but contributes no width.
+  EmitHyph(&p, "in\xC2\xAD" "ter\xC2\xAD" "national", 20, false, NULL,
+           MeasureMonoShy);
+  std::vector<std::string> lines = BufferLines(p);
+  ExpectEq("single line", (int)lines.size(), 1);
+  ExpectTrue("soft hyphens kept as invisible tokens",
+             lines[0] == "in~ter~national");
+  ExpectEq("soft hyphens add no width", p.pen.x, 13);
+  // Does not fit: break at the last soft hyphen that leaves room for '-'.
+  EmitHyph(&p, "ab in\xC2\xAD" "ter\xC2\xAD" "national", 10, false, NULL,
+           MeasureMonoShy);
+  lines = BufferLines(p);
+  ExpectTrue("break at soft hyphen with visible hyphen",
+             lines[0] == "ab in~ter~-" && lines[1] == "national");
+}
+
+void TestAtMostTwoConsecutiveHyphenatedLines() {
+  hyphenation::Hyphenator hy;
+  ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
+  parsedata_t p{};
+  EmitHyph(&p,
+           "aa hyphenation hyphenation hyphenation hyphenation hyphenation "
+           "hyphenation hyphenation hyphenation",
+           12, true, &hy);
+  std::vector<std::string> lines = BufferLines(p);
+  int streak = 0, max_streak = 0, hyphenated = 0;
+  for (size_t i = 0; i + 1 < lines.size(); ++i) {
+    if (!lines[i].empty() && lines[i][lines[i].size() - 1] == '-') {
+      ++streak;
+      ++hyphenated;
+    } else {
+      streak = 0;
+    }
+    if (streak > max_streak)
+      max_streak = streak;
+  }
+  ExpectTrue("some lines hyphenated", hyphenated >= 2);
+  ExpectTrue("never more than two in a row", max_streak == 2);
+}
+
 int main() {
   TestEmitFlowedLtrWrapsIntoPageBuffer();
   TestSearchContinuityAcrossVisualWrap();
@@ -828,5 +977,10 @@ int main() {
   TestNewRunWordUsesCurrentVisibleLineIfItFits();
   TestLandscapeLtrRemeasuresAfterScreenAdvance();
   TestLandscapeRtlMeasuresAfterScreenAdvance();
+  TestHyphenatedLineFillsExactly();
+  TestHyphenationNeedsJustifiedBlockForPatterns();
+  TestShortAndDigitWordsAreNotHyphenated();
+  TestSoftHyphenIsInvisibleUnlessUsedAsBreak();
+  TestAtMostTwoConsecutiveHyphenatedLines();
   return 0;
 }

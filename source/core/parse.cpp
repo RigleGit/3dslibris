@@ -139,6 +139,7 @@ void parse_init(parsedata_t *data) {
   data->pen.x = 0;
   data->pen.y = 0;
   data->linebegan = false;
+  data->hyphen_streak = 0;
   data->preformatted_wrap_enabled = false;
   data->strip_leading_list_marker = false;
   data->in_paragraph = false;

@@ -546,6 +546,18 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
   emit_metrics.linespacing = linespacing;
   emit_metrics.spaceadvance = spaceadvance;
   emit_metrics.text_already_transformed = text_already_transformed;
+  if (white_space == book_xml_css_style_utils::WhiteSpaceMode::Normal &&
+      !p->mono && !parse_in(p, TAG_PRE) && !parse_in(p, TAG_CODE) &&
+      !parse_in(p, TAG_H1) && !parse_in(p, TAG_H2) && !parse_in(p, TAG_H3) &&
+      !parse_in(p, TAG_H4) && !parse_in(p, TAG_H5) && !parse_in(p, TAG_H6)) {
+    // Hyphen advance comes from the same measure path as the glyph run, so
+    // the width reserved while breaking is what the renderer draws.
+    emit_metrics.hyphen_advance =
+        MeasureParsedTextAdvance((u16)'-', (void *)&measure_ctx);
+    emit_metrics.hyphen_max_streak = 2;
+    emit_metrics.hyphen_min_word = 5;
+    emit_metrics.hyphenator = p->book->GetHyphenator();
+  }
 
   if (p->in_paragraph && !p->paragraph_has_content &&
       p->book->GetPublisherTextIndentEnabled()) {

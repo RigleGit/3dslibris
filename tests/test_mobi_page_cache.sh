@@ -18,6 +18,7 @@ source "$(dirname "$0")/test_build.sh"
   "$TEST_ROOT/tests/stubs/fixed_format_parser_stubs.cpp" \
   "$TEST_ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
   "$TEST_ROOT/source/book/book.cpp" \
+  "$TEST_ROOT/source/shared/hyphenation.cpp" \
   "$TEST_ROOT/source/book/page.cpp" \
   "$TEST_ROOT/source/book/page_alignment_utils.cpp" \
   "$TEST_ROOT/source/book/book_renderer.cpp" \

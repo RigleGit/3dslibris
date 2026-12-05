@@ -94,6 +94,85 @@ bool SegmentIsOnlyClosingAttachedPunctuation(
   return true;
 }
 
+bool IsHyphenationLetter(uint32_t cp) {
+  if (cp == 0x00AD)
+    return true; // book soft hyphen: part of the word, never a letter break
+  switch (utf8proc_category((utf8proc_int32_t)cp)) {
+  case UTF8PROC_CATEGORY_LU:
+  case UTF8PROC_CATEGORY_LL:
+  case UTF8PROC_CATEGORY_LT:
+  case UTF8PROC_CATEGORY_LM:
+  case UTF8PROC_CATEGORY_LO:
+  case UTF8PROC_CATEGORY_MN:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Picks where to split the word run[start, end) so that the prefix plus a
+// hyphen still fits on the current line. Returns the exclusive end of the
+// prefix (> start), or 0 when the word cannot or should not be hyphenated.
+// `patterns` may be null: then only the book's own U+00AD break the word.
+// Rules: word of >= hyphen_min_word letters, letters only (leading/trailing
+// punctuation is ignored, digits/URL characters inside disable it), at most
+// hyphen_max_streak hyphenated lines in a row, longest fitting prefix wins.
+size_t FindHyphenationBreak(
+    const parsedata_t *p, const std::vector<text_layout_utils::ShapedGlyph> &run,
+    size_t start, size_t end, const FlowEmitMetrics &metrics,
+    const LineLimits &limits, const hyphenation::Hyphenator *patterns,
+    int *prefix_px) {
+  if (metrics.hyphen_advance <= 0 || p->hyphen_streak >= metrics.hyphen_max_streak)
+    return 0;
+  if (end <= start || end > run.size())
+    return 0;
+  size_t core_start = start, core_end = end;
+  while (core_start < core_end &&
+         !IsHyphenationLetter(run[core_start].text.codepoint))
+    core_start++;
+  while (core_end > core_start &&
+         !IsHyphenationLetter(run[core_end - 1].text.codepoint))
+    core_end--;
+  const size_t n = core_end - core_start;
+  if (n < (size_t)std::max(2, metrics.hyphen_min_word) ||
+      n > hyphenation::Hyphenator::kMaxWordLength)
+    return 0;
+  uint32_t cps[hyphenation::Hyphenator::kMaxWordLength];
+  uint8_t breaks[hyphenation::Hyphenator::kMaxWordLength];
+  bool has_shy = false;
+  size_t letters = 0;
+  for (size_t i = 0; i < n; i++) {
+    const uint32_t cp = run[core_start + i].text.codepoint;
+    if (!IsHyphenationLetter(cp))
+      return 0; // digits, '/', '@', '.', '_' ...: numbers, URLs, code
+    if (cp == 0x00AD)
+      has_shy = true;
+    else
+      letters++;
+    cps[i] = cp;
+  }
+  if (letters < (size_t)metrics.hyphen_min_word)
+    return 0;
+  if (has_shy) {
+    for (size_t i = 0; i < n; i++)
+      breaks[i] = (cps[i] == 0x00AD && i + 1 < n) ? 1 : 0;
+  } else if (!patterns || !patterns->Hyphenate(cps, n, breaks)) {
+    return 0;
+  }
+  for (size_t i = n; i-- > 0;) {
+    if (!breaks[i])
+      continue;
+    const size_t prefix_end = core_start + i + 1;
+    const int px =
+        text_layout_utils::MeasureTextRun(run, start, prefix_end);
+    if (p->pen.x + px + metrics.hyphen_advance < limits.right_edge) {
+      *prefix_px = px;
+      return prefix_end;
+    }
+  }
+  return 0;
+}
+
 void AdvancePageIfNeeded(parsedata_t *p, int lineheight,
                          AdvancePageOnOverflowFn advance_page_on_overflow,
                          void *advance_ctx) {
@@ -375,6 +454,8 @@ void EmitFlowedShapedText(
 
   LineLimits limits = ResolveLineLimits(p, metrics);
   size_t unit_index = 0;
+  if (!p->linebegan)
+    p->hyphen_streak = 0; // fresh line: a new paragraph or after a break
   AlignFreshLineToEffectiveLeftMargin(p, metrics);
   if (metrics.text_indent_px > 0 && !p->linebegan) {
     const int indent_limit = limits.right_edge - p->pen.x - 1;
@@ -568,7 +649,34 @@ void EmitFlowedShapedText(
     const int segment_y_before = p->pen.y;
     const int segment_x_before = p->pen.x;
 #endif
+    if (need_wrap && p->linebegan && metrics.hyphen_advance > 0) {
+      // The word does not fit: try to fill the line with a hyphenated prefix.
+      int prefix_px = 0;
+      const size_t prefix_end = FindHyphenationBreak(
+          p, run, unit_index, segment_end_index, metrics, limits,
+          ActiveBlockIsJustified(p) ? metrics.hyphenator : NULL, &prefix_px);
+      if (prefix_end > unit_index && segment.width <= limits.max_line_width) {
+        AppendShapedCodepoints(p, run, unit_index, prefix_end,
+                               !metrics.text_already_transformed);
+        // The hyphen is a real '-' token (same advance that was used to pick
+        // the break); search skips it like the layout newline below.
+        page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
+        parse_append_page_byte(p, '-');
+        p->pen.x += prefix_px + metrics.hyphen_advance;
+        p->current_screen_has_drawable_content = true;
+        p->hyphen_streak++;
+        AppendSoftWrapMarker(p);
+        page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
+        parse_append_page_byte(p, '\n');
+        p->pen.x = metrics.margin_left;
+        p->pen.y += (metrics.lineheight + metrics.linespacing);
+        p->linebegan = false;
+        unit_index = prefix_end;
+        continue;
+      }
+    }
     if (need_wrap) {
+      p->hyphen_streak = 0;
       AppendSoftWrapMarker(p);
       // A layout newline inside a word is not a searchable space.
       if (unit_index == 0 || !run[unit_index - 1].text.whitespace)

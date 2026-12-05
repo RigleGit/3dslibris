@@ -83,6 +83,8 @@ struct parsedata_t {
 	//! Our total parse position in terms of cooked text.
 	int pos;
 	bool linebegan;
+	//! Consecutive lines that ended in a hyphenation break (limit: 2).
+	int hyphen_streak;
 	bool preformatted_wrap_enabled;
 	bool strip_leading_list_marker;
 	bool in_paragraph;

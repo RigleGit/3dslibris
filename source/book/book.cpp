@@ -13,6 +13,7 @@
 
 #include "book/book.h"
 #include "shared/string_utils.h"
+#include "shared/path_constants.h"
 
 #include "book/book_context.h"
 #include "formats/cbz/cbz_state.h"
@@ -227,6 +228,42 @@ int Book::GetTextAlignMode() const {
   return (mode >= 0 && mode <= 2) ? mode : 0;
 }
 
+bool Book::GetHyphenationEnabled() const {
+  return ctx.hyphenation ? *ctx.hyphenation : false;
+}
+
+std::string Book::GetHyphenationPatternName() const {
+  if (!GetHyphenationEnabled())
+    return std::string();
+  const char *name = hyphenation::PatternNameForLanguage(language.c_str());
+  return name ? std::string(name) : std::string();
+}
+
+const hyphenation::Hyphenator *Book::GetHyphenator() {
+  if (hyphenator_tried_) // fast path: language and pattern unchanged
+    return hyphenator_ && hyphenator_->loaded() && GetHyphenationEnabled()
+               ? hyphenator_
+               : nullptr;
+  const std::string pattern = GetHyphenationPatternName();
+  if (pattern.empty())
+    return nullptr;
+  delete hyphenator_;
+  hyphenator_ = nullptr;
+  hyphenator_tried_ = true;
+  hyphenator_pattern_ = pattern;
+  std::string path;
+  if (!hyphenation::PatternPathForLanguage(paths::GetHyphDir().c_str(),
+                                           language.c_str(), &path))
+    return nullptr;
+  hyphenator_ = new hyphenation::Hyphenator();
+  if (!hyphenator_->LoadFile(path.c_str())) {
+    delete hyphenator_;
+    hyphenator_ = nullptr;
+    return nullptr;
+  }
+  return hyphenator_;
+}
+
 int Book::GetStyleTextAlignOverride() const {
   return style_text_align_override;
 }
@@ -320,6 +357,12 @@ void Book::SetSeries(const std::string &name) {
 }
 
 void Book::SetLanguage(const std::string &value) {
+  if (value != language) {
+    delete hyphenator_;
+    hyphenator_ = nullptr;
+    hyphenator_tried_ = false;
+    hyphenator_pattern_.clear();
+  }
   language = value;
 }
 
@@ -1030,6 +1073,10 @@ void Book::Close() {
   ClearInlineImages();
   ClearTocConfidence();
   ResetReadingPaceEstimate();
+  delete hyphenator_;
+  hyphenator_ = nullptr;
+  hyphenator_tried_ = false;
+  hyphenator_pattern_.clear();
   open_session_id_ = 0;
   open_abort_requested_ = false;
 }

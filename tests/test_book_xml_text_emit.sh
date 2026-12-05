@@ -8,5 +8,6 @@ build_test test_book_xml_text_emit \
   "$TEST_ROOT/source/shared/text_bidi_utils.cpp" \
   "$TEST_ROOT/source/shared/text_arabic_shaping.cpp" \
   "$TEST_ROOT/source/book/book_xml_text_emit.cpp" \
+  "$TEST_ROOT/source/shared/hyphenation.cpp" \
   "$TEST_ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
   -I"$TEST_ROOT/tests/stubs"

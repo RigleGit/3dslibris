@@ -364,7 +364,13 @@ FT_Error Text::GetGlyphBitmap(u32 ucs, FTC_SBit *asbit, FTC_Node *anode) {
 
 FT_UInt Text::GetGlyphIndex(u32 ucs) { return fm->GetGlyphIndex(ucs); }
 
-u8 Text::GetAdvance(u32 ucs, FT_Face face) { return fm ? fm->GetAdvance(ucs, face) : 0; }
+u8 Text::GetAdvance(u32 ucs, FT_Face face) {
+  // U+00AD is an invisible break opportunity: zero width wherever it is
+  // measured. A hyphen emitted at a line break is a real '-' token.
+  if (ucs == 0x00AD)
+    return 0;
+  return fm ? fm->GetAdvance(ucs, face) : 0;
+}
 
 u8 Text::GetStringWidth(const char *txt, FT_Face face) {
   return fm->GetStringWidth(txt, face);

@@ -112,6 +112,11 @@ inline const std::string &GetBookDir() {
   return path;
 }
 
+inline const std::string &GetHyphDir() {
+  static const std::string path = GetSdmcBase() + "/hyph";
+  return path;
+}
+
 inline const std::string &GetFontDir() {
   static const std::string path = GetSdmcBase() + "/font";
   return path;

@@ -104,6 +104,7 @@ fi
   "$TEST_ROOT/source/book/book_xml_parser_style_utils.cpp" \
   "$TEST_ROOT/source/book/book_xml_table_utils.cpp" \
   "$TEST_ROOT/source/book/book_xml_text_emit.cpp" \
+  "$TEST_ROOT/source/shared/hyphenation.cpp" \
   "$TEST_ROOT/source/book/book_open_index.cpp" \
   "$TEST_ROOT/source/book/epub_css_class_map.cpp" \
   "$TEST_ROOT/source/book/epub_css_tokenizer.cpp" \

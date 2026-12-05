@@ -119,6 +119,8 @@ void TextRenderer::PrintChar(u32 ucs) { PrintChar(ucs, parent->GetFace((u8)style
 void TextRenderer::PrintChar(u32 ucs, u8 astyle) { PrintChar(ucs, parent->GetFace(astyle)); }
 
 void TextRenderer::PrintChar(u32 ucs, FT_Face face) {
+  if (ucs == 0x00AD) // invisible, zero width (see Text::GetAdvance)
+    return;
   int bx, by;
   u16 width, height = 0;
   FT_Byte *buffer = NULL;
