@@ -34,7 +34,13 @@ bool SetPage(Book *book, Text *ts, uint16_t page, bool draw) {
   book->ClearFocusedInlineLink();
   if (book->IsFixedLayout())
     book_renderer::ResetFixedLayoutViewportForNavigation(book);
-  if (draw) DrawPage(book, ts);
+  // While the target page is still being read from the cache, position stays
+  // on the old page: redrawing it would repeat identical pixels. The reader
+  // pump draws the target as soon as it becomes resident.
+  const bool awaiting_page = book->HasPendingReflowNavigation() &&
+                             book->HasPendingReflowPageRead();
+  if (draw && !awaiting_page)
+    DrawPage(book, ts);
   return true;
 }
 
