@@ -20,6 +20,14 @@ const char *PatternNameForLanguage(const char *bcp47);
 bool PatternPathForLanguage(const char *dir, const char *bcp47,
                             std::string *out);
 
+// Picks the first existing "<dir>/<name>.hyb" among dirs[0..count) (SD first,
+// then romfs). exists(path, ctx) is the caller's file probe. Returns false when
+// the language is unsupported or no candidate exists.
+typedef bool (*PathExistsFn)(const char *path, void *ctx);
+bool ResolvePatternPath(const char *const *dirs, size_t count,
+                        const char *bcp47, PathExistsFn exists, void *ctx,
+                        std::string *out);
+
 class Hyphenator {
 public:
   static const size_t kMaxWordLength = 128;

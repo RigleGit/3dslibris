@@ -1,6 +1,7 @@
 #include "shared/hyphenation.h"
 
 #include <cstdio>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -97,6 +98,33 @@ static void TestLanguageMapping() {
   ++g_checks;
   if (!hyphenation::PatternPathForLanguage("a/b/", "es-ES", &p) || p != "a/b/es.hyb")
     test::Fail("path join: " + p);
+}
+
+static bool FakeExists(const char *path, void *ctx) {
+  const std::set<std::string> *files = (const std::set<std::string> *)ctx;
+  return files->count(path) != 0;
+}
+
+static void TestResolvePath() {
+  const char *dirs[2] = {"sd/hyph", "romfs:/hyph"};
+  std::set<std::string> files;
+  std::string out;
+  ++g_checks;
+  if (hyphenation::ResolvePatternPath(dirs, 2, "es", FakeExists, &files, &out))
+    test::Fail("resolved with no files");
+  files.insert("romfs:/hyph/es.hyb");
+  ++g_checks;
+  if (!hyphenation::ResolvePatternPath(dirs, 2, "es-ES", FakeExists, &files, &out) ||
+      out != "romfs:/hyph/es.hyb")
+    test::Fail("romfs fallback: " + out);
+  files.insert("sd/hyph/es.hyb");
+  ++g_checks;
+  if (!hyphenation::ResolvePatternPath(dirs, 2, "es", FakeExists, &files, &out) ||
+      out != "sd/hyph/es.hyb")
+    test::Fail("sd precedence: " + out);
+  ++g_checks;
+  if (hyphenation::ResolvePatternPath(dirs, 2, "xx", FakeExists, &files, &out))
+    test::Fail("unsupported language resolved");
 }
 
 static void TestEnglish() {
@@ -295,6 +323,7 @@ static void TestCorruptImages() {
 
 int main() {
   TestLanguageMapping();
+  TestResolvePath();
   TestEnglish();
   TestSpanish();
   TestOtherLanguages();

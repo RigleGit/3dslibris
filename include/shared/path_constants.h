@@ -25,6 +25,7 @@ static const char *kLogFile      __attribute__((unused)) = "sdmc:/3ds/3dslibris/
 static const char *kBootTraceFile __attribute__((unused)) = "sdmc:/3dslibris_boot_trace.txt";
 static const char *kAptTraceFile  __attribute__((unused)) = "sdmc:/3dslibris_apt_trace.txt";
 static const char *kRomfsBookDir __attribute__((unused)) = "romfs:/3ds/3dslibris/book";
+static const char *kRomfsHyphDir __attribute__((unused)) = "romfs:/3ds/3dslibris/hyph";
 static const char *kRomfsFontDir __attribute__((unused)) = "romfs:/3ds/3dslibris/font";
 
 // Bundled fonts (used by startup_controller.cpp)

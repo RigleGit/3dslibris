@@ -43,6 +43,14 @@
 #include "shared/book_ext_utils.h"
 
 namespace {
+static bool HyphPatternReadable(const char *path, void *) {
+  FILE *f = fopen(path, "rb");
+  if (!f)
+    return false;
+  fclose(f);
+  return true;
+}
+
 static bool HasExtCaseInsensitive(const std::string &name, const char *ext) {
   if (!ext)
     return false;
@@ -253,8 +261,9 @@ const hyphenation::Hyphenator *Book::GetHyphenator() {
   hyphenator_tried_ = true;
   hyphenator_pattern_ = pattern;
   std::string path;
-  if (!hyphenation::PatternPathForLanguage(paths::GetHyphDir().c_str(),
-                                           language.c_str(), &path))
+  const char *dirs[2] = {paths::GetHyphDir().c_str(), paths::kRomfsHyphDir};
+  if (!hyphenation::ResolvePatternPath(dirs, 2, language.c_str(),
+                                       HyphPatternReadable, nullptr, &path))
     return nullptr;
   hyphenator_ = new hyphenation::Hyphenator();
   if (!hyphenator_->LoadFile(path.c_str())) {

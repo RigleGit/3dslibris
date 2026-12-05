@@ -80,6 +80,21 @@ bool PatternPathForLanguage(const char *dir, const char *bcp47,
   return true;
 }
 
+bool ResolvePatternPath(const char *const *dirs, size_t count,
+                        const char *bcp47, PathExistsFn exists, void *ctx,
+                        std::string *out) {
+  if (!dirs || !exists || !out) return false;
+  for (size_t i = 0; i < count; i++) {
+    std::string candidate;
+    if (!PatternPathForLanguage(dirs[i], bcp47, &candidate)) return false;
+    if (exists(candidate.c_str(), ctx)) {
+      *out = candidate;
+      return true;
+    }
+  }
+  return false;
+}
+
 Hyphenator::Hyphenator()
     : data_(nullptr), size_(0), left_min_(2), right_min_(3), alpha_count_(0),
       node_count_(0), exc_count_(0), alphabet_(nullptr), nodes_(nullptr),
