@@ -4,6 +4,7 @@
 #include "shared/path_utils.h"
 #include "minizip/unzip.h"
 #include "expat.h"
+#include "formats/common/xml_parse_utils.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -175,7 +176,7 @@ struct Xml {
   static void Doctype(void *ctx,const XML_Char *,const XML_Char *,const XML_Char *,int) {((Xml*)ctx)->Stop(true);}
   bool Init() {
     parser=XML_ParserCreateNS(nullptr,'|');if(!parser) return false;
-    XML_SetUserData(parser,this);XML_SetElementHandler(parser,Start,End);
+    xml_parse_utils::SeedHashSalt(parser);XML_SetUserData(parser,this);XML_SetElementHandler(parser,Start,End);
     XML_SetCharacterDataHandler(parser,Text);XML_SetStartDoctypeDeclHandler(parser,Doctype);
     XML_SetParamEntityParsing(parser,XML_PARAM_ENTITY_PARSING_NEVER);
     return true;

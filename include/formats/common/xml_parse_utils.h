@@ -16,8 +16,19 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string>
+#include <time.h>
 
 namespace xml_parse_utils {
+
+// Expat looks for hash-salt entropy (getpid/gettimeofday here) on the first
+// XML_Parse of every parser; on the 3DS that costs about 17 ms per parser,
+// which dominates documents of a few KiB. Seed each parser with one salt
+// chosen per process instead.
+inline void SeedHashSalt(XML_Parser parser) {
+  static const unsigned long salt =
+      ((unsigned long)time(NULL) * 2654435761UL) | 1UL;
+  XML_SetHashSalt(parser, salt);
+}
 
 typedef bool (*XmlShouldStopFn)(void *user_data);
 typedef void (*XmlTransformChunkFn)(const char *chunk, size_t size, bool final,

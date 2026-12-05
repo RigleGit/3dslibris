@@ -121,6 +121,26 @@ int main() {
   using xml_parse_utils::ParseXmlFileStream;
 
   {
+    // Seeding the hash salt must not change what a parser reports, including
+    // many same-length attribute and element names that share hash buckets.
+    XML_Parser first = XML_ParserCreate(NULL);
+    XML_Parser second = XML_ParserCreate(NULL);
+    ExpectTrue("seed parsers", first && second);
+    xml_parse_utils::SeedHashSalt(first);
+    xml_parse_utils::SeedHashSalt(second);
+    ScanState state = {0, 0, 0, false, ""};
+    XML_SetUserData(first, &state);
+    XML_SetElementHandler(first, ScanStart, ScanEnd);
+    const char *xml = "<root a1='1' a2='2' a3='3'><item/><item/></root>";
+    ExpectEq("seeded parse status",
+             (int)XML_Parse(first, xml, (int)strlen(xml), 1), XML_STATUS_OK);
+    ExpectEq("seeded start count", state.start_count, 3);
+    ExpectEq("seeded item count", state.item_count, 2);
+    XML_ParserFree(first);
+    XML_ParserFree(second);
+  }
+
+  {
     ScanState state = {0, 0, 0, false, ""};
     xml_parse_utils::XmlParserOptions options;
     options.start_element = ScanStart;

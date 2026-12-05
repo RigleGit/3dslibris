@@ -1,6 +1,7 @@
 #include "formats/fb2/fb2_preparation.h"
 #include "formats/fb2/fb2_source.h"
 #include "formats/common/reflow_open_clock.h"
+#include "formats/common/xml_parse_utils.h"
 #include "book/book.h"
 #include "book/book_parse_deps.h"
 #include "book/book_xml.h"
@@ -130,6 +131,7 @@ bool Preparation::Begin(Book *book, const std::string &source) {
     s.result = ReflowPreparation::NoMemory;
     return false;
   }
+  xml_parse_utils::SeedHashSalt(s.parser);
   XML_SetUserData(s.parser, &s);
   XML_SetElementHandler(s.parser, State::Start, State::End);
   XML_SetCharacterDataHandler(s.parser, State::TextData);

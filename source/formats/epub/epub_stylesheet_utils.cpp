@@ -1,6 +1,7 @@
 #include "formats/epub/epub_stylesheet_utils.h"
 
 #include "expat.h"
+#include "formats/common/xml_parse_utils.h"
 #include "formats/common/html_entity_utils.h"
 #include "shared/string_utils.h"
 #include <string.h>
@@ -83,6 +84,7 @@ std::vector<Stylesheet> ExtractHeadStylesheets(const std::string &xhtml,
   state.parser = XML_ParserCreate(NULL);
   if (!state.parser)
     return state.sheets;
+  xml_parse_utils::SeedHashSalt(state.parser);
   XML_SetUserData(state.parser, &state);
   XML_SetElementHandler(state.parser, Start, End);
   XML_SetCharacterDataHandler(state.parser, Text);

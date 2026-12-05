@@ -34,6 +34,7 @@ static XML_Parser CreateParser(const XmlParserOptions &options) {
   XML_Parser parser = XML_ParserCreate(NULL);
   if (!parser)
     return NULL;
+  SeedHashSalt(parser);
 
   XML_SetUserData(parser, options.user_data);
   XML_SetElementHandler(parser, options.start_element, options.end_element);
