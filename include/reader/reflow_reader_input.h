@@ -21,6 +21,9 @@ struct FrameInput;
 
 namespace reflow_input {
 
+// Called after HOME/sleep: an open footnote popup is redrawn on the next frame.
+void OnAppletResumed();
+
 // Handles all reflowable input for one event frame.
 // Returns true if the display needs a status redraw.
 bool HandleInBook(App &app, Book *book, Text *ts, Prefs *prefs,

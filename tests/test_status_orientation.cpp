@@ -17,6 +17,7 @@
 static const int TEXT_STYLE_BROWSER = 1;
 
 #include "reader/back_stack.h"
+#include "reader/reader_controls.h"
 struct Page {
   enum { IMAGE = 1 };
   struct Selectable { int kind, href_id; };

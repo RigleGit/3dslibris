@@ -19,6 +19,7 @@
 
 #include "app/app.h"
 #include "app/status_layout_utils.h"
+#include "reader/reader_controls.h"
 #include "book/book.h"
 #include "book/page.h"
 #include "shared/app_flow_utils.h"
@@ -202,7 +203,7 @@ void StatusController::UpdateStatus()
       const bool bookmarked = app_flow_utils::IsPageBookmarked(
           current_book->GetBookmarks(), (unsigned short)current_book->GetPosition());
       snprintf(page_msg, sizeof(page_msg), "%s%d/%d%s",
-               HasBackTarget(current_book) ? "X:back " : "",
+               HasBackTarget(current_book) ? READER_NAV_BACK_HINT " " : "",
                (int)current_book->GetPosition() + 1,
                (int)current_book->GetPageCount(), bookmarked ? "*" : "");
     } else if (mode == AppMode::Opening) {
@@ -328,7 +329,7 @@ void StatusController::UpdateStatus()
     int right_edge = 232;
     if (mode == AppMode::Book)
     {
-      const char *hint = HasBackTarget(current_book) ? "X:back Y:select"
+      const char *hint = HasBackTarget(current_book) ? READER_NAV_BACK_HINT " Y:select"
                                                      : "Y:select";
       if (focused_page) {
         hint = "A:go";

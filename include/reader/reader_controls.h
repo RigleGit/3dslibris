@@ -51,4 +51,10 @@ struct ReaderControls
   uint32_t fixed_shoulder_prev;
 };
 
+// "Back" (undo a link/TOC jump) shares a key with an existing action; it shadows
+// that action only while the back stack is non-empty. Change the binding and
+// the status-bar hint here and nowhere else.
+inline uint32_t NavBackKeys(const ReaderControls &c) { return c.color_cycle; }
+#define READER_NAV_BACK_HINT "X:back"
+
 #include "reader/reader_control_scheme.h"

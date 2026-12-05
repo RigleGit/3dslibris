@@ -39,6 +39,7 @@ static const uint64_t kNotePageLoadBudgetMs = 120;
 
 // Single overlay instance; `owner` guards against a replaced Book.
 static footnote_popup::State g_note_popup;
+static bool g_note_popup_redraw = false;
 
 static const std::vector<Page::SelectableRenderEntry> *
 CurrentPageInlineLinks(Book *book) {
@@ -206,6 +207,7 @@ static bool TryOpenNotePopup(Book *book, Text *ts,
   if (!ok || footnote_utils::ContainsRtl(note))
     return false;
 
+  g_note_popup_redraw = false;
   g_note_popup.open = true;
   g_note_popup.owner = book;
   g_note_popup.text.swap(note);
@@ -364,6 +366,8 @@ static bool HandleNotePopup(App &app, Book *book, Text *ts,
 
 namespace reflow_input {
 
+void OnAppletResumed() { g_note_popup_redraw = true; }
+
 bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
                   const FrameInput &input, uint16_t *pagecurrent,
                   uint16_t *pagecount, const ReaderControls &ctrl) {
@@ -375,8 +379,16 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
 
   if (g_note_popup.open) {
     if (g_note_popup.owner == book &&
-        g_note_popup.target_page < book->GetPageCount())
+        g_note_popup.target_page < book->GetPageCount()) {
+      if (g_note_popup_redraw) {
+        // Applet resume: the page was redrawn without the overlay.
+        g_note_popup_redraw = false;
+        book_nav::DrawPage(book, ts);
+        footnote_popup::Draw(ts, g_note_popup, book->GetOrientation());
+        return true;
+      }
       return HandleNotePopup(app, book, ts, input, ctrl);
+    }
     g_note_popup.open = false; // Stale: book replaced or relaid out.
   }
 
@@ -483,9 +495,9 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
         status_dirty = true;
       else
         app.ResetPageRepeat();
-    } else if ((keys & ctrl.color_cycle) && !book->GetNavBackStack().Empty()) {
-      // X doubles as "back" while link/TOC jumps are on the stack; the status
-      // bar shows "X:back". With an empty stack it cycles colours as usual.
+    } else if ((keys & NavBackKeys(ctrl)) && !book->GetNavBackStack().Empty()) {
+      // Back shadows another action while jumps are on the stack (see
+      // NavBackKeys); with an empty stack that action runs as usual.
       app.ResetPageRepeat();
       if (GoBack(book, ts))
         status_dirty = true;

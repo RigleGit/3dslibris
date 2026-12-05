@@ -483,12 +483,15 @@ static void DocxLinefeed(parsedata_t *p) { book_xml_parser_support::linefeed(p);
 // Emit `text` as an inline link to `href` and register `anchor` (a key the
 // reader resolves with FindChapterAnchorPage) at the page the text lands on.
 static void DocxEmitLink(DocxState *s, const std::string &href,
-                         const std::string &text, const std::string &anchor) {
+                         const std::string &text, const std::string &anchor,
+                         bool note_ref = false) {
   parsedata_t *p = s->parsedata;
   if (!p || !p->ts || !s->book)
     return;
   DocxFlush(s);
-  const char *attr[3] = {"href", href.c_str(), NULL};
+  // Note references carry type="note" so the reader opens them as a popup.
+  const char *attr[5] = {"href", href.c_str(), note_ref ? "type" : NULL,
+                         "note", NULL};
   HandleAnchorStart(p, attr);
   DocxEmitRaw(s, text.c_str(), (int)text.size());
   DocxFlush(s);
@@ -607,7 +610,7 @@ static void DocxEmitNoteRef(DocxState *s, bool endnote, const char *id) {
   s->has_words = true;
   s->pending_space = false;
   DocxEmitLink(s, NoteHref(endnote, id, false),
-               NoteLabel(endnote, number), NoteHref(endnote, id, true));
+               NoteLabel(endnote, number), NoteHref(endnote, id, true), true);
 }
 
 // A picture: JPEG/PNG parts only; anything else (EMF, WMF, GIF...) is skipped.

@@ -116,6 +116,7 @@ void ReaderController::OnAppletResumed()
 {
   if (preparation_) preparation_->SignalResume();
   if (search_) search_->dirty = true;
+  reflow_input::OnAppletResumed();
   Book *bookcurrent_ = app_.GetCurrentBook();
   if (!bookcurrent_)
     return;
