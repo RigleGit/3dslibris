@@ -127,6 +127,41 @@ void TestMeasureCombinedBreaks() {
   ExpectEq("combined preformatted width", pre.width, 4);
 }
 
+void TestCjkBreakNeverKeepsOverflowingCharacter() {
+  // Seven ideographs: a break is allowed after each one.
+  const std::string text =
+      "\xE5\x8D\x88\xE5\xA4\x9C\xE8\xA1\x8C\xE4\xBA\xBA\xE7\xA8\x80"
+      "\xE5\xB0\x91\xE6\x9C\x88";
+  std::vector<text_layout_utils::ShapedGlyph> run;
+  ExpectTrue("shape cjk",
+             text_layout_utils::ShapeTextRunUtf8(text.c_str(), text.size(),
+                                                 NULL, MeasureMono, NULL, &run));
+  ExpectEq("cjk run length", run.size(), (size_t)7);
+
+  text_layout_utils::LineBreakMeasureResult pre =
+      text_layout_utils::FindPreformattedLineBreakAndMeasure(run, 0, 5);
+  ExpectEq("cjk preformatted stops before the overflowing character",
+           pre.end_index, (size_t)5);
+  ExpectEq("cjk preformatted width fits", pre.width, 5);
+
+  text_layout_utils::LineBreakMeasureResult normal =
+      text_layout_utils::FindLineBreakAndMeasure(run, 0, 5);
+  ExpectEq("cjk normal stops before the overflowing character",
+           normal.end_index, (size_t)5);
+  ExpectEq("cjk normal width fits", normal.width, 5);
+}
+
+void TestPreformattedOverflowingSpaceHangs() {
+  std::vector<text_layout_utils::ShapedGlyph> run;
+  ExpectTrue("shape hanging space",
+             text_layout_utils::ShapeTextRunUtf8("abcde fgh", 9, NULL,
+                                                 MeasureMono, NULL, &run));
+  text_layout_utils::LineBreakMeasureResult pre =
+      text_layout_utils::FindPreformattedLineBreakAndMeasure(run, 0, 5);
+  ExpectEq("overflowing space ends the segment", pre.end_index, (size_t)6);
+  ExpectEq("overflowing space takes no width", pre.width, 5);
+}
+
 void TestPreformattedSegmentEdgeFit() {
   ExpectFalse("preformatted exact right edge fits",
               text_layout_utils::PreformattedSegmentNeedsNewLine(12, 216, 228));
@@ -191,6 +226,8 @@ int main() {
   TestFindPreformattedBreaks();
   TestMeasureCombinedBreaks();
   TestPreformattedSegmentEdgeFit();
+  TestCjkBreakNeverKeepsOverflowingCharacter();
+  TestPreformattedOverflowingSpaceHangs();
   TestKeepsOpeningPunctuationWithFollowingWord();
   TestKeepsClosingPunctuationWithPreviousWord();
   TestKeepsQuestionMarkWithPreviousWord();

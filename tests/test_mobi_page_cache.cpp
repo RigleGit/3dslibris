@@ -68,7 +68,7 @@ Book *MakeMobiBook() {
 std::string CacheFilePath(const char *cache_dir) {
   // Persistent identity of the fixture's layout (includes the text alignment
   // mode), independent of the builder used by production.
-  return std::string(cache_dir) + "/ce0c17ecc75dce6c.mpc";
+  return std::string(cache_dir) + "/779cffd6b685ed1f.mpc";
 }
 
 void AddPages(Book *book) {

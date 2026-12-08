@@ -122,6 +122,28 @@ static LineBreakMeasureResult FindLineBreakImpl(
     }
 
     width += glyph.advance;
+
+    // Check the overflow before recording a break after this glyph: a break
+    // after a glyph that does not fit is not a valid line end. CJK text allows
+    // a break after every character, so recording it first kept the
+    // overflowing character on the line, past the right margin.
+    if (width > max_width) {
+      // Preformatted whitespace that overflows hangs at the line end. It
+      // takes no width, so the segment still fits the line it ends.
+      if (preformatted && glyph.text.whitespace && i > start)
+        return LineBreakMeasureResult(i + 1, width - glyph.advance);
+      if (have_break && last_break > start)
+        return LineBreakMeasureResult(last_break, width_at_last_break);
+      if (!preformatted && IsClosingWordAttachedPunctuation(glyph.text.codepoint) &&
+          i > start + 1) {
+        return LineBreakMeasureResult(i - 1,
+                                      width - glyph.advance - run[i - 1].advance);
+      }
+      if (i > start)
+        return LineBreakMeasureResult(i, width - glyph.advance);
+      return LineBreakMeasureResult(i + 1, width);
+    }
+
     if (preformatted) {
       if (glyph.text.allow_break_after) {
         last_break = i + 1;
@@ -141,19 +163,6 @@ static LineBreakMeasureResult FindLineBreakImpl(
         width_at_last_break = width;
         have_break = true;
       }
-    }
-
-    if (width > max_width) {
-      if (have_break && last_break > start)
-        return LineBreakMeasureResult(last_break, width_at_last_break);
-      if (!preformatted && IsClosingWordAttachedPunctuation(glyph.text.codepoint) &&
-          i > start + 1) {
-        return LineBreakMeasureResult(i - 1,
-                                      width - glyph.advance - run[i - 1].advance);
-      }
-      if (i > start)
-        return LineBreakMeasureResult(i, width - glyph.advance);
-      return LineBreakMeasureResult(i + 1, width);
     }
   }
 
