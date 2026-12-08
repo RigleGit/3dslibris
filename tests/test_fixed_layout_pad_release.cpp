@@ -213,13 +213,13 @@ int main() {
   assert(Frame(app, book, text));
   assert((draw_interactions == std::vector<bool>{true, true, false}));
   assert(!Frame(app, book, text) && draw_interactions.size() == 3);
-  stick.dy=30; assert(Frame(app, book, text));
+  stick.dy=60; assert(Frame(app, book, text));
   book.can_move=false; assert(!Frame(app, book, text));
   stick.dy=0; assert(Frame(app, book, text));
   assert(!draw_interactions.back());
-  pad.dx=15; stick.dy=8; // Both exact dead-zone boundaries.
+  pad.dx=20; stick.dy=36; // Both exact dead-zone boundaries.
   assert(!Frame(app, book, text));
-  pad.dx=0; stick.dy=30; app.new3ds=false;
+  pad.dx=0; stick.dy=60; app.new3ds=false;
   assert(!Frame(app, book, text)); // Old hardware must not read C-Stick.
   app.new3ds=true; stick.dy=0; book.can_move=true; pad.dx=60;
   assert(Frame(app, book, text));

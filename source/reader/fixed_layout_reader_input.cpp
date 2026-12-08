@@ -27,8 +27,12 @@
 namespace {
 
 static const int kPdfTouchRerenderDelta = 4;
-static const int kViewportStickDeadZone = 15;
-static const int kViewportCStickDeadZone = 8;
+// The New 3DS C-Stick is a pressure sensor: flexing the shell (pressing on
+// the hinge, gripping hard) reads as a small deflection, so it needs a wider
+// dead zone than the Circle Pad.
+static const int kViewportStickDeadZone = 20;
+static const int kViewportCStickDeadZone = 36;
+static const int kViewportStickMaxRaw = 154;
 static const float kViewportStickBaseScale = 0.048f / 154.0f;
 static const int kViewportStickAccelFrames = 24;
 
@@ -52,8 +56,17 @@ static bool ViewportDrawOverwroteHud(Text *ts) {
   return damage.y0 < time_bottom || damage.y1 > page_top;
 }
 
+// Speed starts from zero at the dead zone edge and still reaches the full
+// speed at full deflection, so a wider dead zone adds no jump.
 static float BuildViewportStickAxis(int raw_value, int dead_zone, float scale) {
-  return (std::abs(raw_value) > dead_zone) ? ((float)raw_value * scale) : 0.0f;
+  const int magnitude = std::abs(raw_value);
+  if (magnitude <= dead_zone)
+    return 0.0f;
+  const float span = (float)(kViewportStickMaxRaw - dead_zone);
+  const float live = (float)std::min(magnitude - dead_zone,
+                                     kViewportStickMaxRaw - dead_zone);
+  const float value = live * ((float)kViewportStickMaxRaw / span) * scale;
+  return raw_value < 0 ? -value : value;
 }
 
 static float BuildViewportStickAccel(int active_frames) {
