@@ -3,6 +3,7 @@
 // newlib's default buffer is 1 KiB, so minizip's 16 KiB reads of a big entry
 // (a comic page) turn into many small SD reads.
 #include <cstdio>
+#include <unistd.h>
 
 #include "minizip/ioapi.h"
 #include "minizip/unzip.h"
@@ -20,6 +21,11 @@ inline voidpf ZCALLBACK OpenFile(voidpf, const char *filename, int mode) {
 }
 
 inline unzFile Open(const char *path) {
+#ifdef DSLIBRIS_DEBUG
+  // Debug A/B switch: sdmc:/3ds/3dslibris/zipbuf0 opens without the buffer.
+  if (access("sdmc:/3ds/3dslibris/zipbuf0", F_OK) == 0)
+    return unzOpen(path);
+#endif
   zlib_filefunc_def def;
   fill_fopen_filefunc(&def);
   def.zopen_file = OpenFile;

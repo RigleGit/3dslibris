@@ -29,6 +29,7 @@
 
 extern "C" {
 #include "mupdf/fitz.h"
+#include "shared/zip_buffered_open.h"
 }
 
 namespace {
@@ -342,7 +343,7 @@ int Extract(Book *book, const std::string &epubpath) {
   if (!book || book->coverImagePath.empty())
     return 1;
 
-  unzFile uf = unzOpen(epubpath.c_str());
+  unzFile uf = zip_buffered_open::Open(epubpath.c_str());
   if (!uf)
     return 2;
 

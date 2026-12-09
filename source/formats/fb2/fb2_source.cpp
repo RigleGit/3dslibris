@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include "shared/string_utils.h"
+#include "shared/zip_buffered_open.h"
 
 namespace fb2_source {
 
@@ -56,7 +57,7 @@ bool Reader::Open(const char *path) {
 }
 
 bool Reader::OpenZipEntry(const char *path) {
-  unzFile uf = unzOpen(path);
+  unzFile uf = zip_buffered_open::Open(path);
   if (!uf)
     return false;
   char name[512];

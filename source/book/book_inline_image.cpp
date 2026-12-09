@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <utility>
+#include "shared/zip_buffered_open.h"
 
 
 namespace {
@@ -253,7 +254,7 @@ void *Book::GetInlineImageReadZip() {
     epub_parse_perf::ScopedTime perf_zip_open_ms(&epub_parse_perf::Snapshot::zip_open_ms);
 #endif
     const std::string path = foldername + "/" + filename;
-    inline_image_read_uf_ = unzOpen(path.c_str());
+    inline_image_read_uf_ = zip_buffered_open::Open(path.c_str());
   }
   return inline_image_read_uf_;
 }
@@ -425,6 +426,9 @@ bool Book::LoadInlineImageSource(u16 image_id, image_memory::Bytes *out,
     return true;
   }
 
+#ifdef DSLIBRIS_DEBUG
+  const u64 image_read_started = osGetTime();
+#endif
   unzFile uf = (unzFile)GetInlineImageReadZip();
   if (!uf)
     return false;
@@ -458,6 +462,11 @@ bool Book::LoadInlineImageSource(u16 image_id, image_memory::Bytes *out,
   if(!ok) {
     out->clear();return false;
   }
+#ifdef DSLIBRIS_DEBUG
+  DBG_LOGF(GetStatusReporter(), "IMAGE read bytes=%u ms=%llu",
+           (unsigned)total,
+           (unsigned long long)(osGetTime() - image_read_started));
+#endif
 
   if (resolved_path)
     *resolved_path = image_path;

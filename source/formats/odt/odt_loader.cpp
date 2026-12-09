@@ -18,6 +18,7 @@
 #include "minizip/unzip.h"
 #include "parse.h"
 #include "shared/string_utils.h"
+#include "shared/zip_buffered_open.h"
 
 namespace {
 
@@ -282,7 +283,7 @@ u8 ParseOdtFile(Book *book, const char *path) {
   if (!book || !path)
     return 251;
 
-  unzFile uf = unzOpen(path);
+  unzFile uf = zip_buffered_open::Open(path);
   if (!uf)
     return 252;
 

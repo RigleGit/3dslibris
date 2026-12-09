@@ -44,6 +44,7 @@
 #include "shared/open_cancel_poll.h"
 #include "shared/string_utils.h"
 #include "ui/text.h"
+#include "shared/zip_buffered_open.h"
 
 namespace {
 
@@ -1055,7 +1056,7 @@ bool Preparation::Begin(Book *book, const std::string &path) {
     return false;
   }
   s.book = book;
-  s.uf = unzOpen(path.c_str());
+  s.uf = zip_buffered_open::Open(path.c_str());
   if (!s.uf) {
     s.error = BOOK_ERR_CORRUPT;
     s.result = ReflowPreparation::Failed;
