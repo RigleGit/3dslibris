@@ -45,7 +45,7 @@ PageCacheLayoutParams BuildLayoutParams(
 }
 
 std::string CompositionVariantToken(const std::string &hyphenation_pattern) {
-  static const char kCompositionVersion = '3';
+  static const char kCompositionVersion = '4';
   std::string token = std::string(":c") + kCompositionVersion;
   token += hyphenation_pattern.empty() ? std::string(":hy0")
                                        : ":hy-" + hyphenation_pattern;
