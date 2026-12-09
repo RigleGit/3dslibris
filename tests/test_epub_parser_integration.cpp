@@ -561,6 +561,35 @@ void TestDeferredTocProxyTargets() {
   delete book;
 }
 
+// H8: documents that end in unclosed tags (expat TAG_MISMATCH) keep their
+// pages and still resolve their TOC entries to the right start pages.
+void TestUnclosedTagsKeepTocAndTrailingContent() {
+  const char *fixture = getenv("TEST_EPUB_UNCLOSED_PATH");
+  ExpectTrue("unclosed-tags fixture supplied", fixture != nullptr);
+  const std::string path(fixture);
+  const size_t slash = path.find_last_of('/');
+  Book *book = MakeEpubBook(path.substr(0, slash).c_str(), path.substr(slash + 1).c_str());
+  ExpectTrue("unclosed-tags EPUB opens", EpubOpen(book) == 0);
+  auto page_with_text = [book](const char *text) -> int {
+    for (int i = 0; i < book->GetPageCount(); ++i)
+      for (const auto &line : page_text_extract_utils::ExtractTextLinesFromPage(book->GetPage(i)))
+        if (line.find(text) != std::string::npos) return i;
+    return -1;
+  };
+  const int starts[] = {page_with_text("START-ONE"), page_with_text("START-TWO"),
+                        page_with_text("START-THREE")};
+  ExpectTrue("chapter text of the short documents is kept", starts[1] > 0 && starts[2] > starts[1]);
+  ExpectTrue("chapter one spans several pages", starts[1] > 1);
+  ExpectTrue("trailing paragraph of an erroring document is kept",
+             page_with_text("Short three.") == starts[2]);
+  const std::vector<ChapterEntry> &chapters = book->GetChapters();
+  ExpectTrue("all three TOC entries survive", chapters.size() == 3);
+  for (size_t i = 0; i < chapters.size() && i < 3; ++i)
+    ExpectTrue("TOC entry resolves to its chapter start page", chapters[i].page == starts[i]);
+  book->Close();
+  delete book;
+}
+
 void TestEpubContentAllocationFailureAndRecovery() {
   char cache_dir[] = "/tmp/3dslibris-epub-allocation-XXXXXX";
   ExpectTrue("allocation failure cache directory", mkdtemp(cache_dir) != nullptr);
@@ -956,6 +985,7 @@ int main() {
   TestEpubContentAllocationFailureAndRecovery();
   TestEmbeddedStylesFromReportedEpub();
   TestNavSpineOrderAndAnchors();
+  TestUnclosedTagsKeepTocAndTrailingContent();
   TestDeferredTocProxyTargets();
   TestRealEpubOpenFromEnv();
   TestEpubIndexMetadata();

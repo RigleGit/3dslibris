@@ -16,6 +16,8 @@ namespace book {
 void start(void *data, const char *el, const char **attr);
 void chardata(void *data, const char *txt, int txtlen);
 void end(void *data, const char *el);
+// Flushes the page buffer after a recoverable XML error cut the document short.
+void finish_after_error(void *data);
 void instruction(void *data, const char *target, const char *pidata);
 int unknown(void *encodingHandlerData, const XML_Char *name,
             XML_Encoding *info);

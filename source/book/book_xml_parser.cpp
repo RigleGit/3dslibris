@@ -475,6 +475,23 @@ void chardata(void *data, const XML_Char *txt, int txtlen) {
   QueueFlowedFragmentRaw(p, txt, txtlen);
 }
 
+void finish_after_error(void *data) {
+  // A recoverable XML error (typically unclosed tags before </body>) stops
+  // expat before end("body") runs. Keep what was laid out so far, exactly as
+  // the </body> handler would, so the document is not lost.
+  parsedata_t *p = (parsedata_t *)data;
+  if (!p || !p->ts || !p->book)
+    return;
+  FlushInlineTailAndDeferredStyle(p, p->ts);
+  if (p->buflen == 0)
+    return;
+  page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
+  Page *page = p->book->AppendPage();
+  page->SetBuffer(p->buf, p->buflen);
+  page->SetSearchEvents(p->search_events);
+  parse_reset_page_buffer(p);
+}
+
 void end(void *data, const char *el) {
   parsedata_t *p = (parsedata_t *)data;
   ElementPerfScope elem_perf(p);

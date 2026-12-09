@@ -228,4 +228,54 @@ with zipfile.ZipFile(sys.argv[3]) as generated:
     assert generated.testzip() is None
 PYFIXTURE
 
+export TEST_EPUB_UNCLOSED_PATH="$TEST_OUTDIR/unclosed-tags.epub"
+python3 - "$TEST_EPUB_UNCLOSED_PATH" <<'PYUNCLOSED'
+import sys
+import zipfile
+import xml.parsers.expat
+
+# Three chapters whose XHTML ends in unclosed tags (expat TAG_MISMATCH at
+# </body>), listed by an NCX. Chapter one spans several pages, so the others
+# only resolve if the trailing content of an erroring document is kept.
+container = ('<?xml version="1.0"?><container version="1.0" '
+             'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+             '<rootfile full-path="OEBPS/content.opf" '
+             'media-type="application/oebps-package+xml"/></rootfiles></container>')
+names = ['one', 'two', 'three']
+opf = ('<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" '
+       'unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+       '<dc:title>Unclosed Tags</dc:title><dc:identifier id="uid">unclosed</dc:identifier>'
+       '<dc:language>en</dc:language></metadata><manifest>'
+       '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>' +
+       ''.join('<item id="%s" href="%s.xhtml" media-type="application/xhtml+xml"/>' % (n, n)
+               for n in names) +
+       '</manifest><spine toc="ncx">' +
+       ''.join('<itemref idref="%s"/>' % n for n in names) + '</spine></package>')
+ncx = ('<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
+       '<head/><docTitle><text>Unclosed Tags</text></docTitle><navMap>' +
+       ''.join('<navPoint id="n%d" playOrder="%d"><navLabel><text>Chapter %s</text></navLabel>'
+               '<content src="%s.xhtml"/></navPoint>' % (i, i + 1, n, n)
+               for i, n in enumerate(names)) + '</navMap></ncx>')
+filler = '<p>' + ('Filler sentence for pagination. ' * 20) + '</p>'
+def chapter(n, body):
+    return ('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>%s</title></head><body>'
+            '<h1>START-%s</h1>%s<div class="tail"><p> </body></html>' % (n, n.upper(), body))
+docs = {'one': chapter('one', filler * 12), 'two': chapter('two', '<p>Short two.</p>'),
+        'three': chapter('three', '<p>Short three.</p>')}
+for text in docs.values():
+    try:
+        xml.parsers.expat.ParserCreate().Parse(text, True)
+    except xml.parsers.expat.ExpatError:
+        pass
+    else:
+        raise AssertionError('chapter must contain an XML error')
+with zipfile.ZipFile(sys.argv[1], 'w', compression=zipfile.ZIP_DEFLATED) as out:
+    out.writestr('mimetype', 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
+    out.writestr('META-INF/container.xml', container)
+    out.writestr('OEBPS/content.opf', opf)
+    out.writestr('OEBPS/toc.ncx', ncx)
+    for n in names:
+        out.writestr('OEBPS/%s.xhtml' % n, docs[n])
+PYUNCLOSED
+
 "$TEST_OUTDIR/test_epub_parser_integration"

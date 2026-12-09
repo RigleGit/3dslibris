@@ -690,6 +690,10 @@ int epub_parse_currentfile(unzFile uf, epub_data_t *epd, const EpubDeps &deps,
   if (epd->type == PARSE_CONTENT)
     epub_parse_perf::Add(*content_data, perf_before_doc);
 #endif
+  if (!parse_result.ok && epd->type == PARSE_CONTENT &&
+      parse_result.error_code != XML_ERROR_ABORTED &&
+      parse_result.error_code != XML_ERROR_NO_MEMORY)
+    xml::book::finish_after_error(content_data.get());
   if (!parse_result.ok)
     rc = (parse_result.error_code == XML_ERROR_ABORTED)
              ? ((epd->type == PARSE_ROOTFILE && epd->metadataonly &&
