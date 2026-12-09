@@ -132,8 +132,12 @@ static uint16_t RegisterMobiLink(void *user, uint32_t filepos) {
 static void ResolveMobiLinkTargets(
     Book *book, const std::vector<std::pair<u32, u32>> &map,
     const std::vector<u32> &cursors, const std::vector<u32> &chunk_ends) {
-  if (!mobi_position_map::LooksUsableForToc(map, cursors))
+  if (!mobi_position_map::LooksUsableForToc(map, cursors)) {
+    DBG_LOGF(book->GetStatusReporter(),
+             "MOBI: link targets skipped, unusable map links=%u",
+             (unsigned)book->GetInlineLinkHrefCount());
     return;
+  }
   const size_t prefix = strlen(mobi_link_token::HrefPrefix());
   for (u32 i = 1; i <= book->GetInlineLinkHrefCount(); ++i) {
     const std::string &href = *book->GetInlineLinkHref((u16)i);

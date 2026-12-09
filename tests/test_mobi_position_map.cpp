@@ -64,6 +64,20 @@ void TestLooksUsableForToc() {
   bad_map.push_back(std::make_pair(100u, 1186u));
   ExpectTrue("bad toc map unusable",
              !mobi_position_map::LooksUsableForToc(bad_map, cursors));
+
+  // A map that ends a few bytes short of the paginated text (seen on a 4 MB
+  // book: 1918818 vs 1918838) is still usable; one that lost its tail is not.
+  std::vector<std::pair<uint32_t, uint32_t>> short_map;
+  short_map.push_back(std::make_pair(0u, 0u));
+  short_map.push_back(std::make_pair(2671021u, 1918818u));
+  std::vector<uint32_t> long_cursors;
+  long_cursors.push_back(0u);
+  long_cursors.push_back(1918838u);
+  ExpectTrue("map a few bytes short stays usable",
+             mobi_position_map::LooksUsableForToc(short_map, long_cursors));
+  short_map[1].second = 1850000u;
+  ExpectTrue("map 3% short is unusable",
+             !mobi_position_map::LooksUsableForToc(short_map, long_cursors));
 }
 
 void TestAdaptiveSamplingIntervals() {

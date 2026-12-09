@@ -64,7 +64,11 @@ bool LooksUsableForToc(
 
   const uint32_t map_last_text = html_to_text_map.back().second;
   const uint32_t pages_last_cursor = text_cursor_per_page.back();
-  if (map_last_text < pages_last_cursor)
+  // The closing sample can sit a few bytes short of the paginated text (a
+  // 4 MB book ends 20 bytes short after cleanup): that is rounding, not a
+  // map that lost its tail.
+  const uint32_t slack = 64u + pages_last_cursor / 100u;
+  if (map_last_text + slack < pages_last_cursor)
     return false;
   if (pages_last_cursor >= 4096 && map_last_text < pages_last_cursor / 2)
     return false;
