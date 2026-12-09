@@ -912,10 +912,13 @@ struct Preparation::State {
     return true;
   }
   // Keep the parse-time results for a later relayout, within the byte budget.
-  void StashMemo() {
+  // A cancelled run that took the memo hands it back (`cancelled`): what it
+  // took is layout-independent and still valid, whatever the spine reached.
+  void StashMemo(bool cancelled = false) {
     if (epub_relayout_memo::ActiveImages() == &images)
       epub_relayout_memo::ActiveImages() = NULL;
-    if (cached || !spine.done || !identity.Valid())
+    if (cached || !identity.Valid() ||
+        (cancelled ? !memo_reused : !spine.done))
       return;
     std::shared_ptr<RelayoutMemo> m(new (std::nothrow) RelayoutMemo);
     if (!m)
@@ -1100,6 +1103,10 @@ void Preparation::Cancel() {
   s.book->SetInlineImageProbeZip(NULL);
   s.book->CancelPendingEpubPageCacheSave();
   s.book->Close();
+  // Only an unfinished run still holds what it took; a finished or already
+  // cancelled one has stashed or dropped it.
+  if (s.result == Pending)
+    s.StashMemo(true);
   s.result = Cancelled;
 }
 Preparation::Result Preparation::Step() {

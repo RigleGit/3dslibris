@@ -5,6 +5,7 @@
 #include "book/page.h"
 #include "formats/epub/epub_parser.h"
 #include "formats/epub/epub_preparation.h"
+#include "formats/epub/epub_relayout_memo_utils.h"
 #include "expat.h"
 #include "formats/epub/epub_page_cache.h"
 #include "formats/common/page_text_extract_utils.h"
@@ -684,6 +685,65 @@ void TestOptionalCacheAllocationFailureKeepsReading() {
 
 } // namespace
 
+// H4: a relayout cancelled after it took the retained results must hand them
+// back, so the next relayout of the same file reuses them.
+void TestCancelledRelayoutKeepsMemo() {
+  char dir[] = "/tmp/3dslibris-memo-cancel-XXXXXX";
+  ExpectTrue("memo directory", mkdtemp(dir) != nullptr);
+  epub_page_cache::SetCacheDirForTest(dir);
+  epub_relayout_memo::Clear();
+  TestCtx ctx;
+  Book book(ctx.ctx);
+  book.format = FORMAT_EPUB;
+  book.SetFolderName(TEST_FIXTURES_DIR "/books");
+  book.SetFileName("basic.epub");
+  const std::string source = TEST_FIXTURES_DIR "/books/basic.epub";
+  epub_parser::Preparation prep;
+  ExpectTrue("memo: begin first open", prep.Begin(&book, source, 512 * 1024));
+  while (prep.Step() == epub_parser::Preparation::Pending) {
+  }
+  ExpectTrue("memo: first open completes",
+             prep.GetResult() == epub_parser::Preparation::Complete);
+  ExpectTrue("memo: first open retains results",
+             epub_relayout_memo::SlotBytes() > 0);
+  const size_t kept = epub_relayout_memo::SlotBytes();
+  const std::string file = CacheFilePath(dir);
+
+  // A relayout (the layout cache of the new size does not exist yet) takes
+  // the memo, then is cancelled with B.
+  book.Close();
+  remove(file.c_str());
+  ExpectTrue("memo: begin relayout", prep.Begin(&book, source, 512 * 1024));
+  for (unsigned i = 0; i < 1000 && epub_relayout_memo::SlotBytes() > 0 &&
+                       prep.GetResult() == epub_parser::Preparation::Pending;
+       ++i)
+    prep.Step();
+  ExpectTrue("memo: relayout took the results",
+             epub_relayout_memo::SlotBytes() == 0);
+  prep.Cancel();
+  ExpectTrue("memo: cancelled relayout hands the results back",
+             epub_relayout_memo::SlotBytes() == kept);
+  prep.Cancel(); // a repeated cancel must not replace them with an empty memo
+  ExpectTrue("memo: repeated cancel keeps the results",
+             epub_relayout_memo::SlotBytes() == kept);
+
+  // The next relayout takes them again and finishes.
+  book.Close();
+  ExpectTrue("memo: begin second relayout", prep.Begin(&book, source, 512 * 1024));
+  bool taken = false;
+  while (prep.Step() == epub_parser::Preparation::Pending)
+    taken |= epub_relayout_memo::SlotBytes() == 0;
+  ExpectTrue("memo: second relayout reused the results", taken);
+  ExpectTrue("memo: second relayout completes and keeps them",
+             prep.GetResult() == epub_parser::Preparation::Complete &&
+                 epub_relayout_memo::SlotBytes() > 0);
+  book.Close();
+  epub_relayout_memo::Clear();
+  remove(file.c_str());
+  epub_page_cache::SetCacheDirForTest(nullptr);
+  rmdir(dir);
+}
+
 void TestCooperativePreparation() {
   char dir[] = "/tmp/3dslibris-preparation-XXXXXX";
   ExpectTrue("preparation directory", mkdtemp(dir) != nullptr);
@@ -981,6 +1041,7 @@ int main() {
   TestTocReadLocatesOnce();
   TestRealPreparationFromEnv();
   TestCooperativePreparation();
+  TestCancelledRelayoutKeepsMemo();
   TestOptionalCacheAllocationFailureKeepsReading();
   TestEpubContentAllocationFailureAndRecovery();
   TestEmbeddedStylesFromReportedEpub();
