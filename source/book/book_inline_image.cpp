@@ -27,6 +27,7 @@
 #include "shared/path_constants.h"
 #include "shared/status_reporter.h"
 #include "stb_image.h"
+#include "formats/common/image_probe_utils.h"
 #include "shared/string_utils.h"
 #include "ui/text.h"
 #include "minizip/unzip.h"
@@ -120,28 +121,14 @@ static bool ReadZipEntryBinaryPrefix(
     return false;
   }
 
-  size_t want = std::min((size_t)fi.uncompressed_size, max_prefix_bytes);
-  if(!out->resize(want)) {unzCloseCurrentFile(uf);return false;}
-  int total = 0;
-  while (total < (int)want) {
-    int n = unzReadCurrentFile(uf, out->mutable_data() + total,
-                               (unsigned int)(want - (size_t)total));
-    if (n < 0) {
-      unzCloseCurrentFile(uf);
-      out->clear();
-      return false;
-    }
-    if (n == 0)
-      break;
-    total += n;
-  }
+  struct ZipReadCtx { unzFile uf; } read_ctx = {uf};
+  const bool ok = image_probe_utils::ReadUntilImageInfo(
+      [](void *ctx, unsigned char *dst, unsigned int n) -> int {
+        return unzReadCurrentFile(((ZipReadCtx *)ctx)->uf, dst, n);
+      },
+      &read_ctx, (size_t)fi.uncompressed_size, max_prefix_bytes, out);
   unzCloseCurrentFile(uf);
-  if (total <= 0) {
-    out->clear();
-    return false;
-  }
-  out->resize((size_t)total);
-  return true;
+  return ok;
 }
 
 static bool LooksLikeSvgWrapper(const std::string &path_hint,

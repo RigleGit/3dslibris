@@ -335,6 +335,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/common/href_normalization.cpp" \
   "$TEST_ROOT/source/formats/common/page_text_extract_utils.cpp" \
   "$TEST_ROOT/source/formats/common/epub_image_utils.cpp" \
+  "$TEST_ROOT/source/formats/common/image_probe_utils.cpp" \
   "$TEST_ROOT/source/formats/common/zip_read_utils.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi.cpp" \
   "$TEST_ROOT/source/formats/mobi/mobi_parser.cpp" \
