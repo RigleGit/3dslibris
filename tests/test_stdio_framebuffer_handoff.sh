@@ -22,4 +22,5 @@ done < <(split_flags "$(pkg-config --cflags --libs freetype2)")
 build_test test_stdio_framebuffer_handoff -- -fno-exceptions -fno-rtti \
   -I"$TASK_TMP" -I"$TEST_ROOT/tests/stubs/resource_owner" \
   "$TEST_ROOT/tests/test_stdio_framebuffer_handoff.cpp" "$TASK_TMP/fonts.o" \
+  "$TEST_ROOT/source/ui/font_chunk_stream.cpp" \
   "$TEST_ROOT/source/shared/debug_log.cpp" "${FT_FLAGS[@]}"

@@ -20,5 +20,6 @@ for variant in cached uncached; do
     -I"$TEST_ROOT/tests/stubs/resource_owner" \
     "$TEST_ROOT/tests/test_font_glyph_size_cache.cpp" \
     "$TEST_ROOT/source/ui/font_manager.cpp" \
+    "$TEST_ROOT/source/ui/font_chunk_stream.cpp" \
     "$TEST_ROOT/source/shared/debug_log.cpp" "${FT_FLAGS[@]}"
 done

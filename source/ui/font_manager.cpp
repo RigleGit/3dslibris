@@ -15,6 +15,7 @@
 #include "shared/debug_log.h"
 #include "shared/main.h"
 #include "ui/font_constants.h"
+#include "ui/font_chunk_stream.h"
 #include "ui/font_memory_policy.h"
 #include "shared/path_constants.h"
 #include "ui/screen_constants.h"
@@ -98,8 +99,10 @@ FontManager::FontManager(Text *owner)
       pixelsize(12), fallback_count_(0) {
   faces.fill(NULL);
   face_load_attempted_.fill(false);
-  for (int i = 0; i < kMaxFallbackFaces; i++)
+  for (int i = 0; i < kMaxFallbackFaces; i++) {
     fallback_faces_[i] = nullptr;
+    fallback_streams_[i] = nullptr;
+  }
   filenames[TEXT_STYLE_REGULAR] = FONTREGULARFILE;
   filenames[TEXT_STYLE_BOLD] = FONTBOLDFILE;
   filenames[TEXT_STYLE_ITALIC] = FONTITALICFILE;
@@ -237,6 +240,89 @@ FT_Error FontManager::InitFreeTypeCache(void) {
     return init_error;
 
   return 0;
+}
+
+// FT_Stream backed by a chunk cache. The record lives as long as the face.
+struct FallbackStream {
+  FT_StreamRec rec;
+  font_chunk::ChunkFile *file;
+};
+
+#ifdef __3DS__
+static unsigned long ChunkStreamRead(FT_Stream stream, unsigned long offset,
+                                     unsigned char *buffer,
+                                     unsigned long count) {
+  FallbackStream *fs = (FallbackStream *)stream->descriptor.pointer;
+  return fs->file->Read(offset, buffer, count);
+}
+
+static uint64_t ChunkClock() { return osGetTime(); }
+#endif
+
+void FontManager::FreeFallbackStream(FallbackStream *stream) {
+  if (!stream)
+    return;
+  delete stream->file;
+  delete stream;
+}
+
+FT_Error FontManager::OpenFallbackFace(int index, const std::string &path,
+                                       FT_Face *out, FallbackStream **stream) {
+  *stream = nullptr;
+#ifdef __3DS__
+  static int new3ds = -1;
+  if (new3ds < 0) {
+    bool n = false;
+    APT_CheckNew3DS(&n);
+    new3ds = n ? 1 : 0;
+  }
+  FILE *f = fopen(path.c_str(), "rb");
+  long len = -1;
+  if (f) {
+    if (fseek(f, 0, SEEK_END) == 0)
+      len = ftell(f);
+    fclose(f);
+  }
+  const size_t cap = len > 0 ? font_memory::FallbackChunkCapacity(
+                                   new3ds == 1, (size_t)len,
+                                   (uint32_t)osGetMemRegionFree(MEMREGION_ALL))
+                             : 0;
+  if (cap > 0) {
+    FallbackStream *fs = new (std::nothrow) FallbackStream();
+    font_chunk::ChunkFile *file =
+        fs ? font_chunk::ChunkFile::Open(path.c_str(), cap, ChunkClock)
+           : nullptr;
+    if (fs && file) {
+      memset(&fs->rec, 0, sizeof(fs->rec));
+      fs->file = file;
+      fs->rec.size = file->Size();
+      fs->rec.pos = 0;
+      fs->rec.descriptor.pointer = fs;
+      fs->rec.read = ChunkStreamRead;
+      fs->rec.close = nullptr;
+      FT_Open_Args args;
+      memset(&args, 0, sizeof(args));
+      args.flags = FT_OPEN_STREAM;
+      args.stream = &fs->rec;
+      FT_Error err = FT_Open_Face(library, &args, 0, out);
+      if (!err) {
+        *stream = fs;
+        DBG_LOGF(parent ? parent->reporter_ : nullptr,
+                 "[OK] Fallback font[%d] chunk-cached cap_chunks=%u size=%u: %s",
+                 index, (unsigned)file->Capacity(), (unsigned)file->Size(),
+                 path.c_str());
+        return 0;
+      }
+    }
+    if (fs) {
+      fs->file = file;
+      FreeFallbackStream(fs);
+    }
+  }
+#else
+  (void)index;
+#endif
+  return FT_New_Face(library, path.c_str(), 0, out);
 }
 
 FT_Error FontManager::OpenPrimaryFace(int style, const std::string &path,
@@ -590,6 +676,15 @@ void FontManager::LogAdvancePerf() {
                (unsigned long long)advance_perf_.fallback_searches,
                (unsigned long long)advance_perf_.fallback_hits,
                (unsigned long long)advance_perf_.unresolved, ftc ? 1 : 0);
+  for (int i = 0; i < kMaxFallbackFaces; ++i) {
+    if (!fallback_streams_[i])
+      continue;
+    DBG_LOGF_CAT(reporter, DBG_LEVEL_INFO, DBG_CAT_PERF,
+                 "FONTSTREAM face=%d loads=%u bytes=%u read_ms=%u", i,
+                 (unsigned)fallback_streams_[i]->file->Loads(),
+                 (unsigned)fallback_streams_[i]->file->BytesRead(),
+                 (unsigned)fallback_streams_[i]->file->ReadMs());
+  }
   for (const auto &face : advanceCache) {
     size_t per_size[256] = {};
     for (const auto &entry : face.second)
@@ -944,9 +1039,11 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
   }
 
   FT_Face face = nullptr;
-  FT_Error err = FT_New_Face(library, resolved.c_str(), 0, &face);
+  FallbackStream *stream = nullptr;
+  FT_Error err = OpenFallbackFace(index, resolved, &face, &stream);
   if (err || !face) {
     printf("[FAIL] Fallback font(%d): %s\n", err, resolved.c_str());
+    FreeFallbackStream(stream);
     return false;
   }
 
@@ -954,6 +1051,7 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
   if (err) {
     printf("[FAIL] Fallback charmap(%d): %s\n", err, resolved.c_str());
     FT_Done_Face(face);
+    FreeFallbackStream(stream);
     return false;
   }
 
@@ -961,12 +1059,14 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
   if (err) {
     printf("[FAIL] Fallback pixel size(%d): %s\n", err, resolved.c_str());
     FT_Done_Face(face);
+    FreeFallbackStream(stream);
     return false;
   }
 
   Cache *new_cache = new (std::nothrow) Cache();
   if (!new_cache) {
     FT_Done_Face(face);
+    FreeFallbackStream(stream);
     return false;
   }
 
@@ -981,9 +1081,12 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
     advanceCache.erase(old_face);
     fallback_hmtx_.erase(old_face);
     FT_Done_Face(old_face);
+    FreeFallbackStream(fallback_streams_[index]);
+    fallback_streams_[index] = nullptr;
   }
 
   fallback_faces_[index] = face;
+  fallback_streams_[index] = stream;
   ++font_revision_;
   fallback_filenames_[index] = std::string(path);
   textCache[face] = new_cache;
@@ -1011,6 +1114,8 @@ void FontManager::UnloadFallbackFonts() {
     advanceCache.erase(face);
     fallback_hmtx_.erase(face);
     FT_Done_Face(face);
+    FreeFallbackStream(fallback_streams_[i]);
+    fallback_streams_[i] = nullptr;
     fallback_faces_[i] = nullptr;
     ++font_revision_;
   }

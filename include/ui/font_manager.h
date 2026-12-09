@@ -64,6 +64,8 @@ public:
   }
 };
 
+struct FallbackStream;
+
 class FontManager {
 public:
   static const int kMaxFallbackFaces = 8;
@@ -144,7 +146,13 @@ private:
   // Fallback font faces for scripts not covered by primary fonts.
   FT_Face fallback_faces_[kMaxFallbackFaces];
   std::string fallback_filenames_[kMaxFallbackFaces];
+  // Chunk-cached stream backing fallback_faces_[i]; null for stdio faces.
+  // Must outlive the face: freed only after FT_Done_Face.
+  FallbackStream *fallback_streams_[kMaxFallbackFaces];
   int fallback_count_;
+  FT_Error OpenFallbackFace(int index, const std::string &path, FT_Face *out,
+                            FallbackStream **stream);
+  static void FreeFallbackStream(FallbackStream *stream);
   std::string fontdir_;
 
   FT_Face FindFallbackFace(u32 ucs);
