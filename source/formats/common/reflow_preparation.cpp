@@ -13,6 +13,7 @@
 #include "formats/mobi/mobi_page_cache.h"
 #include "formats/fb2/fb2_preparation.h"
 #include "formats/fb2/fb2_page_cache.h"
+#include "formats/docx/docx_loader.h"
 #include "book/book.h"
 #include "book/page.h"
 #include "book/book_parse_deps.h"
@@ -59,6 +60,8 @@ struct ReflowPreparation::State {
   epub_parser::Preparation epub;
   std::unique_ptr<mobi_parser::Preparation> mobi;
   std::unique_ptr<fb2_parser::Preparation> fb2;
+  // DOCX has no page cache: the parse itself is the whole preparation.
+  std::unique_ptr<docx_loader::Preparation> docx;
   std::unique_ptr<mobi_page_cache::LegacyLoader> legacy;
   std::unique_ptr<reflow_block_cache::Reader> reader;
   reflow_block_cache::Writer writer;
@@ -273,7 +276,7 @@ struct ReflowPreparation::State {
 };
 ReflowPreparation::ReflowPreparation() : state_(NULL) {}
 ReflowPreparation::~ReflowPreparation() {
-  if (state_ && state_->format != reflow_block_cache::Epub &&
+  if (state_ && (state_->docx || state_->format != reflow_block_cache::Epub) &&
       state_->result == Pending)
     Cancel();
   delete state_;
@@ -295,6 +298,24 @@ bool ReflowPreparation::Begin(Book *book, const std::string &source,
     s.source_error = true;
     s.result = IoError;
     return false;
+  }
+  if (book_ext_utils::IsDocx(book->GetFileName())) {
+    s.docx.reset(new (std::nothrow) docx_loader::Preparation);
+    if (!s.docx) {
+      s.result = NoMemory;
+      return false;
+    }
+    if (book->GetPageCount()) {
+      s.result = Failed;
+      return false;
+    }
+    book->PrepareForOpen();
+    book->CaptureEbookImageSetting();
+    if (!s.docx->Begin(book, source)) {
+      s.result = s.docx->GetResult();
+      return false;
+    }
+    return true;
   }
   if (book_ext_utils::IsMobiFamily(book->GetFileName()))
     s.format = reflow_block_cache::Mobi;
@@ -461,6 +482,17 @@ ReflowPreparation::Result ReflowPreparation::Step() {
     return Paused;
   if (s.result == Cancelled)
     return Cancelled;
+  if (s.docx) {
+    if (s.result != Pending)
+      return s.result;
+    const Result r = s.docx->Step();
+    if (r == Complete)
+      DBG_LOGF(s.book->GetStatusReporter(),
+               "Reflow preparation format=docx pages=%u total_ms=%llu",
+               s.book->GetPageCount(),
+               (unsigned long long)(osGetTime() - s.started));
+    return s.result = r;
+  }
   if (s.format == reflow_block_cache::Epub) {
     const Result r = static_cast<Result>(s.epub.Step());
     if (r == Complete)
@@ -668,6 +700,12 @@ void ReflowPreparation::Cancel() {
   if (s.result == Pending)
     s.LogTiming("cancelled");
   s.result = Cancelled;
+  if (s.docx) {
+    s.docx->Cancel();
+    s.docx.reset();
+    s.book->Close();
+    return;
+  }
   if (s.format == reflow_block_cache::Epub) {
     s.epub.Cancel();
     return;
@@ -689,6 +727,8 @@ ReflowPreparation::Result ReflowPreparation::GetResult() const {
     return IoError;
   if (state_->paused)
     return Paused;
+  if (state_->docx)
+    return state_->result;
   return state_->format == reflow_block_cache::Epub
              ? static_cast<Result>(state_->epub.GetResult())
              : state_->result;
@@ -699,6 +739,16 @@ const char *ReflowPreparation::Label() const {
   const State &s = *state_;
   if (s.source_error)
     return "source changed or unavailable";
+  if (s.docx) {
+    if (s.result == NoMemory)
+      return "not enough memory to prepare book";
+    if (s.result == Failed) {
+      if (const char *reason = DescribeBookOpenError(s.docx->ErrorCode()))
+        return reason;
+      return "cannot prepare book";
+    }
+    return s.docx->Label();
+  }
   if (s.format == reflow_block_cache::Epub)
     return s.epub.Label();
   if (s.result == NoMemory)
@@ -736,6 +786,8 @@ unsigned ReflowPreparation::Progress() const {
   if (!state_)
     return 0;
   const State &s = *state_;
+  if (s.docx)
+    return s.docx->Progress();
   if (s.format == reflow_block_cache::Epub)
     return s.epub.Progress();
   if (s.phase == State::Parse || s.phase == State::Append)
@@ -749,6 +801,8 @@ unsigned ReflowPreparation::Total() const {
   if (!state_)
     return 0;
   const State &s = *state_;
+  if (s.docx)
+    return s.docx->Total();
   if (s.format == reflow_block_cache::Epub)
     return s.epub.Total();
   if (s.phase == State::Parse || s.phase == State::Append)
@@ -759,7 +813,7 @@ unsigned ReflowPreparation::Total() const {
   return 0;
 }
 bool ReflowPreparation::PersistenceFailed() const {
-  return state_ && (state_->format == reflow_block_cache::Epub
+  return state_ && !state_->docx && (state_->format == reflow_block_cache::Epub
                         ? state_->epub.PersistenceFailed()
                         : state_->persistence_failed);
 }

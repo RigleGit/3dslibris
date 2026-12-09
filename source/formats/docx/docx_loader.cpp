@@ -41,6 +41,7 @@
 #include "formats/common/xml_parse_utils.h"
 #include "minizip/unzip.h"
 #include "parse.h"
+#include "shared/open_cancel_poll.h"
 #include "shared/string_utils.h"
 #include "ui/text.h"
 
@@ -940,134 +941,319 @@ static bool OpenBoundedEntry(unzFile uf, const char *entry_name,
 
 namespace docx_loader {
 
-u8 ParseDocxFile(Book *book, const char *path) {
-  if (!book || !path)
-    return BOOK_ERR_CORRUPT;
+struct Preparation::State {
+  enum Phase { Rels, Styles, Body, Notes, Finish, Done };
+  Book *book;
+  unzFile uf;
+  XML_Parser parser;
+  Phase phase;
+  int note_part;
+  bool entry_open;
+  bool images_enabled;
+  u8 error;
+  ReflowPreparation::Result result;
+  size_t entry_size, entry_read;
+  std::vector<char> buffer;
+  std::map<std::string, std::string> images;
+  StyleMap styles;
+  RelsState rels;
+  StylesState styles_state;
+  std::unique_ptr<parsedata_t> parsedata;
+  DocxState docx;
+  xml_parse_utils::XmlParseResult parse_error;
 
-  unzFile uf = unzOpen(path);
-  if (!uf)
-    return BOOK_ERR_CORRUPT;
+  State()
+      : book(NULL), uf(NULL), parser(NULL), phase(Rels), note_part(0),
+        entry_open(false), images_enabled(false), error(0),
+        result(ReflowPreparation::Pending), entry_size(0), entry_read(0) {
+    rels.images = &images;
+    styles_state.styles = &styles;
+    styles_state.depth = 0;
+    styles_state.style_depth = 0;
+    styles_state.in_style_ppr = false;
+    styles_state.in_style_rpr = false;
+  }
+  ~State() {
+    EndPart();
+    if (uf)
+      unzClose(uf);
+  }
+  // Opens `entry` and a parser over it. False when the part is absent or
+  // oversized, or the parser cannot be created (then `*no_memory` is set).
+  bool BeginPart(const char *entry, unsigned long max_bytes,
+                 XML_StartElementHandler start, XML_EndElementHandler end,
+                 XML_CharacterDataHandler chars, void *user, bool *no_memory) {
+    if (!OpenBoundedEntry(uf, entry, max_bytes))
+      return false;
+    unz_file_info info;
+    entry_size =
+        unzGetCurrentFileInfo(uf, &info, NULL, 0, NULL, 0, NULL, 0) == UNZ_OK
+            ? (size_t)info.uncompressed_size
+            : 0;
+    entry_read = 0;
+    parser = XML_ParserCreate(NULL);
+    if (!parser) {
+      unzCloseCurrentFile(uf);
+      *no_memory = true;
+      return false;
+    }
+    xml_parse_utils::SeedHashSalt(parser);
+    XML_SetUserData(parser, user);
+    XML_SetElementHandler(parser, start, end);
+    if (chars)
+      XML_SetCharacterDataHandler(parser, chars);
+    entry_open = true;
+    return true;
+  }
+  void EndPart() {
+    if (parser) {
+      XML_ParserFree(parser);
+      parser = NULL;
+    }
+    if (entry_open && uf)
+      unzCloseCurrentFile(uf);
+    entry_open = false;
+  }
+  // One chunk of the open part: 1 more to come, 0 finished, -1 error.
+  int Feed() {
+    const int len =
+        unzReadCurrentFile(uf, buffer.data(), (unsigned)buffer.size());
+    if (len < 0)
+      return -1;
+    const bool final = (len == 0);
+    if (XML_Parse(parser, buffer.data(), len, final) == XML_STATUS_ERROR) {
+      parse_error = xml_parse_utils::XmlParseResult();
+      parse_error.ok = false;
+      parse_error.error_code = XML_GetErrorCode(parser);
+      parse_error.error_line = (int)XML_GetCurrentLineNumber(parser);
+      parse_error.error_column = (int)XML_GetCurrentColumnNumber(parser);
+      return -1;
+    }
+    entry_read += (size_t)len;
+    return final ? 0 : 1;
+  }
+  ReflowPreparation::Result Fail(u8 code) {
+    error = code;
+    EndPart();
+    return result = code == XML_ERROR_NO_MEMORY ? ReflowPreparation::NoMemory
+                                                 : ReflowPreparation::Failed;
+  }
+};
 
-  const bool images_enabled = book->GetEbookImagesEnabled();
+Preparation::Preparation() : state_(NULL) {}
+Preparation::~Preparation() { delete state_; }
+
+bool Preparation::Begin(Book *book, const std::string &path) {
+  delete state_;
+  state_ = new (std::nothrow) State;
+  if (!state_)
+    return false;
+  State &s = *state_;
+  if (!book || path.empty()) {
+    s.error = BOOK_ERR_CORRUPT;
+    s.result = ReflowPreparation::Failed;
+    return false;
+  }
+  s.book = book;
+  s.uf = unzOpen(path.c_str());
+  if (!s.uf) {
+    s.error = BOOK_ERR_CORRUPT;
+    s.result = ReflowPreparation::Failed;
+    return false;
+  }
+  s.buffer.resize(kDocxChunkBytes);
+  s.images_enabled = book->GetEbookImagesEnabled();
   book->ClearInlineLinks();
   book->ClearChapterAnchors();
   book->ClearInlineImages();
 
-  // Picture relationships; a missing or oversized part only costs the images.
-  std::map<std::string, std::string> images;
-  if (images_enabled &&
-      OpenBoundedEntry(uf, "word/_rels/document.xml.rels", kDocxRelsMaxBytes)) {
-    RelsState rs;
-    rs.images = &images;
-    xml_parse_utils::XmlParserOptions ro;
-    ro.start_element = rels_start;
-    ro.user_data = &rs;
-    xml_parse_utils::XmlParseResult rr =
-        xml_parse_utils::ParseXmlZipEntry(uf, ro, kDocxChunkBytes);
-    unzCloseCurrentFile(uf);
-    if (!rr.ok)
-      images.clear();
-  }
-
-  // Absent or oversized styles.xml only costs heading detection by style name.
-  StyleMap styles;
-  if (OpenBoundedEntry(uf, "word/styles.xml", kDocxStylesMaxBytes)) {
-    StylesState ss;
-    ss.styles = &styles;
-    ss.depth = 0;
-    ss.style_depth = 0;
-    ss.in_style_ppr = false;
-    ss.in_style_rpr = false;
-    xml_parse_utils::XmlParserOptions so;
-    so.start_element = styles_start;
-    so.end_element = styles_end;
-    so.user_data = &ss;
-    xml_parse_utils::XmlParseResult sr =
-        xml_parse_utils::ParseXmlZipEntry(uf, so, kDocxChunkBytes);
-    unzCloseCurrentFile(uf);
-    if (!sr.ok)
-      styles.clear();
-  }
-
-  if (!OpenBoundedEntry(uf, kDocxDocPath, kDocxDocumentMaxBytes)) {
-    unzClose(uf);
-    return BOOK_ERR_CORRUPT;
-  }
-
   const BookParseDeps deps = BuildBookParseDeps(book);
-  std::unique_ptr<parsedata_t> parsedata_owner(new (std::nothrow) parsedata_t);
-  if (!parsedata_owner) {
-    unzCloseCurrentFile(uf);
-    unzClose(uf);
-    return XML_ERROR_NO_MEMORY;
+  s.parsedata.reset(new (std::nothrow) parsedata_t);
+  if (!s.parsedata) {
+    s.error = XML_ERROR_NO_MEMORY;
+    s.result = ReflowPreparation::NoMemory;
+    return false;
   }
-  parsedata_t &parsedata = *parsedata_owner;
-  parse_init(&parsedata);
-  parsedata.reporter = deps.reporter;
-  parsedata.ts = deps.ts;
-  parsedata.prefs = deps.prefs;
-  parsedata.book = book;
-  parsedata.docpath = kDocxDocPath;
+  parsedata_t &pd = *s.parsedata;
+  parse_init(&pd);
+  pd.reporter = deps.reporter;
+  pd.ts = deps.ts;
+  pd.prefs = deps.prefs;
+  pd.book = book;
+  pd.docpath = kDocxDocPath;
   // Adjacent runs of one paragraph wrap as one text, like EPUB inline text.
-  parsedata.coalesce_text_segments = true;
-
-  parse_push(&parsedata, TAG_PRE);
+  pd.coalesce_text_segments = true;
+  parse_push(&pd, TAG_PRE);
   book->ClearChapters();
   book->ClearTocConfidence();
 
-  DocxState state;
-  state.parsedata = &parsedata;
-  state.book = book;
-  state.styles = &styles;
-  state.images = &images;
-  state.images_enabled = images_enabled;
+  s.docx.parsedata = &pd;
+  s.docx.book = book;
+  s.docx.styles = &s.styles;
+  s.docx.images = &s.images;
+  s.docx.images_enabled = s.images_enabled;
+  return true;
+}
 
-  xml_parse_utils::XmlParserOptions options;
-  options.start_element = docx_start;
-  options.end_element = docx_end;
-  options.character_data = docx_chardata;
-  options.user_data = &state;
-  xml_parse_utils::XmlParseResult result =
-      xml_parse_utils::ParseXmlZipEntry(uf, options, kDocxChunkBytes);
-  unzCloseCurrentFile(uf);
+void Preparation::Cancel() {
+  if (!state_)
+    return;
+  state_->EndPart();
+  if (state_->result == ReflowPreparation::Pending)
+    state_->result = ReflowPreparation::Cancelled;
+}
 
-  bool ok = result.ok;
-  if (!ok && parsedata.reporter)
-    parsedata.reporter->PrintStatus(
-        xml_parse_utils::FormatXmlParseError(result).c_str());
+ReflowPreparation::Result Preparation::GetResult() const {
+  return state_ ? state_->result : ReflowPreparation::NoMemory;
+}
 
-  // Footnotes, then endnotes, after the body. A broken notes part only loses
-  // its notes.
-  if (ok) {
+u8 Preparation::ErrorCode() const {
+  if (!state_)
+    return XML_ERROR_NO_MEMORY;
+  return state_->error ? state_->error : BOOK_ERR_CORRUPT;
+}
+
+ReflowPreparation::Result Preparation::Step() {
+  if (!state_)
+    return ReflowPreparation::NoMemory;
+  State &s = *state_;
+  if (s.result != ReflowPreparation::Pending)
+    return s.result;
+  bool no_memory = false;
+  switch (s.phase) {
+  case State::Rels:
+    if (!s.entry_open) {
+      if (!s.images_enabled ||
+          !s.BeginPart("word/_rels/document.xml.rels", kDocxRelsMaxBytes,
+                       rels_start, NULL, NULL, &s.rels, &no_memory)) {
+        if (no_memory)
+          return s.Fail(XML_ERROR_NO_MEMORY);
+        s.phase = State::Styles; // a missing part only costs the images
+      }
+    } else {
+      const int r = s.Feed();
+      if (r < 0)
+        s.images.clear();
+      if (r <= 0) {
+        s.EndPart();
+        s.phase = State::Styles;
+      }
+    }
+    break;
+  case State::Styles:
+    if (!s.entry_open) {
+      if (!s.BeginPart("word/styles.xml", kDocxStylesMaxBytes, styles_start,
+                       styles_end, NULL, &s.styles_state, &no_memory)) {
+        if (no_memory)
+          return s.Fail(XML_ERROR_NO_MEMORY);
+        s.phase = State::Body; // absent styles only cost heading detection
+      }
+    } else {
+      const int r = s.Feed();
+      if (r < 0)
+        s.styles.clear();
+      if (r <= 0) {
+        s.EndPart();
+        s.phase = State::Body;
+      }
+    }
+    break;
+  case State::Body:
+    if (!s.entry_open) {
+      if (!s.BeginPart(kDocxDocPath, kDocxDocumentMaxBytes, docx_start,
+                       docx_end, docx_chardata, &s.docx, &no_memory)) {
+        parse_pop(s.parsedata.get());
+        return s.Fail(no_memory ? XML_ERROR_NO_MEMORY : BOOK_ERR_CORRUPT);
+      }
+    } else {
+      const int r = s.Feed();
+      if (r < 0) {
+        if (s.parsedata->reporter)
+          s.parsedata->reporter->PrintStatus(
+              xml_parse_utils::FormatXmlParseError(s.parse_error).c_str());
+        parse_pop(s.parsedata.get());
+        s.book->ClearChapters();
+        s.book->ClearTocConfidence();
+        return s.Fail(BOOK_ERR_CORRUPT);
+      }
+      if (r == 0) {
+        s.EndPart();
+        s.phase = State::Notes;
+      }
+    }
+    break;
+  case State::Notes: {
+    // Footnotes, then endnotes, after the body. A broken notes part only
+    // loses its notes.
     static const char *const kNoteParts[2] = {"word/footnotes.xml",
                                               "word/endnotes.xml"};
-    for (int part = 0; part < 2 && !state.note_numbers.empty(); part++) {
-      if (!OpenBoundedEntry(uf, kNoteParts[part], kDocxNotesMaxBytes))
-        continue;
-      state.ResetPartState();
-      state.notes_mode = true;
-      state.notes_endnotes = (part == 1);
-      xml_parse_utils::XmlParseResult nr =
-          xml_parse_utils::ParseXmlZipEntry(uf, options, kDocxChunkBytes);
-      unzCloseCurrentFile(uf);
-      (void)nr;
+    if (s.note_part >= 2 || s.docx.note_numbers.empty()) {
+      s.phase = State::Finish;
+    } else if (!s.entry_open) {
+      if (!s.BeginPart(kNoteParts[s.note_part], kDocxNotesMaxBytes, docx_start,
+                       docx_end, docx_chardata, &s.docx, &no_memory)) {
+        if (no_memory)
+          return s.Fail(XML_ERROR_NO_MEMORY);
+        s.note_part++;
+      } else {
+        s.docx.ResetPartState();
+        s.docx.notes_mode = true;
+        s.docx.notes_endnotes = (s.note_part == 1);
+      }
+    } else if (s.Feed() <= 0) {
+      s.EndPart();
+      s.note_part++;
     }
+    break;
   }
-  unzClose(uf);
-  parse_pop(&parsedata);
+  case State::Finish:
+    unzClose(s.uf);
+    s.uf = NULL;
+    parse_pop(s.parsedata.get());
+    if (s.parsedata->ts)
+      book_xml_parser_support::FlushInlineTailAndDeferredStyle(
+          s.parsedata.get(), s.parsedata->ts);
+    FinalizePlainPage(s.parsedata.get());
+    SetNonEpubTocConfidence(s.book, true);
+    s.phase = State::Done;
+    s.result = ReflowPreparation::Complete;
+    break;
+  case State::Done:
+    break;
+  }
+  return s.result;
+}
 
-  if (!ok) {
-    book->ClearChapters();
-    book->ClearTocConfidence();
+const char *Preparation::Label() const {
+  return "reading document... B: cancel";
+}
+
+unsigned Preparation::Progress() const {
+  return state_ && state_->phase == State::Body ? (unsigned)state_->entry_read
+                                                : 0;
+}
+
+unsigned Preparation::Total() const {
+  return state_ && state_->phase == State::Body ? (unsigned)state_->entry_size
+                                                : 0;
+}
+
+u8 ParseDocxFile(Book *book, const char *path) {
+  if (!book || !path)
     return BOOK_ERR_CORRUPT;
+  Preparation prep;
+  if (!prep.Begin(book, path))
+    return prep.ErrorCode();
+  for (;;) {
+    if (open_cancel_poll::Poll(book, book->GetStatusReporter(), "docx")) {
+      prep.Cancel();
+      return BOOK_ERR_CANCELLED;
+    }
+    const ReflowPreparation::Result r = prep.Step();
+    if (r == ReflowPreparation::Pending)
+      continue;
+    return r == ReflowPreparation::Complete ? 0 : prep.ErrorCode();
   }
-
-  if (parsedata.ts)
-    book_xml_parser_support::FlushInlineTailAndDeferredStyle(&parsedata,
-                                                             parsedata.ts);
-  FinalizePlainPage(&parsedata);
-  SetNonEpubTocConfidence(book, true);
-  return 0;
 }
 
 } // namespace docx_loader

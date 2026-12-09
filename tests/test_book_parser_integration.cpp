@@ -967,6 +967,74 @@ int OpenDocx(Book *book, const char *name) {
   return book_parser::Open(book);
 }
 
+// DOCX through the shared preparation: the same pages as the synchronous
+// open, but over many steps, cancellable, with a progress denominator.
+void TestDocxPreparation() {
+  const std::string folder = getenv("TEST_DOCX_READING_DIR");
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book sync_book(ctx);
+  test::ExpectEq("sync DOCX opens", OpenDocx(&sync_book, "long.docx"), 0);
+
+  Book book(ctx);
+  book.SetFolderName(folder.c_str());
+  book.SetFileName("long.docx");
+  ReflowPreparation prep;
+  test::ExpectTrue("DOCX preparation begins",
+                   prep.Begin(&book, folder + "/long.docx", 512 * 1024));
+  int steps = 0;
+  unsigned max_progress = 0, total = 0;
+  ReflowPreparation::Result r;
+  do {
+    r = prep.Step();
+    ++steps;
+    if (prep.Progress() > max_progress)
+      max_progress = prep.Progress();
+    if (prep.Total())
+      total = prep.Total();
+  } while (r == ReflowPreparation::Pending && steps < 100000);
+  test::ExpectTrue("DOCX preparation completes", r == ReflowPreparation::Complete);
+  test::ExpectTrue("DOCX preparation yields between chunks", steps > 8);
+  test::ExpectTrue("DOCX preparation reports byte progress",
+                   total > 0 && max_progress > 0 && max_progress <= total);
+  test::ExpectTrue("DOCX preparation has no cache to fail",
+                   !prep.PersistenceFailed());
+  test::ExpectEq("DOCX preparation page count equals sync open",
+                 book.GetPageCount(), sync_book.GetPageCount());
+  test::ExpectTrue("DOCX preparation text equals sync open",
+                   BookText(&book) == BookText(&sync_book));
+
+  Book cancelled(ctx);
+  cancelled.SetFolderName(folder.c_str());
+  cancelled.SetFileName("long.docx");
+  ReflowPreparation again;
+  test::ExpectTrue("second DOCX preparation begins",
+                   again.Begin(&cancelled, folder + "/long.docx", 512 * 1024));
+  for (int i = 0; i < 6 && again.Step() == ReflowPreparation::Pending; ++i) {
+  }
+  again.Cancel();
+  test::ExpectTrue("cancelled DOCX preparation reports Cancelled",
+                   again.GetResult() == ReflowPreparation::Cancelled);
+  test::ExpectEq("cancelled DOCX preparation closes the book",
+                 cancelled.GetPageCount(), 0);
+
+  Book bad(ctx);
+  bad.SetFolderName(folder.c_str());
+  bad.SetFileName("corrupt.docx");
+  ReflowPreparation broken;
+  ReflowPreparation::Result br = ReflowPreparation::Pending;
+  if (broken.Begin(&bad, folder + "/corrupt.docx", 512 * 1024))
+    for (int i = 0; i < 100000 && br == ReflowPreparation::Pending; ++i)
+      br = broken.Step();
+  else
+    br = broken.GetResult();
+  test::ExpectTrue("corrupt DOCX preparation fails",
+                   br == ReflowPreparation::Failed);
+  test::ExpectTrue("corrupt DOCX preparation names the error",
+                   std::string(broken.Label()) == "error: corrupt or empty book");
+}
+
 void TestDocxReading() {
   test::ExpectTrue("DOCX fixture directory exists", getenv("TEST_DOCX_READING_DIR") != nullptr);
   Text text;
@@ -3520,6 +3588,7 @@ int main(int argc, char **argv) {
   TestDisableEbookImages();
   TestOdtSearch();
   TestDocxReading();
+  TestDocxPreparation();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

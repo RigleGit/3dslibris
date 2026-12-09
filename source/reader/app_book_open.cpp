@@ -163,7 +163,8 @@ u8 ReaderController::OpenBook()
   }
 
   if (selected_book->format == FORMAT_EPUB || book_ext_utils::IsMobiFamily(selected_book->GetFileName()) ||
-      book_ext_utils::IsFb2Family(selected_book->GetFileName())) {
+      book_ext_utils::IsFb2Family(selected_book->GetFileName()) ||
+      book_ext_utils::IsDocx(selected_book->GetFileName())) {
     app_.PauseBrowserJobs();
     DetachCurrentBookForSwitch(&app_, selected_book, session_id,
                                "reflow-preparation");
