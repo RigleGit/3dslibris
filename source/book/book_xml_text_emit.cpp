@@ -271,12 +271,15 @@ void TraceParserLineEvent(parsedata_t *p, const FlowEmitMetrics &metrics,
 
 } // namespace
 
-// Length of the buffer ignoring trailing TEXT_COLOR / TEXT_BG_COLOR pairs,
-// which are written at style boundaries and may follow a space or newline.
+// Length of the buffer ignoring trailing TEXT_COLOR / TEXT_BG_COLOR /
+// TEXT_FONT_SIZE pairs, which are written at style boundaries and may follow a
+// space or newline. A pixel size of 9, 10 or 32 equals '\t', '\n' or ' ', so
+// the argument must never be read as content.
 static int ContentLenSkippingColorTokens(const parsedata_t *p) {
   int len = (int)p->buflen;
   while (len >= 2 && (p->buf[len - 2] == TEXT_COLOR ||
-                      p->buf[len - 2] == TEXT_BG_COLOR))
+                      p->buf[len - 2] == TEXT_BG_COLOR ||
+                      p->buf[len - 2] == TEXT_FONT_SIZE))
     len -= 2;
   return len;
 }

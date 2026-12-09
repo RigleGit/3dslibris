@@ -1421,11 +1421,18 @@ std::string ParseToColorText(const char *css, const char *body_html,
 
 // Page text with every style token (and its argument) dropped, keeping
 // spaces and newlines, so coloured and plain markup can be compared.
-static std::string ParseToPlainSpacing(const char *css, const char *body_html) {
+static std::string ParseToPlainSpacing(const char *css, const char *body_html,
+                                       int pixel_size = 0) {
   TestCtx tc;
+  if (pixel_size > 0)
+    tc.text.SetPixelSize((u8)pixel_size);
   tc.paragraph_spacing = 0;
   Book book(tc.ctx);
   parsedata_t p = MakeParseData(tc, book);
+  if (pixel_size > 0) {
+    p.base_font_size_px = (u8)pixel_size;
+    p.coalesce_text_segments = true; // as the EPUB parser does
+  }
   epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
   const std::string html = std::string("<html><body>") + body_html + "</body></html>";
   xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
@@ -1477,6 +1484,36 @@ void TestPublisherColorKeepsSpacing() {
     ExpectTrue((std::string("color-spacing: ") + c.name).c_str(), a == b);
     if (a != b)
       printf("  coloured=[%s]\n  plain   =[%s]\n", a.c_str(), b.c_str());
+  }
+}
+
+static std::string VisibleOnly(const std::string &in) {
+  std::string o;
+  for (char c : in)
+    if (c == ' ' || (c > 32 && c < 127)) o.push_back(c);
+  return o;
+}
+
+// H10: the space after an inline end tag must survive. The font-size restore
+// token ends the buffer with its pixel-size argument, and sizes 9, 10 and 32
+// equal '\t', '\n' and ' ', which the trailing-whitespace check mistook for
+// the end of a word, so the following space was dropped.
+void TestSpaceAfterInlineEndTagKept() {
+  const char *tags[] = {"small", "span", "em", "sub", "sup", "i", "b", "big"};
+  const char *css = ".para{font-size:small;text-align:left;margin-left:3em}";
+  for (int px = 8; px <= 24; ++px) {
+    for (const char *tag : tags) {
+      char html[200];
+      snprintf(html, sizeof(html),
+               "<p class=\"para\">En el siglo <%s>XVIII</%s> hasta mediados</p>",
+               tag, tag);
+      const std::string out =
+          VisibleOnly(ParseToPlainSpacing(css, html, px));
+      if (out.find("XVIII hasta") == std::string::npos)
+        printf("  px=%d <%s> got [%s]\n", px, tag, out.c_str());
+      ExpectTrue("inline-end-space: space kept after end tag",
+                 out.find("XVIII hasta") != std::string::npos);
+    }
   }
 }
 
@@ -2092,6 +2129,7 @@ int main() {
   TestClassTextDecoration();
   TestPublisherColorTokens();
   TestPublisherColorKeepsSpacing();
+  TestSpaceAfterInlineEndTagKept();
   TestPublisherColorSurvivesPageBreak();
   TestPublisherColorRendering();
   TestTableCellKeepsBreaksAndBold();
