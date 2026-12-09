@@ -235,6 +235,8 @@ void Book::ClearInlineImages() {
   inline_image_probe_uf = NULL;
   inline_image_zip_index_built = false;
   inline_image_zip_offsets.clear();
+  inline_image_batch_dims_.clear();
+  inline_image_batch_done_ = false;
   mobi_inline_index_ready = false;
   mobi_first_image_index = 0;
   mobi_record_offsets.clear();
@@ -511,6 +513,36 @@ bool Book::LoadInlineImageSource(u16 image_id, image_memory::Bytes *out,
   return true;
 }
 
+void Book::RunInlineImageBatchProbe() {
+  inline_image_batch_done_ = true;
+  inline_image_batch_dims_.clear();
+  // Below this many images the per-entry path costs less than a full pass.
+  static const unsigned kMinBatchEntries = 8;
+  static const size_t kBatchWindowBytes = 256 * 1024;
+#ifdef DSLIBRIS_DEBUG
+  const u64 begin_ms = osGetTime();
+#endif
+  zip_image_batch::Stats stats = {0, 0, 0, 0};
+  const std::string zip_path = foldername + "/" + filename;
+  if (!zip_image_batch::ProbeArchiveFile(zip_path.c_str(), kBatchWindowBytes,
+                                         kMinBatchEntries,
+                                         &inline_image_batch_dims_, &stats))
+    inline_image_batch_dims_.clear();
+#ifdef DSLIBRIS_DEBUG
+  if (stats.entries >= kMinBatchEntries) {
+    if (IStatusReporter *reporter = GetStatusReporter()) {
+      char msg[160];
+      snprintf(msg, sizeof(msg),
+               "EPUB image batch probe entries=%u sized=%u bytes_read=%u "
+               "ms=%llu",
+               stats.entries, stats.sized, stats.bytes_read,
+               (unsigned long long)(osGetTime() - begin_ms));
+      DBG_LOG(reporter, msg);
+    }
+  }
+#endif
+}
+
 bool Book::EnsureInlineImageMetadata(u16 image_id, InlineImageMetadata *out) {
   if (out) {
     out->width = 0;
@@ -576,6 +608,30 @@ bool Book::EnsureInlineImageMetadata(u16 image_id, InlineImageMetadata *out) {
         // Zip open failed (likely transient memory pressure).
         // Leave metadata_probed=false so we retry next frame.
         return false;
+      }
+      // One sequential pass sizes every raster image; later calls are lookups.
+      if (!inline_image_batch_done_)
+        RunInlineImageBatchProbe();
+      const zip_image_batch::DimMap::const_iterator batch_hit =
+          inline_image_batch_dims_.find(
+              zip_image_batch::NormalizeKey(image_path));
+      if (batch_hit != inline_image_batch_dims_.end()) {
+        entry.metadata_probed = true;
+        entry.metadata_ok = true;
+        entry.source_width = batch_hit->second.width;
+        entry.source_height = batch_hit->second.height;
+        if (memo_eligible) {
+          epub_relayout_memo::ImageProbe &stored = (*probe_memo)[original_path];
+          stored.width = entry.source_width;
+          stored.height = entry.source_height;
+          stored.resolved_path.clear();
+        }
+        if (out) {
+          out->width = entry.source_width;
+          out->height = entry.source_height;
+          out->ok = true;
+        }
+        return true;
       }
       // Mark probed only after zip was successfully opened.
       entry.metadata_probed = true;

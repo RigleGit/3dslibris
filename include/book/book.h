@@ -17,6 +17,7 @@
 #include "book/book_context.h"
 #include "book/inline_image_layout.h"
 #include "formats/common/image_buffer.h"
+#include "formats/common/zip_image_batch_probe.h"
 #include "shared/hyphenation.h"
 #include "reader/back_stack.h"
 #include "shared/app_flow_utils.h"
@@ -145,6 +146,10 @@ private:
   void *GetInlineImageReadZip();
   bool inline_image_zip_index_built;
   std::unordered_map<std::string, unsigned long> inline_image_zip_offsets;
+  // Dimensions of every raster image, probed in one sequential pass (EPUB).
+  zip_image_batch::DimMap inline_image_batch_dims_;
+  bool inline_image_batch_done_ = false;
+  void RunInlineImageBatchProbe();
   bool mobi_inline_index_ready;
   u32 mobi_first_image_index;
   image_memory::Buffer<u32> mobi_record_offsets;
