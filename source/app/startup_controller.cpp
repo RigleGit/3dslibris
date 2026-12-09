@@ -31,6 +31,7 @@
 #include "shared/path_constants.h"
 #include "settings/prefs.h"
 #include "shared/sd_space_query.h"
+#include "shared/sd_space_monitor.h"
 #include "ui/text.h"
 #include "ui/ui_button_skin.h"
 #include "app/version.h"
@@ -259,12 +260,12 @@ int StartupController::RunBootSequence()
     app_.PrintStatus(msg);
   }
   UiButtonSkin_SetColorMode(app_.colorMode);
-  sd_space_query::Refresh(&app_);
 
   printf("Loading fonts...\n");
 #ifdef DSLIBRIS_DEBUG
   DBG_LOGF(&app_, "DBG BUILD SIG: %s %s", __DATE__, __TIME__);
 #endif
+  sd_space_query::Refresh(&app_);
   boot_trace::Boot("startup fonts begin");
   if (app_.ts->Init() != ok)
   {
@@ -379,11 +380,18 @@ int StartupController::RunBootSequence()
                                                 current_book != nullptr))
   {
     app_.SetSelectedBook(current_book);
-    const char *title = current_book->GetTitle();
-    DrawBootStatus("Booting",
-                   {"Opening last book...",
-                    (title && *title) ? title : "(untitled)"},
-                   false);
+    if (sd_space_monitor::PeekPending(NULL)) {
+      // The SD card notice comes first: the library shows it and the book
+      // reopens once it is closed (see MainLoopController).
+      app_.ts->MarkAllScreensDirty();
+      app_.SetBrowserDirty(true);
+    } else {
+      const char *title = current_book->GetTitle();
+      DrawBootStatus("Booting",
+                     {"Opening last book...",
+                      (title && *title) ? title : "(untitled)"},
+                     false);
+    }
     app_.SetPendingBootReopen(true);
     boot_trace::Boot("startup pending boot reopen set");
   }

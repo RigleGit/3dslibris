@@ -54,6 +54,7 @@
 #include "library/browser_presentation_utils.h"
 #include "library/browser_view_utils.h"
 #include "library/browser_warmup_utils.h"
+#include "shared/color_utils.h"
 #include "shared/debug_runtime_mode.h"
 #include "shared/string_utils.h"
 #include "library/browser_touch_gesture_utils.h"
@@ -213,6 +214,18 @@ void LibraryController::browser_handleevent(const FrameInput &input) {
     if (browser_warmup_utils::ShouldForceClearInputRelease(
             now, app_.GetBrowserLastInteractionMs(), true))
       app_.SetBrowserLastInteractionMs(now);
+    return;
+  }
+
+  // The SD card notice is modal: a tap or A/B closes it, other keys wait.
+  if (sd_space_monitor::PeekPending(NULL)) {
+    if (keys & (KEY_TOUCH | app_.key.a | app_.key.b)) {
+      sd_space_monitor::Dismiss();
+      app_.SetBrowserWaitingInputRelease(true);
+      app_.SetBrowserLastInteractionMs(input.timestamp_ms);
+      app_.ts->MarkScreenDirty(app_.ts->screenright);
+      app_.SetBrowserDirty(true);
+    }
     return;
   }
 
@@ -513,6 +526,68 @@ void LibraryController::browser_prevpage() {
   }
 }
 
+// Word-wraps the SD card notice into a boxed message centred on the bottom
+// screen, styled like the settings "reopen book" notice, with a close hint.
+void LibraryController::DrawSdNotice(const std::string &text) {
+  static const u16 kNoticeColor = RGB565FromU8(188.0f, 36.0f, 36.0f);
+  static const u16 kNoticeBg = RGB565FromU8(255.0f, 255.0f, 255.0f);
+  const int kMaxLines = 12;
+  const int pad_x = 6, pad_y = 4, line_gap = 2;
+  const int max_text_w = screen_dims::kBottomScreenWidthPx - 24 - pad_x * 2;
+  app_.ts->SetScreen(app_.ts->screenright);
+  app_.ts->SetStyle(TEXT_STYLE_BROWSER);
+  app_.ts->SetPixelSize(11);
+  std::string lines[kMaxLines];
+  int count = 0;
+  size_t pos = 0;
+  while (pos < text.size() && count < kMaxLines) {
+    std::string line;
+    size_t next = pos;
+    while (next < text.size()) {
+      size_t end = text.find(' ', next);
+      if (end == std::string::npos)
+        end = text.size();
+      const std::string candidate =
+          line.empty() ? text.substr(next, end - next)
+                       : line + " " + text.substr(next, end - next);
+      if (!line.empty() &&
+          app_.ts->GetStringAdvance(candidate.c_str()) >
+              max_text_w)
+        break;
+      line = candidate;
+      next = end < text.size() ? end + 1 : end;
+    }
+    lines[count++] = line;
+    pos = next;
+  }
+  if (count == 0)
+    return;
+  if (count < kMaxLines)
+    lines[count++] = "";
+  if (count < kMaxLines)
+    lines[count++] = "Tap or press A to close";
+  const int line_h = app_.ts->GetHeight();
+  int text_w = 0;
+  for (int i = 0; i < count; ++i)
+    text_w = std::max(text_w, app_.ts->GetStringAdvance(lines[i].c_str()));
+  const int box_w = text_w + pad_x * 2;
+  const int box_h = count * line_h + (count - 1) * line_gap + pad_y * 2;
+  const int box_x = (screen_dims::kBottomScreenWidthPx - box_w) / 2;
+  const int box_y = (screen_dims::kBottomScreenHeightPx - box_h) / 2;
+  app_.ts->FillRect((u16)box_x, (u16)box_y, (u16)(box_x + box_w),
+                    (u16)(box_y + box_h), kNoticeBg);
+  app_.ts->DrawRect((u16)box_x, (u16)box_y, (u16)(box_x + box_w),
+                    (u16)(box_y + box_h), kNoticeColor);
+  app_.ts->SetTextColorOverride(kNoticeColor);
+  for (int i = 0; i < count; ++i) {
+    const int w = app_.ts->GetStringAdvance(lines[i].c_str());
+    app_.ts->SetPen((u16)(box_x + (box_w - w) / 2),
+                    (u16)(box_y + pad_y + line_h * (i + 1) + line_gap * i));
+    app_.ts->PrintString(lines[i].c_str());
+  }
+  app_.ts->ClearTextColorOverride();
+}
+
 void LibraryController::browser_draw(void) {
   // Boot may reopen a book without ever presenting the browser.
   if (browser_assets_pending_) {
@@ -542,31 +617,6 @@ void LibraryController::browser_draw(void) {
     app_.ts->SetPixelSize(10);
     app_.ts->SetPen(versionX, 57);
     app_.ts->PrintString(versionMsg);
-    // One-time, non-blocking SD card notice (low space or slow writes).
-    std::string sd_notice;
-    if (sd_space_monitor::TakePending(&sd_notice)) {
-      size_t split = sd_notice.size() / 2;
-      const size_t before = sd_notice.rfind(' ', split);
-      const size_t after = sd_notice.find(' ', split);
-      if (before != std::string::npos)
-        split = before;
-      else if (after != std::string::npos)
-        split = after;
-      const std::string lines[2] = {sd_notice.substr(0, split),
-                                    split < sd_notice.size()
-                                        ? sd_notice.substr(split + 1)
-                                        : std::string()};
-      app_.ts->SetPixelSize(10);
-      for (int i = 0; i < 2; ++i) {
-        if (lines[i].empty())
-          continue;
-        const int w = app_.ts->GetStringWidth(lines[i].c_str(),
-                                              TEXT_STYLE_BROWSER);
-        app_.ts->SetPen(std::max(0, (screen_dims::kTopScreenWidthPx - w) / 2),
-                        212 + i * 14);
-        app_.ts->PrintString(lines[i].c_str());
-      }
-    }
   }
 
   app_.ts->SetScreen(app_.ts->screenright);
@@ -603,6 +653,13 @@ void LibraryController::browser_draw(void) {
     app_.ts->SetPixelSize(8);
     app_.ts->SetPen(112, screen_layout::kFooterY + 3);
     app_.ts->PrintString(pageMsg);
+    app_.ts->SetPixelSize(savedPixelSize);
+  }
+
+  // SD card notice: modal box on the bottom screen until tapped or A/B.
+  std::string sd_notice;
+  if (sd_space_monitor::PeekPending(&sd_notice)) {
+    DrawSdNotice(sd_notice);
     app_.ts->SetPixelSize(savedPixelSize);
   }
 

@@ -49,7 +49,18 @@ inline bool Evaluate() {
   }
   return queried;
 }
-// Library draws the pending notice once; returns false when nothing pending.
+// Library reads the pending notice on each redraw until Dismiss().
+inline bool PeekPending(std::string *out) {
+  const State &s = Get();
+  if (!s.pending)
+    return false;
+  if (out)
+    *out = s.message;
+  return true;
+}
+// Called when the user leaves the library (opens a book).
+inline void Dismiss() { Get().pending = false; }
+// Reads and clears the pending notice; returns false when nothing pending.
 inline bool TakePending(std::string *out) {
   State &s = Get();
   if (!s.pending)

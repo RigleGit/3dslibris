@@ -36,12 +36,13 @@ inline void Message(Notice notice, uint64_t free_bytes, char *out,
   if (notice == LowSpace) {
     const unsigned tenths = (unsigned)(free_bytes * 10 / (1024ull * 1024 * 1024));
     snprintf(out, size,
-             "SD card almost full (%u.%u GB free): saving is slow. Free some "
-             "space.",
+             "SD card almost full (%u.%u GB free). Opening books may be slow "
+             "and saving their cache may fail. Free some space on the card.",
              tenths / 10, tenths % 10);
   } else if (notice == SlowWrite) {
     snprintf(out, size,
-             "SD card is writing slowly. Free some space or check the card.");
+             "SD card is writing slowly. Opening books may be slow and saving "
+            "their cache may fail. Free some space or check the card.");
   }
 }
 } // namespace sd_space_policy

@@ -28,6 +28,7 @@
 #include "formats/common/reflow_preparation.h"
 #include "book/book_renderer.h"
 #include "formats/common/book_error.h"
+#include "shared/sd_space_monitor.h"
 #include "reader/app_book_internal.h"
 #include "reader/book_page_nav.h"
 #include "reader/deferred_relayout_utils.h"
@@ -70,6 +71,7 @@ static void ApplyEffectiveTextLayoutSettings(App *app, Book *book) {
 
 u8 ReaderController::OpenBook()
 {
+  sd_space_monitor::Dismiss();
   boot_trace::Boot("open book begin");
   Prefs *prefs = app_.prefs.get();
   Text *ts = app_.ts.get();

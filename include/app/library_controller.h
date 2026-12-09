@@ -35,6 +35,7 @@ public:
   int FindBooks();
   void PrepareLibrary();
   void SortBooks();
+  void DrawSdNotice(const std::string &text);
   void browser_draw();
   void browser_handleevent(const FrameInput &input);
   void browser_init();

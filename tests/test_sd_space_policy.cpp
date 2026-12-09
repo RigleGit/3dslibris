@@ -77,6 +77,18 @@ int main() {
   sd_space_monitor::Evaluate();
   assert(sd_space_monitor::TakePending(&msg) && msg.find("writing slowly") != std::string::npos);
 
+  // The library keeps drawing the notice until a book is opened.
+  Reset();
+  g_free = 1 * GB;
+  g_total = 128 * GB;
+  sd_space_monitor::Evaluate();
+  assert(sd_space_monitor::PeekPending(&msg));
+  assert(sd_space_monitor::PeekPending(&msg));
+  sd_space_monitor::Dismiss();
+  assert(!sd_space_monitor::PeekPending(&msg));
+  sd_space_monitor::Evaluate();
+  assert(!sd_space_monitor::PeekPending(&msg));
+
   // Failed query without slow writes: silent.
   Reset();
   g_ok = false;
