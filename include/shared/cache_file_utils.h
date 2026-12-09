@@ -10,9 +10,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <string>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 namespace cache_file_utils {
 // Single switch for the unmeasured pre-allocation experiment. When enabled a
@@ -31,12 +34,92 @@ inline bool Exists(const std::string &p, bool *regular = NULL) {
   return true;
 }
 
+// Cache files currently held open by readers (main thread only). They, and
+// the previous generation they may have become after a Publish, are never
+// recycled underneath the reader.
+inline std::vector<std::string> &OpenPaths() {
+  static std::vector<std::string> paths;
+  return paths;
+}
+inline void NoteOpen(const std::string &p) { OpenPaths().push_back(p); }
+inline void NoteClosed(const std::string &p) {
+  std::vector<std::string> &v = OpenPaths();
+  for (size_t i = 0; i < v.size(); ++i)
+    if (v[i] == p) {
+      v.erase(v.begin() + i);
+      return;
+    }
+}
+inline bool IsHeldOpen(const std::string &p) {
+  const std::vector<std::string> &v = OpenPaths();
+  for (size_t i = 0; i < v.size(); ++i)
+    if (v[i] == p || v[i] + ".bak" == p)
+      return true;
+  return false;
+}
+
+inline bool EndsWith(const std::string &s, const std::string &tail) {
+  return s.size() >= tail.size() &&
+         s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
+}
+
+// Low-space reuse: renames a stale file of the same cache family (same
+// directory and extension as `path`) to `temporary`, so a new cache reuses its
+// clusters instead of allocating new ones. Prefers previous generations
+// (*.ext.bak), then the least recently modified published cache. Never takes
+// `path`, temporaries or files held open by a reader. Returns the recycled
+// file name (empty when nothing was recycled).
+inline std::string RecycleStale(const std::string &path,
+                                const std::string &temporary) {
+  const size_t slash = path.rfind('/');
+  const size_t dot = path.rfind('.');
+  if (slash == std::string::npos || dot == std::string::npos || dot < slash)
+    return std::string();
+  const std::string dir = path.substr(0, slash);
+  const std::string ext = path.substr(dot);
+  const std::string bak_ext = ext + ".bak";
+  DIR *d = opendir(dir.c_str());
+  if (!d)
+    return std::string();
+  std::string best;
+  bool best_is_bak = false;
+  time_t best_mtime = 0;
+  while (struct dirent *e = readdir(d)) {
+    const std::string name = e->d_name;
+    const bool is_bak = EndsWith(name, bak_ext);
+    if (!is_bak && !EndsWith(name, ext))
+      continue;
+    const std::string full = dir + "/" + name;
+    if (full == path || full == path + ".bak" || IsHeldOpen(full))
+      continue;
+    struct stat info;
+    if (stat(full.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+      continue;
+    const bool better =
+        best.empty() || (is_bak && !best_is_bak) ||
+        (is_bak == best_is_bak && info.st_mtime < best_mtime);
+    if (better) {
+      best = full;
+      best_is_bak = is_bak;
+      best_mtime = info.st_mtime;
+    }
+  }
+  closedir(d);
+  if (best.empty() || rename(best.c_str(), temporary.c_str()) != 0)
+    return std::string();
+  return best.substr(slash + 1);
+}
+
 // Opens the temporary for writing from offset 0 without freeing its clusters.
 // A missing temporary is recycled from the previous generation (backup) when
-// there is one. Returns NULL on failure. Contents past the written length are
-// stale until Finish() truncates the file.
+// there is one, and, when `recycle_stale_for` names the final path (low space),
+// from a stale cache of the same family (see RecycleStale). Returns NULL on
+// failure. Contents past the written length are stale until Finish() truncates
+// the file. `recycled_from`, when given, receives the stale file's name.
 inline FILE *OpenTemporary(const std::string &temporary,
-                           const std::string &backup) {
+                           const std::string &backup,
+                           const std::string &recycle_stale_for = std::string(),
+                           std::string *recycled_from = NULL) {
   bool regular = true;
   const bool has_temp = Exists(temporary, &regular);
   if (has_temp && !regular)
@@ -45,8 +128,17 @@ inline FILE *OpenTemporary(const std::string &temporary,
   if (!has_temp) {
     bool backup_regular = false;
     if (Exists(backup, &backup_regular) && backup_regular &&
+        !IsHeldOpen(backup) &&
         rename(backup.c_str(), temporary.c_str()) == 0)
       recycled = true;
+  }
+  if (!recycled && !recycle_stale_for.empty()) {
+    const std::string from = RecycleStale(recycle_stale_for, temporary);
+    if (!from.empty()) {
+      recycled = true;
+      if (recycled_from)
+        *recycled_from = from;
+    }
   }
   FILE *fp = recycled ? fopen(temporary.c_str(), "r+b") : NULL;
   if (!fp) {

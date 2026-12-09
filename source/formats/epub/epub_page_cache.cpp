@@ -506,7 +506,7 @@ struct StreamWriter::State {
   typedef std::unordered_map<std::string, u16> References;
   FILE *fp;
   Book *owner;
-  std::string path, temporary;
+  std::string path, temporary, recycled_from;
   EpubPageCacheHeader header;
   Stage stage;
   u32 pages_written;
@@ -813,11 +813,17 @@ bool StreamWriter::Begin(Book *book, const char *book_path, int pixel_size,
   s.path = BuildCachePath(book, book_path, params);
   s.temporary = s.path + ".tmp";
   if (s.path.empty() ||
-      !(s.fp = cache_file_utils::OpenTemporary(s.temporary, s.path + ".bak")) ||
+      !(s.fp = cache_file_utils::OpenTemporary(
+            s.temporary, s.path + ".bak",
+            sd_space_monitor::ShouldRecycle() ? s.path : std::string(),
+            &s.recycled_from)) ||
       setvbuf(s.fp, NULL, _IOFBF, 65536) != 0) {
     Abort();
     return false;
   }
+  if (!s.recycled_from.empty())
+    DBG_LOGF(book->GetStatusReporter(), "CACHE recycle stale=%s for=%s",
+             s.recycled_from.c_str(), s.path.c_str());
   const char *title_c = book->GetTitle();
   u16 title_size = 0;
   while (title_c && title_size < page_cache_limits::kTitleMaxBytes && title_c[title_size])

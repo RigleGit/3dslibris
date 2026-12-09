@@ -383,7 +383,14 @@ bool Writer::Begin(Book *book, const std::string &path, Format format) {
   }
   s.temporary = path + ".tmp";
   s.backup = path + ".bak";
-  s.fp = cache_file_utils::OpenTemporary(s.temporary, s.backup);
+  std::string recycled_from;
+  s.fp = cache_file_utils::OpenTemporary(
+      s.temporary, s.backup,
+      sd_space_monitor::ShouldRecycle() ? path : std::string(), &recycled_from);
+  if (!recycled_from.empty())
+    DBG_LOGF(book ? book->GetStatusReporter() : NULL,
+             "CACHE recycle stale=%s for=%s", recycled_from.c_str(),
+             path.c_str());
   s.fd = s.fp ? fileno(s.fp) : -1;
   Header h = {Magic(format), (uint16_t)Version(format), 0, 0, 0, 0, 0, 0};
   if (s.fd < 0)
@@ -617,8 +624,10 @@ struct Reader::State {
     memset(&header, 0, sizeof(header));
   }
   ~State() {
-    if (fd >= 0)
+    if (fd >= 0) {
       close(fd);
+      cache_file_utils::NoteClosed(path);
+    }
   }
   bool ReadAt(uint64_t offset, void *p, size_t n) {
     if (offset > file_size || n > file_size - offset)
@@ -995,6 +1004,7 @@ Result Reader::Begin(Book *book, const std::string &path, size_t budget,
   s.fd = open(path.c_str(), O_RDONLY);
   if (s.fd < 0)
     return s.result = errno == ENOENT ? Missing : IoError;
+  cache_file_utils::NoteOpen(path);
   struct stat info;
   if (fstat(s.fd, &info) != 0 || info.st_size < (long)sizeof(Header))
     return s.result = Corrupt;

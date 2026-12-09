@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <string>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <vector>
 
 using namespace cache_file_utils;
@@ -103,5 +104,63 @@ int main() {
   remove(temp.c_str());
   remove(backup.c_str());
   rmdir(dir.c_str());
+  // Low-space recycle: a new cache reuses a stale file of the same family.
+  {
+    std::vector<char> fam_storage(pattern.begin(), pattern.end());
+    fam_storage.push_back(0);
+    assert(mkdtemp(fam_storage.data()));
+    const std::string fam = fam_storage.data();
+    auto put = [](const std::string &p, const std::string &v, time_t mtime) {
+      FILE *f = fopen(p.c_str(), "wb");
+      fwrite(v.data(), 1, v.size(), f);
+      fclose(f);
+      struct timeval tv[2] = {{mtime, 0}, {mtime, 0}};
+      utimes(p.c_str(), tv);
+    };
+    put(fam + "/old.epc", std::string(4000, 'o'), 1000);
+    put(fam + "/newer.epc", std::string(4000, 'n'), 2000);
+    put(fam + "/held.epc", std::string(4000, 'h'), 10);
+    put(fam + "/other.mpc", std::string(4000, 'm'), 1);
+    NoteOpen(fam + "/held.epc");
+    const std::string target = fam + "/new.epc";
+    std::string from;
+    FILE *fp = OpenTemporary(target + ".tmp", target + ".bak", target, &from);
+    assert(fp && from == "old.epc"); // oldest, same extension, not held open
+    assert(!Exists(fam + "/old.epc") && Exists(fam + "/held.epc") &&
+           Exists(fam + "/other.mpc"));
+    fwrite("xyz", 1, 3, fp);
+    assert(Finish(fp, target + ".tmp", 3) &&
+           Publish(target, target + ".tmp", target + ".bak"));
+    assert(Slurp(target) == "xyz");
+
+    // A previous generation (.bak) is preferred over a published cache.
+    put(fam + "/newer.epc.bak", std::string(100, 'b'), 5000);
+    const std::string target2 = fam + "/second.epc";
+    from.clear();
+    fp = OpenTemporary(target2 + ".tmp", target2 + ".bak", target2, &from);
+    assert(fp && from == "newer.epc.bak");
+    fclose(fp);
+
+    // Without the low-space path nothing is recycled.
+    const std::string target3 = fam + "/third.epc";
+    from.clear();
+    fp = OpenTemporary(target3 + ".tmp", target3 + ".bak", std::string(), &from);
+    assert(fp && from.empty() && Exists(fam + "/newer.epc"));
+    fclose(fp);
+
+    // The held file is still skipped once nothing else is left.
+    remove((fam + "/newer.epc").c_str());
+    remove((target + "").c_str());
+    remove((target2 + ".tmp").c_str());
+    remove((target3 + ".tmp").c_str());
+    const std::string target4 = fam + "/fourth.epc";
+    from.clear();
+    fp = OpenTemporary(target4 + ".tmp", target4 + ".bak", target4, &from);
+    assert(fp && from.empty() && Exists(fam + "/held.epc"));
+    fclose(fp);
+    NoteClosed(fam + "/held.epc");
+    assert(!IsHeldOpen(fam + "/held.epc"));
+  }
+
   puts("cache file utils: in-place rewrite, trim and failure safety passed");
 }
