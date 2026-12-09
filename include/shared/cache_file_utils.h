@@ -66,9 +66,12 @@ inline bool EndsWith(const std::string &s, const std::string &tail) {
 // Low-space reuse: renames a stale file of the same cache family (same
 // directory and extension as `path`) to `temporary`, so a new cache reuses its
 // clusters instead of allocating new ones. Prefers previous generations
-// (*.ext.bak), then the least recently modified published cache. Never takes
-// `path`, temporaries or files held open by a reader. Returns the recycled
-// file name (empty when nothing was recycled).
+// (*.ext.bak); otherwise the least recently modified cache that is big enough
+// for the new one (sized like the family's cache held open by the reader, plus
+// a quarter, or kRecycleMinBytes), else the largest. Never takes `path`,
+// temporaries or files held open by a reader. Returns the recycled file name
+// (empty when nothing was recycled).
+constexpr off_t kRecycleMinBytes = 256 * 1024;
 inline std::string RecycleStale(const std::string &path,
                                 const std::string &temporary) {
   const size_t slash = path.rfind('/');
@@ -78,36 +81,60 @@ inline std::string RecycleStale(const std::string &path,
   const std::string dir = path.substr(0, slash);
   const std::string ext = path.substr(dot);
   const std::string bak_ext = ext + ".bak";
+  struct Candidate {
+    std::string full;
+    bool is_bak;
+    time_t mtime;
+    off_t size;
+  };
+  std::vector<Candidate> candidates;
+  off_t held_size = 0;
   DIR *d = opendir(dir.c_str());
   if (!d)
     return std::string();
-  std::string best;
-  bool best_is_bak = false;
-  time_t best_mtime = 0;
   while (struct dirent *e = readdir(d)) {
     const std::string name = e->d_name;
     const bool is_bak = EndsWith(name, bak_ext);
     if (!is_bak && !EndsWith(name, ext))
       continue;
     const std::string full = dir + "/" + name;
-    if (full == path || full == path + ".bak" || IsHeldOpen(full))
-      continue;
     struct stat info;
     if (stat(full.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
       continue;
-    const bool better =
-        best.empty() || (is_bak && !best_is_bak) ||
-        (is_bak == best_is_bak && info.st_mtime < best_mtime);
-    if (better) {
-      best = full;
-      best_is_bak = is_bak;
-      best_mtime = info.st_mtime;
+    if (IsHeldOpen(full)) {
+      if (info.st_size > held_size)
+        held_size = info.st_size;
+      continue;
     }
+    if (full == path || full == path + ".bak")
+      continue;
+    Candidate c = {full, is_bak, info.st_mtime, info.st_size};
+    candidates.push_back(c);
   }
   closedir(d);
-  if (best.empty() || rename(best.c_str(), temporary.c_str()) != 0)
+  const off_t wanted =
+      held_size > 0 ? held_size + held_size / 4 : kRecycleMinBytes;
+  int best = -1;
+  // 1. A previous generation, the biggest one.
+  for (size_t i = 0; i < candidates.size(); ++i)
+    if (candidates[i].is_bak &&
+        (best < 0 || candidates[i].size > candidates[best].size))
+      best = (int)i;
+  // 2. The oldest cache that is big enough.
+  if (best < 0)
+    for (size_t i = 0; i < candidates.size(); ++i)
+      if (candidates[i].size >= wanted &&
+          (best < 0 || candidates[i].mtime < candidates[best].mtime))
+        best = (int)i;
+  // 3. The largest cache.
+  if (best < 0)
+    for (size_t i = 0; i < candidates.size(); ++i)
+      if (best < 0 || candidates[i].size > candidates[best].size)
+        best = (int)i;
+  if (best < 0 ||
+      rename(candidates[best].full.c_str(), temporary.c_str()) != 0)
     return std::string();
-  return best.substr(slash + 1);
+  return candidates[best].full.substr(slash + 1);
 }
 
 // Opens the temporary for writing from offset 0 without freeing its clusters.

@@ -117,7 +117,8 @@ int main() {
       struct timeval tv[2] = {{mtime, 0}, {mtime, 0}};
       utimes(p.c_str(), tv);
     };
-    put(fam + "/old.epc", std::string(4000, 'o'), 1000);
+    put(fam + "/old.epc", std::string(6000, 'o'), 1000);
+    put(fam + "/tiny.epc", std::string(100, 't'), 5); // oldest, too small
     put(fam + "/newer.epc", std::string(4000, 'n'), 2000);
     put(fam + "/held.epc", std::string(4000, 'h'), 10);
     put(fam + "/other.mpc", std::string(4000, 'm'), 1);
@@ -125,7 +126,9 @@ int main() {
     const std::string target = fam + "/new.epc";
     std::string from;
     FILE *fp = OpenTemporary(target + ".tmp", target + ".bak", target, &from);
-    assert(fp && from == "old.epc"); // oldest, same extension, not held open
+    // Oldest big enough for a cache like the held one (+25 %), same
+    // extension, not held open.
+    assert(fp && from == "old.epc");
     assert(!Exists(fam + "/old.epc") && Exists(fam + "/held.epc") &&
            Exists(fam + "/other.mpc"));
     fwrite("xyz", 1, 3, fp);
@@ -150,6 +153,7 @@ int main() {
 
     // The held file is still skipped once nothing else is left.
     remove((fam + "/newer.epc").c_str());
+    remove((fam + "/tiny.epc").c_str());
     remove((target + "").c_str());
     remove((target2 + ".tmp").c_str());
     remove((target3 + ".tmp").c_str());
