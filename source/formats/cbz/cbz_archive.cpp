@@ -4,6 +4,7 @@
 #include "formats/common/zip_read_utils.h"
 #include "formats/common/xml_parse_utils.h"
 #include "minizip/unzip.h"
+#include "shared/zip_buffered_open.h"
 #include "shared/string_utils.h"
 
 #include <algorithm>
@@ -26,7 +27,7 @@ void SetLastCbzArchiveError(const char *message) {
 
 struct ScopedZipArchive {
   explicit ScopedZipArchive(const std::string &path)
-      : uf(unzOpen(path.c_str())) {}
+      : uf(zip_buffered_open::Open(path.c_str())) {}
 
   ~ScopedZipArchive() {
     if (uf)
@@ -281,7 +282,7 @@ bool CbzArchiveReader::Index(const std::string &archive_path,
 
   SetLastCbzArchiveError("");
 
-  archive_ = unzOpen(archive_path.c_str());
+  archive_ = zip_buffered_open::Open(archive_path.c_str());
   if (!archive_) {
     SetLastCbzArchiveError("unable to open CBZ archive");
     return false;
@@ -366,7 +367,7 @@ bool CbzArchiveReader::Read(const std::string &archive_path,
     Close();
   if (!archive_) {
     fixed_perf::Timer perf_open(&entry, -1, -1, "cbz.zip_open");
-    archive_ = unzOpen(archive_path.c_str());
+    archive_ = zip_buffered_open::Open(archive_path.c_str());
     perf_open.End(archive_ ? 1 : 0);
     if (!archive_) {
       SetLastCbzArchiveError("unable to reopen CBZ archive");
