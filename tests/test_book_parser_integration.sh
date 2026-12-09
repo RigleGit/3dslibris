@@ -216,7 +216,7 @@ PYFIXTURE
 
 "$CXX_BIN" -std=c++11 ${IMAGE_ALLOC_FLAGS[@]+"${IMAGE_ALLOC_FLAGS[@]}"} \
   ${CXXFLAGS:-} \
-  -DunzOpen=ObserveInlineZipOpen -DunzClose=ObserveInlineZipClose -DunzReadCurrentFile=ObserveInlineZipRead \
+  -DunzOpen=ObserveInlineZipOpen -DunzOpen2=ObserveInlineZipOpen2 -DunzClose=ObserveInlineZipClose -DunzReadCurrentFile=ObserveInlineZipRead \
   -DDSLIBRIS_HOST_TEST -DDSLIBRIS_REAL_CBZ_TEST -DDSLIBRIS_REAL_MOBI_TEST -DDSLIBRIS_REAL_ODT_TEST -DDSLIBRIS_REAL_DOCX_TEST -DDSLIBRIS_REAL_DJVU_TEST \
   -include "$TEST_ROOT/tests/stubs/cbz_platform.h" \
   "-I$TEST_ROOT/tests/stubs" \
@@ -234,6 +234,7 @@ PYFIXTURE
   "$TEST_ROOT/tests/stubs/book_worker_lifecycle_stub.cpp" \
   "$TEST_ROOT/tests/stubs/book_fixed_layout_stubs.cpp" \
   "$TEST_ROOT/source/book/book_inline_image.cpp" \
+  "$TEST_ROOT/source/formats/common/zip_image_batch_probe.cpp" \
   "$TEST_ROOT/source/formats/common/raster_image_decode.cpp" \
   "$TEST_ROOT/tests/stubs/epub_cover_stub.cpp" \
   "$TEST_ROOT/tests/stubs/fixed_format_parser_stubs.cpp" \

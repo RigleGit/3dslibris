@@ -53,7 +53,7 @@ done
   -DunzReadCurrentFile=CountedUnzReadCurrentFile \
   -c "$TEST_ROOT/source/formats/common/zip_read_utils.cpp" -o "$WORKDIR/zip_read.o"
 "$CXX_BIN" -std=c++11 ${CXXFLAGS:-} -I"$TEST_ROOT/include" -I"$TEST_ROOT/tests/stubs" \
-  -I"$MINIZIP/.." -DunzOpen=CountedUnzOpen \
+  -I"$MINIZIP/.." -DunzOpen2=CountedUnzOpen2 \
   -c "$TEST_ROOT/source/formats/cbz/cbz_archive.cpp" -o "$WORKDIR/cbz_archive.o"
 
 build_test test_cbz_archive \

@@ -50,9 +50,11 @@
 #include <vector>
 
 #undef unzOpen
+#undef unzOpen2
 #undef unzClose
 #undef unzReadCurrentFile
 extern "C" unzFile unzOpen(const char *);
+extern "C" unzFile unzOpen2(const char *, zlib_filefunc_def *);
 extern "C" int unzClose(unzFile);
 extern "C" int unzReadCurrentFile(unzFile, void *, unsigned);
 static bool reject_zip_reads = false;
@@ -63,6 +65,10 @@ static unsigned inline_zip_opens = 0, inline_zip_closes = 0;
 extern "C" unzFile ObserveInlineZipOpen(const char *path) {
   ++inline_zip_opens;
   return unzOpen(path);
+}
+extern "C" unzFile ObserveInlineZipOpen2(const char *path, zlib_filefunc_def *def) {
+  ++inline_zip_opens;
+  return unzOpen2(path, def);
 }
 extern "C" int ObserveInlineZipClose(unzFile file) {
   ++inline_zip_closes;

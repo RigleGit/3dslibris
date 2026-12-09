@@ -199,7 +199,7 @@ static void TestExtractNoteFallbacks() {
                     "Plain paragraph, no label here.");
   Tokens none;
   test::ExpectFalse("empty page",
-                    ExtractNote(&none[0], 0, Label("1"), true, &note));
+                    ExtractNote(none.data(), 0, Label("1"), true, &note));
 }
 
 static void TestExtractNoteLabelAloneOnLine() {

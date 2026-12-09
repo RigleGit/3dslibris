@@ -10,9 +10,9 @@ static int read_calls = 0;
 static unsigned int read_limit = 0;
 static bool fail_reads = false;
 static int archive_opens = 0;
-extern "C" unzFile CountedUnzOpen(const char *path) {
+extern "C" unzFile CountedUnzOpen2(const char *path, zlib_filefunc_def *def) {
   ++archive_opens;
-  return unzOpen(path);
+  return unzOpen2(path, def);
 }
 extern "C" int CountedUnzReadCurrentFile(unzFile file, void *buffer, unsigned int size) {
   ++read_calls;
