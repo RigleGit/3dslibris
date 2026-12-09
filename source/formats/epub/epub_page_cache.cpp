@@ -13,6 +13,8 @@
 #include "book/page.h"
 #include "book/page_buffer_utils.h"
 #include "shared/debug_log.h"
+#include "shared/cache_file_utils.h"
+#include "shared/sd_space_monitor.h"
 #include "formats/common/book_search_cache.h"
 #include "formats/common/page_cache_field_limits.h"
 #include "formats/common/page_cache_utils.h"
@@ -534,8 +536,10 @@ struct StreamWriter::State {
   { memset(&header, 0, sizeof(header)); }
 
   bool Write(const void *data, size_t bytes) {
+    const u64 begin = osGetTime();
     if (bytes && fwrite(data, 1, bytes, fp) != bytes)
       return false;
+    sd_space_monitor::NoteWrite((unsigned long long)(osGetTime() - begin));
     step_bytes += bytes;
     return true;
   }
@@ -616,26 +620,12 @@ struct StreamWriter::State {
     reference_ready = false;
   }
 
+  // The previous generation stays as path.bak and is recycled as the next
+  // temporary so a rewrite does not allocate clusters (slow on a full SD).
   bool Publish() {
-    struct stat info;
-    const bool previous = stat(path.c_str(), &info) == 0;
-    if ((!previous && errno != ENOENT) || (previous && !S_ISREG(info.st_mode)))
+    if (!cache_file_utils::Publish(path, temporary, path + ".bak"))
       return false;
-    const std::string backup = path + ".bak";
-    // Some SD backends cannot rename over an existing destination.
-    if (previous) {
-      if ((remove(backup.c_str()) != 0 && errno != ENOENT) ||
-          rename(path.c_str(), backup.c_str()) != 0)
-        return false;
-    }
-    if (rename(temporary.c_str(), path.c_str()) != 0) {
-      if (previous)
-        rename(backup.c_str(), path.c_str());
-      return false;
-    }
     temporary.clear();
-    if (previous)
-      remove(backup.c_str());
     return true;
   }
 
@@ -730,14 +720,18 @@ struct StreamWriter::State {
                              false);
     }
     case Commit: {
-      bool ok = fseek(fp, 0, SEEK_SET) == 0 && Write(&header, sizeof(header));
-      if (fflush(fp) != 0)
-        ok = false;
-      if (fclose(fp) != 0)
-        ok = false;
+      const long total = ftell(fp);
+      bool ok = total >= 0 && fseek(fp, 0, SEEK_SET) == 0 &&
+                Write(&header, sizeof(header));
+      FILE *finished = fp;
       fp = NULL;
+      // Trims leftovers of a recycled temporary to the real length.
+      if (!cache_file_utils::Finish(finished, temporary, ok ? (uint64_t)total : 0))
+        ok = false;
       if (!ok || !Publish())
         return false;
+      if (sd_space_monitor::Get().query)
+        sd_space_monitor::Evaluate();
       stage = Done;
       return true;
     }
@@ -818,7 +812,8 @@ bool StreamWriter::Begin(Book *book, const char *book_path, int pixel_size,
       orientation, margin_left, margin_right, margin_top, margin_bottom, regular_font);
   s.path = BuildCachePath(book, book_path, params);
   s.temporary = s.path + ".tmp";
-  if (s.path.empty() || !(s.fp = fopen(s.temporary.c_str(), "wb")) ||
+  if (s.path.empty() ||
+      !(s.fp = cache_file_utils::OpenTemporary(s.temporary, s.path + ".bak")) ||
       setvbuf(s.fp, NULL, _IOFBF, 65536) != 0) {
     Abort();
     return false;

@@ -2,6 +2,7 @@
 
 #include "formats/common/binary_io_utils.h"
 #include "shared/path_constants.h"
+#include "shared/cache_file_utils.h"
 #include "shared/string_utils.h"
 
 #include <stdio.h>
@@ -284,14 +285,17 @@ Index::~Index() {
   if (!dirty_) return;
   EnsureDir();
   const std::string path = paths::GetMetaIndexPath();
-  const std::string temp = path + ".tmp";
-  FILE *fp = fopen(temp.c_str(), "wb");
+  const std::string temp = path + ".tmp", backup = path + ".bak";
+  FILE *fp = cache_file_utils::OpenTemporary(temp, backup);
   if (!fp) return;
   bool ok = WriteIndexHeader(fp);
   for (const auto &entry : entries_)
     if (ok) ok = WriteRecord(fp, entry.first, entry.second);
-  const bool closed = fclose(fp) == 0;
-  if (!ok || !closed || rename(temp.c_str(), path.c_str())) remove(temp.c_str());
+  // Rewrites the previous generation's clusters in place, then trims.
+  const long total = ok ? ftell(fp) : -1;
+  const bool closed = cache_file_utils::Finish(fp, temp, total < 0 ? 0 : total);
+  if (!ok || total < 0 || !closed || !cache_file_utils::Publish(path, temp, backup))
+    remove(temp.c_str());
 }
 
 } // namespace book_meta_cache

@@ -121,6 +121,7 @@ static void parse_init(parsedata_t *data) { *data=parsedata_t(); }
 namespace xml { namespace book {
 int unknown(void *, const XML_Char *, XML_Encoding *) { return XML_STATUS_ERROR; }
 } }
+#include "shared/sd_space_monitor.h"
 #define PARSEBUFSIZE (1024 * 64)
 #define RECENT_BOOKS_TRACE 0
 namespace font_config_utils { const char *FontPrefAttrForStyle(u8); bool StyleFromFontPrefAttr(const char *, u8 *); }

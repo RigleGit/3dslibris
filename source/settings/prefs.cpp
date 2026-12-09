@@ -19,6 +19,7 @@
 #include "3ds.h"
 #include "app/app.h"
 #include "shared/debug_log.h"
+#include "shared/sd_space_monitor.h"
 
 #include "book/book.h"
 #include "book/book_xml.h"
@@ -904,10 +905,12 @@ int Prefs::Write() {
   if (have_last_committed && out == last_committed) {
     skipped = true;
   } else {
+    const uint64_t commit_begin = osGetTime();
     ok = prefs_file_utils::CommitBytes(
         out.data(), out.size(), paths::GetPrefsFile(),
         paths::GetPrefsTempFile(), paths::GetPrefsSpareFile(),
         paths::GetPrefsBackupFile());
+    sd_space_monitor::NoteWrite(osGetTime() - commit_begin);
     if (ok) {
       last_committed.swap(out);
       have_last_committed = true;

@@ -21,6 +21,9 @@ int main() {
       cache_io_probe::Run(file, nullptr, Cancel, &calls, 65537);
   assert(cancelled.cancelled && !cancelled.ok &&
          access(file.c_str(), F_OK) != 0);
+  assert(cache_io_probe::RunWriteModes(file, nullptr, 200000, 65536));
+  assert(access((file + ".append").c_str(), F_OK) != 0 &&
+         access((file + ".prealloc").c_str(), F_OK) != 0);
   assert(rmdir(dir) == 0);
   puts("cache I/O probe: real writes, reads, cancellation and cleanup passed");
 }

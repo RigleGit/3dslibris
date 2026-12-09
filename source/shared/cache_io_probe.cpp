@@ -94,4 +94,65 @@ Stats Run(const std::string &path, IStatusReporter *reporter,
   stats.ok = true;
   return stats;
 }
+namespace {
+bool WriteChunks(int fd, size_t bytes, size_t chunk,
+                 const unsigned char *buffer) {
+  for (size_t offset = 0; offset < bytes;) {
+    const size_t n = std::min(chunk, bytes - offset);
+    if (write(fd, buffer, n) != (ssize_t)n)
+      return false;
+    offset += n;
+  }
+  return true;
+}
+} // namespace
+
+bool RunWriteModes(const std::string &base_path, IStatusReporter *reporter,
+                   size_t bytes, size_t chunk) {
+  if (!chunk || !bytes)
+    return false;
+  unsigned char *buffer = new (std::nothrow) unsigned char[chunk];
+  if (!buffer)
+    return false;
+  for (size_t i = 0; i < chunk; ++i)
+    buffer[i] = (unsigned char)(i * 31 + 7);
+  const std::string append_path = base_path + ".append",
+                    prealloc_path = base_path + ".prealloc";
+  bool ok = true;
+  u64 begin = osGetTime();
+  (void)begin; // Only read by the debug log lines below.
+  int fd = open(append_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+  ok = fd >= 0 && WriteChunks(fd, bytes, chunk, buffer) && fsync(fd) == 0;
+  if (fd >= 0 && close(fd) != 0)
+    ok = false;
+  DBG_LOGF(reporter, "CACHE PROBE mode=append bytes=%u ms=%llu ok=%u",
+           (unsigned)bytes, (unsigned long long)(osGetTime() - begin),
+           ok ? 1 : 0);
+  if (ok) {
+    begin = osGetTime();
+    fd = open(prealloc_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    ok = fd >= 0 && ftruncate(fd, (off_t)bytes) == 0 &&
+         WriteChunks(fd, bytes, chunk, buffer) && fsync(fd) == 0;
+    if (fd >= 0 && close(fd) != 0)
+      ok = false;
+    DBG_LOGF(reporter, "CACHE PROBE mode=prealloc bytes=%u ms=%llu ok=%u",
+             (unsigned)bytes, (unsigned long long)(osGetTime() - begin),
+             ok ? 1 : 0);
+  }
+  if (ok) {
+    begin = osGetTime();
+    fd = open(prealloc_path.c_str(), O_WRONLY, 0600);
+    ok = fd >= 0 && WriteChunks(fd, bytes, chunk, buffer) &&
+         ftruncate(fd, (off_t)bytes) == 0 && fsync(fd) == 0;
+    if (fd >= 0 && close(fd) != 0)
+      ok = false;
+    DBG_LOGF(reporter, "CACHE PROBE mode=inplace bytes=%u ms=%llu ok=%u",
+             (unsigned)bytes, (unsigned long long)(osGetTime() - begin),
+             ok ? 1 : 0);
+  }
+  remove(append_path.c_str());
+  remove(prealloc_path.c_str());
+  delete[] buffer;
+  return ok;
+}
 } // namespace cache_io_probe

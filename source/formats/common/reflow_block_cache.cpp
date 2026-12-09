@@ -7,6 +7,8 @@
 #include "book/page.h"
 #include "book/page_buffer_utils.h"
 #include "shared/debug_log.h"
+#include "shared/cache_file_utils.h"
+#include "shared/sd_space_monitor.h"
 #include <3ds.h>
 #include <algorithm>
 #include <cerrno>
@@ -145,29 +147,17 @@ void PutReferences(IndexWriter &w,
       w.String(v.first);
     }
 }
+// The previous generation stays as path.bak and is recycled as the next
+// temporary, so a rewrite reuses its clusters (slow to allocate on a full SD).
 bool Publish(const std::string &path, const std::string &temporary) {
-  const std::string backup = path + ".bak";
-  struct stat info;
-  const bool previous = stat(path.c_str(), &info) == 0;
-  if ((previous && !S_ISREG(info.st_mode)) || (!previous && errno != ENOENT))
-    return false;
-  if (previous && ((remove(backup.c_str()) != 0 && errno != ENOENT) ||
-                   rename(path.c_str(), backup.c_str()) != 0))
-    return false;
-  if (rename(temporary.c_str(), path.c_str()) != 0) {
-    if (previous)
-      rename(backup.c_str(), path.c_str());
-    return false;
-  }
-  if (previous)
-    remove(backup.c_str());
-  return true;
+  return cache_file_utils::Publish(path, temporary, path + ".bak");
 }
 } // namespace
 
 struct Writer::State {
   Book *book;
-  std::string path, temporary;
+  std::string path, temporary, backup;
+  FILE *fp;
   int fd;
   Result result;
   Format format = Epub;
@@ -201,13 +191,13 @@ struct Writer::State {
   WriterStats stats;
   bool compress = true;
   State()
-      : book(NULL), fd(-1), result(Ready), logical(sizeof(Header)), first(0),
+      : book(NULL), fp(NULL), fd(-1), result(Ready), logical(sizeof(Header)), first(0),
         end(0), next(0), document(0), words(0), kind(0), phase(Idle),
         after_drain(Records), pending_offset(0), index_offset(0),
         compressed(false), finishing(false), started(osGetTime()), calls(0) {}
   ~State() {
-    if (fd >= 0)
-      close(fd);
+    if (fp)
+      fclose(fp);
     if (!temporary.empty())
       remove(temporary.c_str());
   }
@@ -217,6 +207,7 @@ struct Writer::State {
     const bool ok = write(fd, p, n) == (ssize_t)n;
     const u64 now = osGetTime(), elapsed = now - begin;
     io_ms += elapsed;
+    sd_space_monitor::NoteWrite((unsigned long long)elapsed);
     if (elapsed >= 100 && (!last_slow || now - last_slow >= 5000)) {
       last_slow = now;
       DBG_LOGF(book->GetStatusReporter(),
@@ -391,7 +382,9 @@ bool Writer::Begin(Book *book, const std::string &path, Format format) {
     return false;
   }
   s.temporary = path + ".tmp";
-  s.fd = open(s.temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  s.backup = path + ".bak";
+  s.fp = cache_file_utils::OpenTemporary(s.temporary, s.backup);
+  s.fd = s.fp ? fileno(s.fp) : -1;
   Header h = {Magic(format), (uint16_t)Version(format), 0, 0, 0, 0, 0, 0};
   if (s.fd < 0)
     s.temporary.clear(); // No file was acquired: Abort must not remove it.
@@ -549,12 +542,13 @@ Result Writer::Step(unsigned budget_ms) {
         s.result = IoError;
         break;
       }
-      if (close(s.fd) != 0) {
-        s.fd = -1;
+      FILE *finished = s.fp;
+      s.fp = NULL;
+      s.fd = -1;
+      if (!cache_file_utils::Finish(finished, s.temporary, s.logical)) {
         s.result = IoError;
         break;
       }
-      s.fd = -1;
       s.phase = State::PublishFile;
       return Pending;
     } else if (s.phase == State::PublishFile) {
@@ -564,6 +558,17 @@ Result Writer::Step(unsigned budget_ms) {
       }
       s.temporary.clear();
       s.result = Complete;
+      if (sd_space_monitor::Get().query) {
+        sd_space_monitor::Evaluate();
+#ifdef DSLIBRIS_DEBUG
+        const sd_space_monitor::State &sd = sd_space_monitor::Get();
+        DBG_LOGF(s.book->GetStatusReporter(),
+                 "SDSPACE free_mb=%u total_mb=%u slow_writes=%u notice=%u",
+                 (unsigned)(sd.free_bytes >> 20),
+                 (unsigned)(sd.total_bytes >> 20), sd.slow_writes,
+                 (unsigned)sd.last);
+#endif
+      }
       s.phase = State::Done;
       DBG_LOGF(s.book->GetStatusReporter(),
                "CACHE IO save bytes=%llu calls=%u ms=%llu io_ms=%llu pages=%u",

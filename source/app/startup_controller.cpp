@@ -30,6 +30,7 @@
 #include "shared/main.h"
 #include "shared/path_constants.h"
 #include "settings/prefs.h"
+#include "shared/sd_space_query.h"
 #include "ui/text.h"
 #include "ui/ui_button_skin.h"
 #include "app/version.h"
@@ -258,6 +259,7 @@ int StartupController::RunBootSequence()
     app_.PrintStatus(msg);
   }
   UiButtonSkin_SetColorMode(app_.colorMode);
+  sd_space_query::Refresh(&app_);
 
   printf("Loading fonts...\n");
 #ifdef DSLIBRIS_DEBUG

@@ -1751,8 +1751,12 @@ std::vector<std::string> CacheFiles(const std::string &folder) {
   test::ExpectTrue("cache directory is readable", dir != nullptr);
   std::vector<std::string> files;
   while (dirent *entry = readdir(dir)) {
-    if (entry->d_name[0] != '.')
-      files.push_back(folder + "/" + entry->d_name);
+    const std::string name = entry->d_name;
+    // path.bak is the previous generation kept for in-place rewrites.
+    const bool spare =
+        name.size() > 4 && name.compare(name.size() - 4, 4, ".bak") == 0;
+    if (name[0] != '.' && !spare)
+      files.push_back(folder + "/" + name);
   }
   closedir(dir);
   return files;

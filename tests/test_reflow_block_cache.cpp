@@ -289,6 +289,41 @@ void TestCancelLeavesNoPartialCache() {
         "mid-document cancel leaves nothing behind");
 }
 
+// A relayout rewrites the previous generation in place: the new cache loads
+// correctly after growing and shrinking, and an aborted rewrite keeps the
+// published cache valid.
+void TestRewriteInPlace() {
+  const std::string path_suffix = "rewrite.mpc";
+  Fixture big;
+  big.AddPages(400);
+  const std::string path = big.Path(path_suffix.c_str());
+  WriteBook(big, path, 50, 0);
+  Check(LoadMatches(big, path), "first generation loads");
+  Check(access((path + ".bak").c_str(), F_OK) != 0, "no spare after first save");
+  struct stat first;
+  Require(stat(path.c_str(), &first) == 0, "stat first");
+  // Shrink: fewer pages, same path.
+  Fixture small;
+  small.AddPages(40);
+  WriteBook(small, path, 20, 0);
+  Check(LoadMatches(small, path), "shrunk generation loads");
+  struct stat shrunk, spare;
+  Require(stat(path.c_str(), &shrunk) == 0, "stat shrunk");
+  Check(shrunk.st_size < first.st_size, "shrunk file is trimmed");
+  Require(stat((path + ".bak").c_str(), &spare) == 0, "spare exists");
+  Check(spare.st_size == first.st_size, "spare holds the previous generation");
+  // Grow again: recycles the spare (larger), still loads.
+  WriteBook(big, path, 50, 0);
+  Check(LoadMatches(big, path), "regrown generation loads");
+  // An interrupted rewrite never replaces the published cache.
+  reflow_block_cache::Writer w;
+  Require(w.Begin(&small.book, path, reflow_block_cache::Mobi), "begin again");
+  Require(w.AppendDocument(0, 20), "append");
+  Drain(w);
+  w.Abort();
+  Check(LoadMatches(big, path), "published cache survives an aborted rewrite");
+}
+
 // Idle prefetch loads the missing decode blocks one call at a time, never
 // changes the pending request/result, never evicts, and respects the budget.
 void TestPrefetchLoadsBlocksWithinBudget() {
@@ -383,6 +418,7 @@ int main() {
   TestPartialLastBlockAndSingleDocument();
   TestWriterSliceHonorsBudget();
   TestCancelLeavesNoPartialCache();
+  TestRewriteInPlace();
   TestPrefetchLoadsBlocksWithinBudget();
   if (failures)
     fprintf(stderr, "%d failure(s)\n", failures);

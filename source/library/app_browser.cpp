@@ -15,6 +15,7 @@
 #include "app/library_controller.h"
 #include "shared/orientation_utils.h"
 #include "shared/screen_dimensions.h"
+#include "shared/sd_space_monitor.h"
 
 #include <algorithm>
 #include <dirent.h>
@@ -541,6 +542,31 @@ void LibraryController::browser_draw(void) {
     app_.ts->SetPixelSize(10);
     app_.ts->SetPen(versionX, 57);
     app_.ts->PrintString(versionMsg);
+    // One-time, non-blocking SD card notice (low space or slow writes).
+    std::string sd_notice;
+    if (sd_space_monitor::TakePending(&sd_notice)) {
+      size_t split = sd_notice.size() / 2;
+      const size_t before = sd_notice.rfind(' ', split);
+      const size_t after = sd_notice.find(' ', split);
+      if (before != std::string::npos)
+        split = before;
+      else if (after != std::string::npos)
+        split = after;
+      const std::string lines[2] = {sd_notice.substr(0, split),
+                                    split < sd_notice.size()
+                                        ? sd_notice.substr(split + 1)
+                                        : std::string()};
+      app_.ts->SetPixelSize(10);
+      for (int i = 0; i < 2; ++i) {
+        if (lines[i].empty())
+          continue;
+        const int w = app_.ts->GetStringWidth(lines[i].c_str(),
+                                              TEXT_STYLE_BROWSER);
+        app_.ts->SetPen(std::max(0, (screen_dims::kTopScreenWidthPx - w) / 2),
+                        212 + i * 14);
+        app_.ts->PrintString(lines[i].c_str());
+      }
+    }
   }
 
   app_.ts->SetScreen(app_.ts->screenright);

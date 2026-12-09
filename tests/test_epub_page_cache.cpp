@@ -139,7 +139,12 @@ struct Fixture {
     std::string path;
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL) {
-      if (entry->d_name[0] != '.') path = directory + "/" + entry->d_name;
+      const std::string name = entry->d_name;
+      // .bak/.tmp are spare generations kept for in-place rewrites.
+      const bool spare =
+          (name.size() > 4 && (name.compare(name.size() - 4, 4, ".bak") == 0 ||
+                               name.compare(name.size() - 4, 4, ".tmp") == 0));
+      if (name[0] != '.' && !spare) path = directory + "/" + name;
     }
     closedir(dir);
     return path;

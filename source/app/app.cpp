@@ -353,6 +353,13 @@ int App::Run(void)
       },
       this);
 #endif
+#ifdef DSLIBRIS_DEBUG
+  // Console probe: an empty sdmc:/3ds/3dslibris/cacheprobe file logs how long
+  // 1 MiB takes to append, preallocate and overwrite in place.
+  if (access("sdmc:/3ds/3dslibris/cacheprobe", F_OK) == 0)
+    cache_io_probe::RunWriteModes("sdmc:/3ds/3dslibris/cacheprobe.tmp",
+                                  this);
+#endif
   boot_trace::Boot("app main loop begin");
   return main_loop_controller_->RunMainLoop();
 }
