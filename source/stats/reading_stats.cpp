@@ -480,15 +480,10 @@ bool Store::Save(const std::string &path, const std::string &temp,
                  const std::string &backup) {
   std::string bytes;
   Serialize(&bytes);
-  FILE *fp = fopen(temp.c_str(), "wb");
-  if (!fp)
-    return false;
-  if (fwrite(bytes.data(), 1, bytes.size(), fp) != bytes.size()) {
-    fclose(fp);
-    remove(temp.c_str());
-    return false;
-  }
-  if (!prefs_file_utils::Commit(fp, path, temp, backup))
+  // Rewrite the existing temporary in place and rotate with renames: on a
+  // nearly full card creating a new file costs seconds.
+  if (!prefs_file_utils::CommitBytes(bytes.data(), bytes.size(), path, temp,
+                                     path + ".old", backup))
     return false;
   dirty_ = false;
   return true;
