@@ -913,6 +913,7 @@ int Prefs::Write() {
       have_last_committed = true;
     }
   }
+  (void)skipped;
   write_pending = !ok;
   if (!ok)
     write_due_ms = osGetTime() + 5000;
