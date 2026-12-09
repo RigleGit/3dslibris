@@ -79,6 +79,9 @@ public:
 private:
   App *app;
   bool write_pending;
+  // Bytes of the last successfully committed prefs file (identical writes skip).
+  std::string last_committed;
+  bool have_last_committed;
   uint64_t write_due_ms;
   bool pending_current_book_restore;
   bool collecting_pending_current_book;

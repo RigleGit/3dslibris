@@ -13,6 +13,8 @@
 
 #include "settings/prefs.h"
 #include "settings/prefs_file_utils.h"
+#include <cstdarg>
+#include <cstdio>
 
 #include "3ds.h"
 #include "app/app.h"
@@ -652,6 +654,24 @@ bool Prefs::FlushPendingWrite(bool force) {
 
 //! Write settings to a temporary file, then replace the current preferences.
 //! \return 0 on success, 255 on failure.
+static void Appendf(std::string *out, const char *fmt, ...) {
+  char stack[512];
+  va_list ap;
+  va_start(ap, fmt);
+  va_list copy;
+  va_copy(copy, ap);
+  const int n = vsnprintf(stack, sizeof(stack), fmt, ap);
+  va_end(ap);
+  if (n >= 0 && (size_t)n < sizeof(stack)) {
+    out->append(stack, (size_t)n);
+  } else if (n >= 0) {
+    std::string big((size_t)n + 1, '\0');
+    vsnprintf(&big[0], big.size(), fmt, copy);
+    out->append(big.data(), (size_t)n);
+  }
+  va_end(copy);
+}
+
 int Prefs::Write() {
   const uint64_t write_start = osGetTime();
   // Failed writes remain pending, but retries must not stall every frame.
@@ -659,22 +679,15 @@ int Prefs::Write() {
   write_due_ms = write_start + 5000;
   Text *ts = app ? app->ts.get() : nullptr;
 
-  FILE *fp = fopen(paths::GetPrefsTempFile().c_str(), "wb");
-  if (!fp) {
-    write_due_ms = osGetTime() + 5000;
-    DBG_LOGF(app, "TIMING: prefs_write ms=%llu ok=0 reason=open_temp",
-             (unsigned long long)(osGetTime() - write_start));
-    return 255;
-  }
-
-  setvbuf(fp, NULL, _IOFBF, 16384);
+  std::string out;
+  out.reserve(last_committed.size() + 256);
 #ifdef DSLIBRIS_DEBUG
   uint64_t log_ms = 0, prepare_ms = 0;
   uint64_t prepare_begin = 0;
   const uint64_t write_open_done = osGetTime();
 #endif
-  fprintf(fp, "<dslibris format=\"2\">\n");
-  fprintf(fp,
+  Appendf(&out, "<dslibris format=\"2\">\n");
+  Appendf(&out,
       "<option swapshoulder=\"%d\" time24h=\"%d\" showTimeRemaining=\"%d\" browserView=\"%s\" fixedLayoutRtl=\"%d\" fixedLayoutWideTopScreen=\"%d\" circlePadPageTurn=\"%d\" librarySortMode=\"%d\" disableEbookImages=\"%d\" controlsPortrait=\"%d\" controlsLandscape=\"%d\" />\n",
           swapshoulder, time24h,
       show_time_remaining ? 1 : 0,
@@ -686,14 +699,14 @@ int Prefs::Write() {
           disable_ebook_images ? 1 : 0,
           (int)control_scheme_portrait,
           (int)control_scheme_landscape);
-  fprintf(fp,
+  Appendf(&out,
           "\t<screen colorMode=\"%d\" flip=\"%d\" landscape=\"%d\" />\n",
           ts ? ts->GetColorMode() : 0,
           app && orientation_utils::IsTurnedRight(app->portrait_orientation)
               ? 1
               : 0,
           app && app->landscape ? 1 : 0);
-  fprintf(fp,
+  Appendf(&out,
           "\t<margin top=\"%d\" left=\"%d\" bottom=\"%d\" right=\"%d\" />\n",
           ts ? ts->margin.top : 0, ts ? ts->margin.left : 0,
           ts ? ts->margin.bottom : 0, ts ? ts->margin.right : 0);
@@ -732,7 +745,7 @@ int Prefs::Write() {
   prepare_ms += osGetTime() - prepare_begin;
 #endif
 
-  fprintf(fp,
+  Appendf(&out,
           "\t<font size=\"%d\" %s=\"%s\" %s=\"%s\" %s=\"%s\" "
           "%s=\"%s\" %s=\"%s\" %s=\"%s\" %s=\"%s\" %s=\"%s\" "
           "%s=\"%s\" fallback1=\"%s\" "
@@ -757,7 +770,7 @@ int Prefs::Write() {
           font_config_utils::FontPrefAttrForStyle(TEXT_STYLE_MONO_BOLDITALIC),
           font_mono_bolditalic.c_str(), fallback1.c_str(), fallback2.c_str(),
           fallback3.c_str(), fallback4.c_str());
-  fprintf(fp,
+  Appendf(&out,
           "\t<paragraph indent=\"%d\" spacing=\"%d\" lineSpacing=\"%d\" publisherTextIndent=\"%d\" publisherBlockMargins=\"%d\" publisherHorizontalMargins=\"%d\" textAlign=\"%d\" hyphenation=\"%d\" />\n",
           app->reader_layout.paragraph_indent, app->reader_layout.paragraph_spacing, app->reader_layout.line_spacing,
           app->reader_layout.publisher_text_indent ? 1 : 0,
@@ -765,7 +778,7 @@ int Prefs::Write() {
           app->reader_layout.publisher_horizontal_margins ? 1 : 0,
           app->reader_layout.text_align_mode,
           app->reader_layout.hyphenation ? 1 : 0);
-  fprintf(fp, "\t<books reopen=\"%d\">\n", app->reopen);
+  Appendf(&out, "\t<books reopen=\"%d\">\n", app->reopen);
 
   // Merge the visible folder into the complete state loaded from disk. Browser
   // navigation replaces app->books, so serializing that vector directly would
@@ -822,31 +835,31 @@ int Prefs::Write() {
 #ifdef DSLIBRIS_DEBUG
     prepare_ms += osGetTime() - prepare_begin;
 #endif
-    fprintf(fp, "\t\t<book file=\"%s\" folder=\"%s\" page=\"%d\"",
+    Appendf(&out, "\t\t<book file=\"%s\" folder=\"%s\" page=\"%d\"",
             escaped_filename.c_str(), escaped_folder.c_str(),
             state.position);
     // Only persist the override when enabled so old prefs stay readable.
     if (state.mobi_line_wrap_fix)
-      fprintf(fp, " mobiLineWrapFix=\"1\"");
+      Appendf(&out, " mobiLineWrapFix=\"1\"");
     if (state.style_font_size >= 0)
-      fprintf(fp, " fontSize=\"%d\"", state.style_font_size);
+      Appendf(&out, " fontSize=\"%d\"", state.style_font_size);
     if (state.style_line_spacing >= 0)
-      fprintf(fp, " lineSpacing=\"%d\"", state.style_line_spacing);
+      Appendf(&out, " lineSpacing=\"%d\"", state.style_line_spacing);
     if (state.style_paragraph_spacing >= 0)
-      fprintf(fp, " paragraphSpacing=\"%d\"", state.style_paragraph_spacing);
+      Appendf(&out, " paragraphSpacing=\"%d\"", state.style_paragraph_spacing);
     if (state.style_publisher_text_indent >= 0)
-      fprintf(fp, " publisherTextIndent=\"%d\"",
+      Appendf(&out, " publisherTextIndent=\"%d\"",
               state.style_publisher_text_indent);
     if (state.style_publisher_block_margins >= 0)
-      fprintf(fp, " publisherBlockMargins=\"%d\"",
+      Appendf(&out, " publisherBlockMargins=\"%d\"",
               state.style_publisher_block_margins);
     // Persist inherit (-1) too: absence means an old combined-margin setting.
-    fprintf(fp, " publisherHorizontalMargins=\"%d\"",
+    Appendf(&out, " publisherHorizontalMargins=\"%d\"",
             state.style_publisher_horizontal_margins);
     if (state.style_text_align >= 0)
-      fprintf(fp, " textAlign=\"%d\"", state.style_text_align);
+      Appendf(&out, " textAlign=\"%d\"", state.style_text_align);
     if (state.last_opened > 0) {
-      fprintf(fp, " lastOpened=\"%lu\"", (unsigned long)state.last_opened);
+      Appendf(&out, " lastOpened=\"%lu\"", (unsigned long)state.last_opened);
 #if RECENT_BOOKS_TRACE
 #ifdef DSLIBRIS_DEBUG
       const uint64_t log_begin = osGetTime();
@@ -859,7 +872,7 @@ int Prefs::Write() {
 #endif
     }
     if (it->first == current_book_key)
-      fprintf(fp, " current=\"1\"");
+      Appendf(&out, " current=\"1\"");
 #ifdef DSLIBRIS_DEBUG
     if (it->first == current_book_key) {
       const uint64_t log_begin = osGetTime();
@@ -869,31 +882,45 @@ int Prefs::Write() {
       log_ms += osGetTime() - log_begin;
     }
 #endif
-    fprintf(fp, ">\n");
+    Appendf(&out, ">\n");
     for (size_t j = 0; j < state.bookmarks.size(); ++j) {
-      fprintf(fp, "\t\t\t<bookmark page=\"%d\" word=\"%d\" />\n",
+      Appendf(&out, "\t\t\t<bookmark page=\"%d\" word=\"%d\" />\n",
               state.bookmarks[j] + 1, 0);
     }
 
-    fprintf(fp, "\t\t</book>\n");
+    Appendf(&out, "\t\t</book>\n");
   }
 
-  fprintf(fp, "\t</books>\n");
+  Appendf(&out, "\t</books>\n");
 
-  fprintf(fp, "</dslibris>\n");
-  fprintf(fp, "\n");
+  Appendf(&out, "</dslibris>\n");
+  Appendf(&out, "\n");
 #ifdef DSLIBRIS_DEBUG
-  const long serialized_bytes = ftell(fp);
+  const long serialized_bytes = (long)out.size();
   const uint64_t write_body_done = osGetTime();
 #endif
-  const bool ok = prefs_file_utils::Commit(fp, paths::GetPrefsFile(),
-                                          paths::GetPrefsTempFile(),
-                                          paths::GetPrefsBackupFile());
+  bool ok = true;
+  bool skipped = false;
+  if (have_last_committed && out == last_committed) {
+    skipped = true;
+  } else {
+    ok = prefs_file_utils::CommitBytes(
+        out.data(), out.size(), paths::GetPrefsFile(),
+        paths::GetPrefsTempFile(), paths::GetPrefsSpareFile(),
+        paths::GetPrefsBackupFile());
+    if (ok) {
+      last_committed.swap(out);
+      have_last_committed = true;
+    }
+  }
   write_pending = !ok;
   if (!ok)
     write_due_ms = osGetTime() + 5000;
 #ifdef DSLIBRIS_DEBUG
   const uint64_t write_done = osGetTime();
+  if (skipped)
+    DBG_LOGF(app, "PREFS write skipped unchanged bytes=%u",
+             (unsigned)last_committed.size());
   DBG_LOGF(app, "TIMING: prefs_write ms=%llu ok=%u books=%u open_ms=%llu body_ms=%llu commit_ms=%llu",
            (unsigned long long)(write_done - write_start), ok ? 1u : 0u,
            (unsigned)saved_state_by_book_key.size(),
@@ -915,6 +942,8 @@ int Prefs::Write() {
 
 void Prefs::Init() {
   write_pending = false;
+  have_last_committed = false;
+  last_committed.clear();
   write_due_ms = 0;
   modtime = 0; // fill this in with gettimeofday()
   swapshoulder = false;

@@ -40,6 +40,7 @@ namespace paths {
 static std::string prefs_path;
 std::string GetPrefsFile() { return prefs_path; }
 std::string GetPrefsTempFile() { return prefs_path + ".tmp"; }
+std::string GetPrefsSpareFile() { return prefs_path + ".old"; }
 std::string GetPrefsBackupFile() { return prefs_path + ".bak"; }
 }
 // Host collaborators only store values or record external requests. XML,
@@ -125,12 +126,13 @@ int unknown(void *, const XML_Char *, XML_Encoding *) { return XML_STATUS_ERROR;
 namespace font_config_utils { const char *FontPrefAttrForStyle(u8); bool StyleFromFontPrefAttr(const char *, u8 *); }
 #include "prefs_read_callbacks.inc"
 #include "prefs_deferred.inc"
-static std::string ReadCurrent() {
-  FILE *f=fopen(paths::GetPrefsFile().c_str(), "rb"); assert(f);
+static std::string ReadFile(const std::string &path) {
+  FILE *f=fopen(path.c_str(), "rb"); assert(f);
   std::string contents; char buffer[256]; size_t n;
   while ((n=fread(buffer, 1, sizeof(buffer), f)) != 0) contents.append(buffer, n);
   assert(!ferror(f) && fclose(f) == 0); return contents;
 }
+static std::string ReadCurrent() { return ReadFile(paths::GetPrefsFile()); }
 struct PersistedBook {
   std::string filename, folder, page, current;
   std::vector<std::string> bookmarks;
@@ -417,6 +419,17 @@ int main() {
   assert(forced.find("swapshoulder=\"0\"") != std::string::npos);
   assert(forced.find("time24h=\"0\"") != std::string::npos);
   assert(!p.FlushPendingWrite(true));
+  // An unchanged re-write is skipped: no rotation, backup stays the older file.
+  {
+    struct stat before, after;
+    const std::string bak_before=ReadFile(paths::GetPrefsBackupFile());
+    assert(stat(paths::GetPrefsFile().c_str(), &before) == 0);
+    p.RequestWrite(); assert(p.FlushPendingWrite(true));
+    assert(stat(paths::GetPrefsFile().c_str(), &after) == 0);
+    assert(before.st_ino == after.st_ino && ReadCurrent() == forced);
+    assert(ReadFile(paths::GetPrefsBackupFile()) == bak_before);
+    assert(!p.FlushPendingWrite(true));
+  }
   // Browser folder changes replace the visible library. Saved progress from
   // the previous folder must remain in independently parsed writer output.
   Book nested; nested.folder="books/series"; nested.filename="novel.epub";

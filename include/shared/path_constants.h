@@ -202,6 +202,12 @@ inline const std::string &GetPrefsBackupFile() {
   return path;
 }
 
+// Rotation spare for prefs writes: recycles the old backup's clusters.
+inline const std::string &GetPrefsSpareFile() {
+  static const std::string path = GetPrefsFile() + ".old";
+  return path;
+}
+
 // Reading statistics (binary, see include/stats/reading_stats.h).
 inline const std::string &GetReadingStatsFile() {
   static const std::string path = GetSdmcBase() + "/reading_stats.bin";
