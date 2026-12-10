@@ -22,8 +22,6 @@ struct Directory {
   FS_DirectoryEntry batch[16];
   u32 index=0,count=0;
 #endif
-  // Probing mode: trust d_type and skip dot names so no lstat is spent on them.
-  bool probe=false;
   ~Directory() { Close(); }
   void Close() {
     if(posix) {closedir(posix);posix=nullptr;}
@@ -73,10 +71,6 @@ struct Directory {
     dirent *value=readdir(posix);
     if(!value) return errno ? -1 : 0;
     entry->name=value->d_name; entry->path=path+"/"+entry->name;
-    if(probe) {
-      if(entry->name[0]=='.') {entry->directory=false;return 1;}
-      if(value->d_type==DT_DIR || value->d_type==DT_REG) {entry->directory=value->d_type==DT_DIR;return 1;}
-    }
     struct stat st;
     // lstat deliberately excludes links in the POSIX fallback/host backend.
     if(lstat(entry->path.c_str(),&st)) return 2; // Entry failed; directory remains usable.
@@ -87,27 +81,44 @@ struct Directory {
 };
 struct Pending {std::string path,name;size_t depth;};
 }
-// The 3DS directory batch is about 9 KB, so the probe state lives on the heap.
+// Plain opendir/readdir: no SD archive is opened per folder, and names are
+// rejected by extension before any path is built or stat is spent.
 bool ContainsBook(const std::string &root,size_t depth) {
-  std::unique_ptr<Directory> dir(new(std::nothrow) Directory);
-  if(!dir) return false;
-  dir->probe=true;
-  std::vector<Pending> stack;
-  stack.push_back({root,std::string(),depth});
-  Entry entry;
+  struct Level {std::string path;size_t depth;};
+  std::vector<Level> stack;
+  stack.push_back({root,depth});
   while(!stack.empty()) {
-    const Pending current=stack.back();stack.pop_back();
-    if(!dir->Open(current.path)) continue;
-    int rc;
-    // Direct files first; subfolders are only visited once this one is exhausted.
-    while((rc=dir->Next(&entry))>0) {
-      if(rc==2 || entry.name.empty() || entry.name[0]=='.') continue;
-      if(entry.directory) {
-        if(current.depth<kMaxFolderDepth) stack.push_back({entry.path,entry.name,current.depth+1});
-      } else if(app_flow_utils::ShouldIndexBookFilename(entry.name.c_str()) &&
-                app_flow_utils::DetectBookFormat(entry.name.c_str())!=FORMAT_UNDEF) return true;
+    const Level current=stack.back();stack.pop_back();
+    DIR *dp=opendir(current.path.c_str());
+    if(!dp) continue;
+    // Direct files first; subfolders are only visited once this one is closed.
+    std::vector<std::string> subfolders;
+    bool found=false;
+    while(dirent *ent=readdir(dp)) {
+      if(ent->d_name[0]=='.') continue;
+      bool directory=ent->d_type==DT_DIR;
+      if(!directory) {
+        if(!app_flow_utils::ShouldIndexBookFilename(ent->d_name) ||
+           app_flow_utils::DetectBookFormat(ent->d_name)==FORMAT_UNDEF) {
+          if(ent->d_type!=DT_UNKNOWN) continue;
+        } else if(ent->d_type==DT_REG) {found=true;break;}
+        if(ent->d_type!=DT_UNKNOWN && ent->d_type!=DT_LNK) continue;
+        struct stat st;
+        // lstat keeps links out, as in the cursor; no recursion through symlinks.
+        if(lstat((current.path+"/"+ent->d_name).c_str(),&st)) continue;
+        directory=S_ISDIR(st.st_mode);
+        if(!directory) {
+          if(S_ISREG(st.st_mode) && app_flow_utils::ShouldIndexBookFilename(ent->d_name) &&
+             app_flow_utils::DetectBookFormat(ent->d_name)!=FORMAT_UNDEF) {found=true;break;}
+          continue;
+        }
+      }
+      if(current.depth<kMaxFolderDepth) subfolders.push_back(ent->d_name);
     }
-    dir->Close();
+    closedir(dp);
+    if(found) return true;
+    for(size_t i=subfolders.size();i-->0;)
+      stack.push_back({current.path+"/"+subfolders[i],current.depth+1});
   }
   return false;
 }
