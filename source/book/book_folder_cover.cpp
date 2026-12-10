@@ -13,8 +13,10 @@ const std::string &Book::GetBrowserFolderCoverPath() const {
     struct stat st;
     if (stat(candidates[i].c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
       browser_folder_cover_path = candidates[i];
-      break;
+      return browser_folder_cover_path;
     }
   }
+  browser_folder_cover_path =
+      cover_override_utils::FindFolderIcon(browser_folder_path);
   return browser_folder_cover_path;
 }

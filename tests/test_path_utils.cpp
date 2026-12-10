@@ -3,8 +3,12 @@
 #include "test_assert.h"
 #include "library/cover_override_utils.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "font_filename_match.inc"
 
@@ -104,18 +108,15 @@ void TestBookCoverSidecarPaths() {
 }
 
 void TestFolderCoverCandidatePaths() {
-  const char *extensions[] = {".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG"};
+  const char *extensions[] = {".jpg", ".JPG", ".jpeg", ".JPEG", ".png",
+                              ".PNG", ".gif",  ".GIF",  ".ico",  ".ICO"};
   const std::vector<std::string> candidates =
       cover_override_utils::BuildFolderCandidates("sdmc:/books/Foo");
-  test::ExpectEqU("folder candidates count", candidates.size(), 12u);
-  for (size_t i = 0; i < 6 && candidates.size() == 12; ++i) {
-    test::ExpectTrue("folder sibling candidate first",
+  test::ExpectEqU("folder candidates count", candidates.size(), 10u);
+  for (size_t i = 0; i < 10 && candidates.size() == 10; ++i)
+    test::ExpectTrue("folder sibling candidate",
                      candidates[i] ==
                          std::string("sdmc:/books/Foo") + extensions[i]);
-    test::ExpectTrue("folder inside candidate second",
-                     candidates[6 + i] ==
-                         std::string("sdmc:/books/Foo/Foo") + extensions[i]);
-  }
   test::ExpectTrue("trailing slash matches plain path",
                    cover_override_utils::BuildFolderCandidates(
                        "sdmc:/books/Foo/") == candidates);
@@ -123,12 +124,98 @@ void TestFolderCoverCandidatePaths() {
                    cover_override_utils::BuildFolderCandidates("").empty());
   test::ExpectTrue("slash-only folder path yields no candidates",
                    cover_override_utils::BuildFolderCandidates("/").empty());
+  test::ExpectEqU("book candidates unchanged",
+                  cover_override_utils::BuildBookCandidates("a/B.epub").size(),
+                  6u);
+}
+
+int Rank(const char *name) {
+  return cover_override_utils::FolderIconRank(name, "Foo");
+}
+
+void TestFolderIconRank() {
+  test::ExpectTrue("Foo.* beats folder.*", Rank("Foo.png") < Rank("folder.png"));
+  test::ExpectTrue("folder.* beats cover.*",
+                   Rank("folder.png") < Rank("cover.png"));
+  test::ExpectTrue("cover.* beats icon.*", Rank("cover.png") < Rank("icon.png"));
+  test::ExpectTrue("icon.png beats unrelated ico",
+                   Rank("icon.png") < Rank("zzz.ico"));
+  test::ExpectTrue("icon.ico beats unrelated ico",
+                   Rank("icon.ico") < Rank("a.ico"));
+  test::ExpectTrue("extension order jpg<jpeg<png<gif<ico",
+                   Rank("Foo.jpg") < Rank("Foo.jpeg") &&
+                       Rank("Foo.jpeg") < Rank("Foo.png") &&
+                       Rank("Foo.png") < Rank("Foo.gif") &&
+                       Rank("Foo.gif") < Rank("Foo.ico"));
+  test::ExpectTrue("case-insensitive",
+                   Rank("FOO.PNG") == Rank("foo.png") && Rank("foo.png") >= 0 &&
+                       Rank("Folder.JpEg") == Rank("folder.jpeg") &&
+                       Rank("COVER.GIF") >= 0);
+  test::ExpectEq("loose book cover is not an icon", Rank("Novela.jpg"), -1);
+  test::ExpectTrue("ico of another stem is a generic icon",
+                   Rank("Novela.ico") >= 0);
+  test::ExpectEq("unsupported extension", Rank("Foo.webp"), -1);
+  test::ExpectEq("no extension", Rank("Foo"), -1);
+  test::ExpectEq("dotted stem is not Foo", Rank("Foo.bak.png"), -1);
+  test::ExpectEq("empty name", Rank(""), -1);
+}
+
+void WriteFile(const std::string &path) {
+  FILE *fp = fopen(path.c_str(), "wb");
+  if (fp) {
+    fputs("x", fp);
+    fclose(fp);
+  }
+}
+
+void TestFindFolderIconOnDisk() {
+  char tmpl[] = "/tmp/icon_find_XXXXXX";
+  if (!mkdtemp(tmpl)) {
+    test::ExpectTrue("mkdtemp", false);
+    return;
+  }
+  const std::string root = tmpl;
+  const std::string folder = root + "/Foo";
+  mkdir(folder.c_str(), 0755);
+  test::ExpectTrue("empty folder has no icon",
+                   cover_override_utils::FindFolderIcon(folder).empty());
+  WriteFile(folder + "/Novela.jpg");
+  test::ExpectTrue("loose cover ignored",
+                   cover_override_utils::FindFolderIcon(folder).empty());
+  WriteFile(folder + "/zebra.ico");
+  test::ExpectTrue("any ico is last resort",
+                   cover_override_utils::FindFolderIcon(folder) ==
+                       folder + "/zebra.ico");
+  WriteFile(folder + "/Icon.PNG");
+  test::ExpectTrue("icon.* beats any ico, original case kept",
+                   cover_override_utils::FindFolderIcon(folder + "/") ==
+                       folder + "/Icon.PNG");
+  WriteFile(folder + "/cover.gif");
+  WriteFile(folder + "/FOLDER.jpg");
+  test::ExpectTrue("folder.* beats cover.*",
+                   cover_override_utils::FindFolderIcon(folder) ==
+                       folder + "/FOLDER.jpg");
+  mkdir((folder + "/foo.png").c_str(), 0755);
+  test::ExpectTrue("directory named like the best icon is skipped",
+                   cover_override_utils::FindFolderIcon(folder) ==
+                       folder + "/FOLDER.jpg");
+  WriteFile(folder + "/foo.ico");
+  test::ExpectTrue("Foo.* inside wins",
+                   cover_override_utils::FindFolderIcon(folder) ==
+                       folder + "/foo.ico");
+  test::ExpectTrue("missing folder", cover_override_utils::FindFolderIcon(
+                                         root + "/missing").empty());
+  const std::string cmd = "rm -rf '" + root + "'";
+  if (system(cmd.c_str()) != 0)
+    test::ExpectTrue("cleanup", false);
 }
 
 } // namespace
 
 int main() {
   TestFolderCoverCandidatePaths();
+  TestFolderIconRank();
+  TestFindFolderIconOnDisk();
   TestFallbackFontConfigurationAtRuntimeMatcher();
   TestBookCoverSidecarPaths();
   ExpectNonEmpty("GetSdmcBase exists", paths::GetSdmcBase());

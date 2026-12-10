@@ -167,6 +167,17 @@ int main() {
   mkdir(nobooks.c_str(),0777); mkdir((nobooks+"/sub").c_str(),0777); Write(nobooks+"/sub/notes.txt.bak","x");
   AppendTestFolder(&app,root,"only-folders",&seen); AppendTestFolder(&app,root,"no-books",&seen);
   Expect(app.BookCount()==listed+1,"folder with only folders listed; branch without books hidden");
+  // Common icon names inside the folder; a loose book cover is never an icon.
+  const std::string named=root+"/named-folder";
+  mkdir(named.c_str(),0777); Write(named+"/book.epub","fixture"); Write(named+"/Novela.jpg",png);
+  AppendTestFolder(&app,root,"named-folder",&seen);
+  Expect(app.books.back()->GetBrowserFolderCoverPath().empty(),"loose book cover is not a folder icon");
+  Write(named+"/Cover.GIF",png); Write(named+"/folder.PNG",png);
+  const std::string named2=root+"/named-folder2";
+  mkdir(named2.c_str(),0777); Write(named2+"/book.epub","fixture");
+  Write(named2+"/Cover.GIF",png); Write(named2+"/folder.PNG",png); Write(named2+"/Novela.jpg",png);
+  AppendTestFolder(&app,root,"named-folder2",&seen);
+  Expect(app.books.back()->GetBrowserFolderCoverPath()==named2+"/folder.PNG","folder.* beats cover.* case-insensitively");
   for(Book *book:app.books) delete book;
   puts("folder cover integration passed");
 }
