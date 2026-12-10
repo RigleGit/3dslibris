@@ -93,6 +93,26 @@ int main() {
   assert(owner.search_->engine.Start(library_search::Field::Name,"root",Root,&candidates,false));
   owner.search_->engine.Pump();owner.ActivateLibrarySearchResult(0);
   assert(!owner.search_ && !owner.inside_folder_ && app.current==&root && app.mode==AppMode::Book);
+  // Results below the first level: a book opens through its own folder, a folder by path.
+  const std::string sub=folder+"/Sub";mkdir(sub.c_str(),0700);std::ofstream(sub+"/deep.epub")<<"deep";
+  Book deep{sub+"/deep.epub",false};owner.children={&deep};
+  owner.search_.reset(new LibrarySearchSession);app.mode=AppMode::LibrarySearch;
+  candidates.entries={{deep.path,"deep.epub",false}};
+  assert(owner.search_->engine.Start(library_search::Field::Name,"deep",Root,&candidates,false));
+  owner.search_->engine.Pump();owner.ActivateLibrarySearchResult(0);
+  assert(!owner.search_ && owner.inside_folder_ && owner.current_folder_path_==sub);
+  assert(app.current==&deep && app.mode==AppMode::Book);
+  owner.RebuildRoot();owner.children.clear();
+  owner.search_.reset(new LibrarySearchSession);app.mode=AppMode::LibrarySearch;
+  candidates.entries={{sub,"Sub",true}};
+  assert(owner.search_->engine.Start(library_search::Field::Name,"sub",Root,&candidates,false));
+  owner.search_->engine.Pump();owner.ActivateLibrarySearchResult(0);
+  assert(!owner.search_ && owner.inside_folder_ && owner.current_folder_path_==sub && app.mode==AppMode::Browser);
+  // Closing a search that started at the root returns there from any depth.
+  owner.search_.reset(new LibrarySearchSession);owner.CloseLibrarySearch();
+  assert(!owner.inside_folder_ && app.mode==AppMode::Browser);
+  unlink(deep.path.c_str());rmdir(sub.c_str());
+  owner.children={&child};
   owner.LoadFolderPath(folder,"");
   owner.search_.reset(new LibrarySearchSession);auto &back=*owner.search_;
   back.origin_folder=folder;back.origin_selection=child.path;

@@ -3,6 +3,7 @@
 #include "shared/utf8_utils.h"
 #include <dirent.h>
 #include <cerrno>
+#include <deque>
 #include <new>
 #include <sys/stat.h>
 #include <vector>
@@ -112,7 +113,8 @@ bool ContainsBook(const std::string &root,size_t depth) {
 }
 struct Cursor::State {
   RootSource roots=nullptr;void *context=nullptr;
-  size_t index=0,errors=0;bool children=false;
+  size_t index=0,errors=0,depth=1;bool children=false;
+  std::deque<Pending> pending;
   Directory directory;
 };
 Cursor::Cursor():state_(new(std::nothrow) State) {}
@@ -120,9 +122,9 @@ Cursor::~Cursor() {}
 bool Cursor::Start(RootSource roots,void *context,bool children) {
   Close();if(!state_ || !roots) return false;
   state_->roots=roots;state_->context=context;state_->children=children;
-  state_->index=state_->errors=0;return true;
+  state_->index=state_->errors=0;state_->depth=1;return true;
 }
-void Cursor::Close() {if(state_) {state_->directory.Close();state_->roots=nullptr;}}
+void Cursor::Close() {if(state_) {state_->directory.Close();state_->pending.clear();state_->roots=nullptr;}}
 size_t Cursor::Errors() const {return state_ ? state_->errors : 0;}
 Step Cursor::Next(Entry *entry) {
   if(!state_ || !state_->roots || !entry) return Step::End;
@@ -131,9 +133,21 @@ Step Cursor::Next(Entry *entry) {
     const int rc=s.directory.Next(entry);
     if(rc==2) {++s.errors;return Step::Skip;}
     if(rc<=0) {if(rc<0) ++s.errors;s.directory.Close();return Step::Skip;}
-    if(entry->directory) return Step::Skip;
+    if(entry->directory) {
+      if(!entry->name.empty() && entry->name[0]!='.' && s.depth<kMaxFolderDepth)
+        s.pending.push_back({entry->path,entry->name,s.depth+1});
+      return Step::Skip;
+    }
+  } else if(!s.pending.empty()) {
+    // Previous directory is closed: vet the next nested folder, then open it.
+    const Pending next=s.pending.front();s.pending.pop_front();
+    if(!ContainsBook(next.path,next.depth)) return Step::Skip;
+    entry->path=next.path;entry->name=next.name;entry->directory=true;s.depth=next.depth;
+    if(!s.directory.Open(entry->path)) ++s.errors;
+    return Step::Item;
   } else {
     if(!s.roots(s.context,s.index++,entry)) {Close();return Step::End;}
+    s.depth=1;
     if(entry->directory && s.children && !s.directory.Open(entry->path)) ++s.errors;
   }
   if(entry->name.empty() || entry->name[0]=='.' ||

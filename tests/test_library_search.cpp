@@ -31,8 +31,14 @@ int main() {
   engine.Pump(1);
   assert(engine.Examined()==1 && engine.Results().size()==1);
   while(engine.GetStatus()==Status::Searching) engine.Pump(1);
-  assert(engine.Results().size()==2 && source.metadata_calls==0);
-  for(const auto &r:engine.Results()) assert(r.path.find("deeper")==std::string::npos);
+  // The book two levels down is found; PNG sidecars are never indexed.
+  assert(engine.Results().size()==3 && source.metadata_calls==0);
+  bool saw_deep=false;
+  for(const auto &r:engine.Results()) saw_deep|=r.path==deep+"/algebra.epub";
+  assert(saw_deep);
+  assert(engine.Start(Field::Name,"deeper",Root,&source,true,Metadata));
+  while(engine.GetStatus()==Status::Searching) engine.Pump();
+  assert(engine.Results().size()==1 && engine.Results()[0].directory && engine.Results()[0].path==deep);
   assert(engine.Start(Field::Name,"comic",Root,&source,true,Metadata));
   while(engine.GetStatus()==Status::Searching) engine.Pump();
   assert(engine.Results().size()==1 && engine.Results()[0].directory);
@@ -43,7 +49,7 @@ int main() {
   engine.Pump();
   assert(source.metadata_calls==1 && engine.GetStatus()==Status::Searching);
   while(engine.GetStatus()==Status::Searching) engine.Pump();
-  assert(engine.Results().size()==2 && source.metadata_calls==2);
+  assert(engine.Results().size()==3 && source.metadata_calls==3);
   assert(engine.Start(Field::Author,"GARCIA",Root,&source,true,Metadata));
   engine.Cancel(); assert(engine.GetStatus()==Status::Cancelled);
   assert(!engine.Start(Field::Name,"  ",Root,&source,true,Metadata));
@@ -57,5 +63,5 @@ int main() {
   unlink((dir+"/García Álgebra.epub").c_str()); unlink((child+"/álgebra.pdf").c_str());
   unlink((deep+"/algebra.epub").c_str()); unlink((child+"/algebra.png").c_str());
   rmdir(deep.c_str()); rmdir(child.c_str()); rmdir(dir.c_str());
-  puts("PASS: one-level search, Unicode AND matching, metadata isolation, budgets and cancellation");
+  puts("PASS: nested search, Unicode AND matching, metadata isolation, budgets and cancellation");
 }

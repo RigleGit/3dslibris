@@ -13,7 +13,8 @@ const size_t kMaxFolderDepth=16;
 // True when path (at the given level) holds a supported book directly or in any
 // subfolder down to kMaxFolderDepth. Iterative, one open directory at a time.
 bool ContainsBook(const std::string &path,size_t depth=1);
-// Borrow visible roots; walk their direct files only. Owns one directory cursor.
+// Borrow visible roots; walk their files and nested folders that hold books.
+// Owns one open directory cursor plus the nested folders still pending.
 class Cursor {
 public:
   Cursor();~Cursor();

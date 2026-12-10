@@ -124,7 +124,7 @@ void LibraryController::OpenLibrarySearch() {
 }
 void LibraryController::StartLibrarySearch() {
   auto &s=*search_;
-  if(!s.engine.Start(s.field,s.query,SearchRoot,this,!inside_folder_,SearchMetadata)) {
+  if(!s.engine.Start(s.field,s.query,SearchRoot,this,true,SearchMetadata)) {
     s.message="Enter a word or name";s.dirty=true;return;
   }
   s.editor=false;s.result_selection=0;s.row_heights.clear();s.page_starts.clear();s.measured=0;s.message.clear();s.dirty=true;
@@ -158,11 +158,16 @@ void LibraryController::ActivateLibrarySearchResult(size_t index) {
   bool opened=false;
   if(Exists(result.path,result.directory)) {
     const std::string folder=Parent(result.path);
-    if(result.directory || folder==app_.bookdir || folder==paths::kRomfsBookDir) {
+    const bool at_root=folder==app_.bookdir || folder==paths::kRomfsBookDir;
+    if(result.directory && !at_root) {
+      // A nested folder is not a root entry: open it by path.
+      LoadFolderPath(result.path,BasenamePath(result.path));
+      app_.ShowLibraryView();opened=true;
+    } else if(result.directory || at_root) {
       if(inside_folder_) RebuildRoot();
     } else if(!inside_folder_ || current_folder_path_!=folder)
       LoadFolderPath(folder,BasenamePath(folder));
-    for(Book *book:app_.books) if(EntryPath(book)==result.path) {
+    if(!opened) for(Book *book:app_.books) if(EntryPath(book)==result.path) {
       app_.SetSelectedBook(book);
       if(result.directory) {EnterFolder(book);app_.ShowLibraryView();opened=true;}
       else {
