@@ -139,7 +139,14 @@ Fixed-layout documents (`PDF` / `CBZ` / `XPS`):
 
 ## Folder Covers
 
-A library folder can show a cover image. Put an image named after the folder either next to it (`book/Foo.jpg`) or inside it (`book/Foo/Foo.jpg`). If both exist, the one next to the folder is used. Supported image types are `jpg`, `jpeg` and `png`.
+A library folder can show an icon. The first match in this order is used, for a folder called `Foo`:
+
+1. `Foo.*` next to the folder (`book/Foo.png`).
+2. `Foo.*` inside it (`book/Foo/Foo.png`).
+3. `folder.*`, `cover.*` or `icon.*` inside it, in that order.
+4. Any other `.ico` file inside it.
+
+Supported types are `jpg`, `jpeg`, `png`, `gif` and `ico`, with any capitalisation inside the folder (next to it the name must match the folder and the extension must be all lowercase or all uppercase). When several types share a name, the order is the one just listed. An image named after a book (`Novel.jpg` next to `Novel.epub`) is that book's cover and never becomes a folder icon. `.ico` files may hold a PNG or an uncompressed bitmap up to 256x256; an icon that cannot be read is skipped and the usual folder icon stays.
 
 ## Supported Formats
 
