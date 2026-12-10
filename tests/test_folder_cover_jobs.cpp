@@ -160,6 +160,13 @@ int main() {
   Write(both+"/both-folder.png",png); Write(root+"/both-folder.png",png);
   AppendTestFolder(&app,root,"both-folder",&seen);
   Expect(app.books.back()->GetBrowserFolderCoverPath()==root+"/both-folder.png","sibling cover wins over inside cover");
+  // Nested libraries: a folder that only holds folders is listed when a book lives below it.
+  const int listed=app.BookCount();
+  const std::string only=root+"/only-folders", mid=only+"/mid", nobooks=root+"/no-books";
+  mkdir(only.c_str(),0777); mkdir(mid.c_str(),0777); Write(mid+"/deep.epub","fixture");
+  mkdir(nobooks.c_str(),0777); mkdir((nobooks+"/sub").c_str(),0777); Write(nobooks+"/sub/notes.txt.bak","x");
+  AppendTestFolder(&app,root,"only-folders",&seen); AppendTestFolder(&app,root,"no-books",&seen);
+  Expect(app.BookCount()==listed+1,"folder with only folders listed; branch without books hidden");
   for(Book *book:app.books) delete book;
   puts("folder cover integration passed");
 }

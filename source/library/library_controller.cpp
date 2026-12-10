@@ -3,6 +3,7 @@
 #include "reader/app_book_internal.h"
 #include "library/library_search_session.h"
 #include "library/library_preload_session.h"
+#include "library/library_walk.h"
 
 #include <algorithm>
 #include <dirent.h>
@@ -387,32 +388,6 @@ static void AppendBookFromFilename(App *app, LibraryGradientContext *gradient_ct
   app->books.push_back(book);
 }
 
-static bool DirectoryHasDirectSupportedBook(const std::string &dir) {
-  DIR *dp = opendir(dir.c_str());
-  if (!dp)
-    return false;
-  bool found = false;
-  struct dirent *ent;
-  while ((ent = readdir(dp))) {
-    if (ent->d_name[0] == '.')
-      continue;
-    // Reject extensions before any filesystem query. Sidecars and unrelated
-    // files cannot make this directory visible in the library.
-    if (!app_flow_utils::ShouldIndexBookFilename(ent->d_name) ||
-        app_flow_utils::DetectBookFormat(ent->d_name) == FORMAT_UNDEF)
-      continue;
-    if (ent->d_type == DT_DIR)
-      continue;
-    if (ent->d_type != DT_REG &&
-        PathIsDirectory(dir + "/" + ent->d_name))
-      continue;
-    found = true;
-    break;
-  }
-  closedir(dp);
-  return found;
-}
-
 static void AppendFolderEntry(App *app, const std::string &source_dir,
                               const std::string &folder_name,
                               LibraryGradientContext *gradient_ctx,
@@ -420,8 +395,9 @@ static void AppendFolderEntry(App *app, const std::string &source_dir,
   if (!app || folder_name.empty() || folder_name[0] == '.')
     return;
   const std::string folder_path = source_dir + "/" + folder_name;
-  // Callers have already established that this entry is a directory.
-  if (!DirectoryHasDirectSupportedBook(folder_path))
+  // Callers have already established that this entry is a directory. Folders
+  // that only hold folders stay visible when a book exists further down.
+  if (!library_walk::ContainsBook(folder_path))
     return;
   if (HasBrowserEntryKey(seen_keys, std::string("folder:") + folder_name))
     return;
@@ -518,15 +494,16 @@ static int AppendBooksFromNativeDirectory(App *app,
       break;
 
     for (u32 i = 0; i < read_count; i++) {
-      if (entries[i].attributes & FS_ATTRIBUTE_DIRECTORY)
-        continue;
       std::string filename;
       if (!Utf16NameToUtf8(entries[i].name, &filename))
         continue;
       if (filename.empty())
         continue;
-      AppendBookFromFilename(app, gradient_ctx, dir, filename.c_str(),
-                             seen_keys);
+      if (entries[i].attributes & FS_ATTRIBUTE_DIRECTORY)
+        AppendFolderEntry(app, dir, filename, gradient_ctx, seen_keys);
+      else
+        AppendBookFromFilename(app, gradient_ctx, dir, filename.c_str(),
+                               seen_keys);
     }
   }
 
@@ -562,13 +539,18 @@ static int AppendBooksFromPosixDirectory(App *app,
   while ((ent = readdir(dp))) {
     if (ent->d_name[0] == '.')
       continue;
+    if (ent->d_type == DT_DIR) {
+      AppendFolderEntry(app, dir, ent->d_name, gradient_ctx, seen_keys);
+      continue;
+    }
     if (!app_flow_utils::ShouldIndexBookFilename(ent->d_name) ||
-        app_flow_utils::DetectBookFormat(ent->d_name) == FORMAT_UNDEF ||
-        ent->d_type == DT_DIR)
+        app_flow_utils::DetectBookFormat(ent->d_name) == FORMAT_UNDEF)
       continue;
     if (ent->d_type != DT_REG &&
-        PathIsDirectory(dir + "/" + ent->d_name))
+        PathIsDirectory(dir + "/" + ent->d_name)) {
+      AppendFolderEntry(app, dir, ent->d_name, gradient_ctx, seen_keys);
       continue;
+    }
     AppendBookFromFilename(app, gradient_ctx, dir, ent->d_name, seen_keys);
   }
   closedir(dp);
@@ -577,6 +559,31 @@ static int AppendBooksFromPosixDirectory(App *app,
            app->BookCount() - count_before, app->BookCount(), dir.c_str());
 #endif
   return 0;
+}
+
+static std::string TrimTrailingSlashes(std::string path) {
+  while (path.size() > 1 && path[path.size() - 1] == '/')
+    path.erase(path.size() - 1);
+  return path;
+}
+
+// Selects the folder entry with this normalized path and shows its page.
+static bool SelectBrowserFolder(App *app, const std::string &folder_path) {
+  for (size_t i = 0; i < app->books.size(); i++) {
+    Book *book = app->books[i];
+    if (!book->IsBrowserFolder() ||
+        NormalizePath(book->GetBrowserFolderPath()) != folder_path)
+      continue;
+    if (app->GetSelectedBook() == book)
+      return false;
+    const BrowserViewMode view_mode = app->prefs
+        ? app->prefs->browser_view_mode : BROWSER_VIEW_GALLERY;
+    const int page_size = browser_view_utils::PageSize(view_mode);
+    app->SetSelectedBook(book);
+    app->SetBrowserPageStart((int)(i / page_size) * page_size);
+    return true;
+  }
+  return false;
 }
 
 } // namespace
@@ -941,7 +948,36 @@ Book *LibraryController::RestoreSavedBookSelection(const char *folder,
 void LibraryController::LeaveFolder() {
   if (!inside_folder_)
     return;
-  RebuildRoot();
+  // LoadFolderPath deletes the entries that own current_folder_path_ strings.
+  const std::string leaving = TrimTrailingSlashes(current_folder_path_);
+  const std::string leaving_key = NormalizePath(leaving);
+  const std::string source_key = NormalizePath(LibraryBookSource(app_.bookdir));
+  const bool below_source =
+      !source_key.empty() &&
+      leaving_key.compare(0, source_key.size() + 1, source_key + "/") == 0;
+  const size_t slash = leaving.find_last_of('/');
+  const std::string parent = (below_source && slash != std::string::npos)
+      ? TrimTrailingSlashes(leaving.substr(0, slash)) : std::string();
+  if (parent.empty() || NormalizePath(parent) == source_key ||
+      !PathIsDirectory(parent)) {
+    RebuildRoot();
+    if (below_source) {
+      // Show the first-level folder the user descended through.
+      const size_t end = leaving_key.find('/', source_key.size() + 1);
+      if (SelectBrowserFolder(&app_, leaving_key.substr(0, end))) {
+        LayoutBrowserNavButtons();
+        LoadVisibleBrowserCoverCaches();
+      }
+    }
+    return;
+  }
+  LoadFolderPath(parent, BasenameFromPath(parent));
+  SelectBrowserFolder(&app_, leaving_key);
+  LayoutBrowserNavButtons();
+  app_.SetBrowserLastInteractionMs(osGetTime());
+  LoadVisibleBrowserCoverCaches();
+  app_.ts->MarkAllScreensDirty();
+  app_.SetBrowserDirty(true);
 }
 
 void LibraryController::OpenSelectedBrowserEntry() {

@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <new>
 #include <sys/stat.h>
+#include <vector>
 #ifdef __3DS__
 #include <3ds.h>
 #endif
@@ -20,6 +21,8 @@ struct Directory {
   FS_DirectoryEntry batch[16];
   u32 index=0,count=0;
 #endif
+  // Probing mode: trust d_type and skip dot names so no lstat is spent on them.
+  bool probe=false;
   ~Directory() { Close(); }
   void Close() {
     if(posix) {closedir(posix);posix=nullptr;}
@@ -69,6 +72,10 @@ struct Directory {
     dirent *value=readdir(posix);
     if(!value) return errno ? -1 : 0;
     entry->name=value->d_name; entry->path=path+"/"+entry->name;
+    if(probe) {
+      if(entry->name[0]=='.') {entry->directory=false;return 1;}
+      if(value->d_type==DT_DIR || value->d_type==DT_REG) {entry->directory=value->d_type==DT_DIR;return 1;}
+    }
     struct stat st;
     // lstat deliberately excludes links in the POSIX fallback/host backend.
     if(lstat(entry->path.c_str(),&st)) return 2; // Entry failed; directory remains usable.
@@ -77,6 +84,31 @@ struct Directory {
     return 1;
   }
 };
+struct Pending {std::string path,name;size_t depth;};
+}
+// The 3DS directory batch is about 9 KB, so the probe state lives on the heap.
+bool ContainsBook(const std::string &root,size_t depth) {
+  std::unique_ptr<Directory> dir(new(std::nothrow) Directory);
+  if(!dir) return false;
+  dir->probe=true;
+  std::vector<Pending> stack;
+  stack.push_back({root,std::string(),depth});
+  Entry entry;
+  while(!stack.empty()) {
+    const Pending current=stack.back();stack.pop_back();
+    if(!dir->Open(current.path)) continue;
+    int rc;
+    // Direct files first; subfolders are only visited once this one is exhausted.
+    while((rc=dir->Next(&entry))>0) {
+      if(rc==2 || entry.name.empty() || entry.name[0]=='.') continue;
+      if(entry.directory) {
+        if(current.depth<kMaxFolderDepth) stack.push_back({entry.path,entry.name,current.depth+1});
+      } else if(app_flow_utils::ShouldIndexBookFilename(entry.name.c_str()) &&
+                app_flow_utils::DetectBookFormat(entry.name.c_str())!=FORMAT_UNDEF) return true;
+    }
+    dir->Close();
+  }
+  return false;
 }
 struct Cursor::State {
   RootSource roots=nullptr;void *context=nullptr;

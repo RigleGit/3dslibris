@@ -22,9 +22,9 @@ for name in ('app_browser_covers','app_browser_jobs','cover_cache','cover_prepar
 source=(root/'source/shared/cover_decode_utils.cpp').read_text()
 source='\n'.join(line for line in source.splitlines() if not line.startswith('#include'))
 (tmp/'decode.cpp').write_text('#include "test_folder_cover_support.h"\n#define LoadFromMemory CountedLoadFromMemory\n'+source)
-extracted='#include "test_folder_cover_support.h"\n#define ReadPathToStringLimited CountedReadPathToStringLimited\n'
+extracted='#include "test_folder_cover_support.h"\n#include "library/library_walk.h"\n#define ReadPathToStringLimited CountedReadPathToStringLimited\n'
 path=root/'source/library/library_controller.cpp'
-for signature in ('static bool PathIsDirectory(', 'static bool PathIsRegularFile(', 'static bool HasBrowserEntryKey(', 'static bool DirectoryHasDirectSupportedBook(', 'static void TryLoadFolderCover(', 'static void AppendFolderEntry('):
+for signature in ('static bool PathIsDirectory(', 'static bool PathIsRegularFile(', 'static bool HasBrowserEntryKey(', 'static void TryLoadFolderCover(', 'static void AppendFolderEntry('):
     if signature in path.read_text():
         extracted+=subprocess.check_output(['python3',str(root/'tests/extract_test_function.py'),str(path),signature],text=True)
 extracted+=subprocess.check_output(['python3',str(root/'tests/extract_test_function.py'),str(root/'source/book/book_folder_cover.cpp'),'const std::string &Book::GetBrowserFolderCoverPath() const'],text=True)
@@ -62,6 +62,7 @@ build_test test_folder_cover_jobs -- -I"$TASK_TMP" -I"$ROOT/tests" -I"$ROOT/thir
   "$TASK_TMP/cover_cache.cpp" "$TASK_TMP/cover_preparation.cpp" "$TASK_TMP/decode.cpp" \
   "$TASK_TMP/stb_image.o" "$ROOT/source/shared/image_scale_utils.cpp" \
   "$ROOT/source/formats/common/file_read_utils.cpp" "$ROOT/source/library/cover_override_utils.cpp" \
-  "$ROOT/source/library/browser_view_utils.cpp"
+  "$ROOT/source/library/browser_view_utils.cpp" "$ROOT/source/library/library_walk.cpp" \
+  "$ROOT/source/shared/app_flow_utils.cpp" "$ROOT/source/shared/utf8_utils.cpp"
 
 FOLDER_COVER_PREFLIGHT=1 "$TEST_OUTDIR/test_folder_cover_jobs"

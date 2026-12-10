@@ -36,20 +36,30 @@ static int FSDIR_Close(Handle) {assert(false);return -1;}
 static std::string SdmcToArchiveRelPath(const std::string &p) {return p;}
 static bool Utf16NameToUtf8(const u16 *,std::string *) {assert(false);return false;}
 namespace cover_cache {static void ClearPathCache() {}}
-struct Text {};
+struct Text {void MarkAllScreensDirty() {}};
 struct Book {
   std::string folder,name;bool directory;
   const char *GetFolderName() {return folder.c_str();}
   const char *GetFileName() {return name.c_str();}
   bool IsBrowserFolder() {return directory;}
+  std::string GetBrowserFolderPath() {return folder+"/"+name;}
 };
+enum BrowserViewMode {BROWSER_VIEW_GALLERY,BROWSER_VIEW_LIST};
+namespace browser_view_utils {static int PageSize(BrowserViewMode mode) {return mode==BROWSER_VIEW_LIST?2:3;}}
+struct Prefs {BrowserViewMode browser_view_mode=BROWSER_VIEW_GALLERY;};
+static unsigned long osGetTime() {return 0;}
 struct App {
   std::string bookdir;
   std::unique_ptr<Text> ts{new Text};unsigned char colorMode=0;
-  std::vector<Book*> books;Book *selected=nullptr;
+  std::unique_ptr<Prefs> prefs{new Prefs};
+  std::vector<Book*> books;Book *selected=nullptr;int page_start=0,dirty=0;
   ~App() {Clear();}
   void Clear() {for(Book *book:books) delete book;books.clear();selected=nullptr;}
   void SetSelectedBook(Book *book) {selected=book;}
+  Book *GetSelectedBook() {return selected;}
+  void SetBrowserPageStart(int start) {page_start=start;}
+  void SetBrowserLastInteractionMs(unsigned long) {}
+  void SetBrowserDirty(bool) {++dirty;}
 };
 struct LibraryGradientContext {Text *ts;const unsigned char *color_mode;};
 static void AppendBookFromFilename(App *app,LibraryGradientContext*,const std::string &dir,const char *name,std::set<std::string>*) {
@@ -63,15 +73,27 @@ struct LibraryController {
   explicit LibraryController(App &app):app_(app) {}
   int FindBooks();
   Book *RestoreSavedBookSelection(const char *,const char *);
-  void LoadFolderPath(const std::string &path,const std::string &) {
-    ++folder_loads;app_.Clear();
-    DIR *dir=opendir(path.c_str());assert(dir);
-    while(dirent *entry=readdir(dir)) AppendBookFromFilename(&app_,nullptr,path,entry->d_name,nullptr);
-    closedir(dir);
-  }
-  void RebuildRoot() {app_.Clear();FindBooks();}
+  bool inside_folder_=false;std::string current_folder_path_;unsigned nav_layouts=0,cover_loads=0;
+  void LoadFolderPath(const std::string &path,const std::string &);
+  void RebuildRoot() {inside_folder_=false;current_folder_path_.clear();app_.Clear();FindBooks();}
+  void LeaveFolder();
+  void LayoutBrowserNavButtons() {++nav_layouts;}
+  void LoadVisibleBrowserCoverCaches() {++cover_loads;}
 };
 #include "library_source.inc"
+void LibraryController::LoadFolderPath(const std::string &path,const std::string &) {
+  if(path.empty() || !PathIsDirectory(path)) return; // The real loader also ignores non-directories.
+  ++folder_loads;app_.Clear();inside_folder_=true;current_folder_path_=path;
+  DIR *dir=opendir(path.c_str());assert(dir);
+  std::vector<std::string> names;
+  while(dirent *entry=readdir(dir)) names.push_back(entry->d_name);
+  closedir(dir);std::sort(names.begin(),names.end());
+  for(const std::string &name:names) {
+    if(name[0]=='.') continue;
+    if(PathIsDirectory(path+"/"+name)) AppendFolderEntry(&app_,path,name,nullptr,nullptr);
+    else AppendBookFromFilename(&app_,nullptr,path,name.c_str(),nullptr);
+  }
+}
 static void Write(const std::string &path) {std::ofstream file(path);assert(file);file<<"book";}
 static bool Contains(const App &app,const char *name) {
   for(Book *book:app.books) if(book->name==name) return true;
@@ -112,5 +134,40 @@ int main() {
   assert(restored && restored==app.selected);
   // If the configured path is not a directory, internal onboarding remains available.
   app.Clear();app.bookdir=root+"/not-a-folder";Write(app.bookdir);assert(owner.FindBooks()==0 && Contains(app,"QuickStart.txt"));
+  // Nested navigation: three levels down, one level up at a time.
+  app.Clear();app.bookdir=sd;owner.inside_folder_=false;
+  const std::string saga=sd+"/Saga",parte=saga+"/Parte",tomo=parte+"/Tomo";
+  mkdir(saga.c_str(),0700);mkdir(parte.c_str(),0700);mkdir(tomo.c_str(),0700);Write(tomo+"/libro.epub");
+  Write(saga+"/a.epub");Write(saga+"/b.epub");Write(parte+"/c.epub");
+  owner.FindBooks();
+  owner.LoadFolderPath(saga,"Saga");owner.LoadFolderPath(parte,"Parte");owner.LoadFolderPath(tomo,"Tomo");
+  assert(owner.inside_folder_ && owner.current_folder_path_==tomo);
+  owner.LeaveFolder();
+  assert(owner.inside_folder_ && owner.current_folder_path_==parte);
+  assert(app.selected && app.selected->directory && app.selected->name=="Tomo" && owner.cover_loads==1);
+  owner.LeaveFolder();
+  assert(owner.inside_folder_ && owner.current_folder_path_==saga);
+  assert(app.selected && app.selected->name=="Parte");
+  // Folders sort after files in the fixture listing, so a later page must follow the selection.
+  assert(app.page_start==(app.selected==app.books.back() ? (int)((app.books.size()-1)/3*3) : app.page_start));
+  owner.LeaveFolder();
+  assert(!owner.inside_folder_ && app.selected && app.selected->name=="Saga" && app.selected->directory);
+  owner.LeaveFolder(); // Already at the root: nothing changes.
+  assert(!owner.inside_folder_);
+  // A trailing slash on the library root still recognizes the parent.
+  app.Clear();app.bookdir=sd+"/";owner.FindBooks();
+  owner.LoadFolderPath(sd+"//Saga","Saga");owner.LoadFolderPath(sd+"//Saga/Parte","Parte");
+  owner.LeaveFolder();assert(owner.inside_folder_ && owner.current_folder_path_==sd+"//Saga");
+  owner.LeaveFolder();assert(!owner.inside_folder_ && app.selected && app.selected->name=="Saga");
+  // A deleted parent falls back to the root.
+  app.bookdir=sd;const std::string gone=sd+"/Gone",sub=gone+"/Sub";
+  mkdir(gone.c_str(),0700);mkdir(sub.c_str(),0700);Write(sub+"/x.epub");
+  owner.LoadFolderPath(sub,"Sub");assert(owner.inside_folder_);
+  unlink((sub+"/x.epub").c_str());rmdir(sub.c_str());rmdir(gone.c_str());
+  owner.LeaveFolder();assert(!owner.inside_folder_ && owner.current_folder_path_.empty());
+  // A folder outside the library also goes straight to the root.
+  const std::string outside=root+"/outside";mkdir(outside.c_str(),0700);
+  owner.LoadFolderPath(outside,"outside");assert(owner.inside_folder_);
+  owner.LeaveFolder();assert(!owner.inside_folder_);
   puts("PASS: actual root scan respects SD deletions/empty directories; ROMFS fallback and saved-folder restoration");
 }

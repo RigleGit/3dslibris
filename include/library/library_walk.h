@@ -8,6 +8,11 @@ struct Entry {std::string path,name;bool directory;};
 typedef bool (*RootSource)(void *,size_t,Entry *);
 typedef uint64_t (*Clock)();
 enum class Step {Item,Skip,End};
+// Folder levels visited below the library root; deeper folders are ignored.
+const size_t kMaxFolderDepth=16;
+// True when path (at the given level) holds a supported book directly or in any
+// subfolder down to kMaxFolderDepth. Iterative, one open directory at a time.
+bool ContainsBook(const std::string &path,size_t depth=1);
 // Borrow visible roots; walk their direct files only. Owns one directory cursor.
 class Cursor {
 public:
