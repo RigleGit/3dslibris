@@ -5,10 +5,10 @@ The action is available in both gallery and list view. It prepares metadata and
 cover thumbnails across the whole library, even when opened from a folder.
 It starts after showing the progress screen, without a confirmation dialog.
 
-The scope is the virtual root and the books directly inside its visible folders.
+The scope is the virtual root and every visible folder below it, down to 16
+folder levels. Folders without a book at any depth are skipped.
 The configured SD library is used when its directory exists, even when empty;
-bundled books are only a fallback for a missing directory. A second folder
-level is never visited.
+bundled books are only a fallback for a missing directory.
 Unlike search results, the operation has no 256-book limit.
 
 ## Progress and cancellation
@@ -73,7 +73,8 @@ Host tests and builds do not replace testing on New Nintendo 2DS XL and Nintendo
 3DS XL. Check both CIA and 3DSX:
 
 1. Start from a root and from a folder, in list and gallery views. Include more
-   than 256 books / 512 covers and confirm there is no second-level traversal.
+   than 256 books / 512 covers and nested folders three levels deep, and confirm
+   the books and folder covers at every level are counted.
 2. Run twice; check cached/saved counts, external folder covers, unsupported
    metadata formats, corrupt books and complex PDF covers.
 3. Cancel during preparation; retry; use HOME and sleep; verify saved work is

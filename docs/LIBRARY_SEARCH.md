@@ -11,13 +11,15 @@ must occur somewhere in the selected field; each word can match part of a word.
 For example, `garcia cien` can match `García - Cien años.epub` in Name mode.
 The query limit is 128 keyboard characters (up to 512 UTF-8 bytes).
 
-The scope follows the existing one-level library:
+The scope follows the nested library:
 
-- At the virtual root, search visible root entries and the books directly inside
-  its visible folders. It uses the active SD library; bundled books are only
-  used when the configured books directory is missing.
-- Within a folder, search only that folder's direct books.
-- Folders appear only in Name mode. No second folder level is visited.
+- At the virtual root, search visible root entries and everything inside their
+  folders, down to 16 folder levels. It uses the active SD library; bundled
+  books are only used when the configured books directory is missing.
+- Within a folder, search that folder and every folder below it.
+- Folders without a book at any depth are not visible, so they are not found.
+- Folders appear only in Name mode. Opening a result in a nested folder shows
+  that folder; closing the search returns to where it started.
 
 ## Results and controls
 
