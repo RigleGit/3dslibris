@@ -1,6 +1,6 @@
 /*
     3dslibris - cover_decode_utils.cpp
-    Shared cover-thumbnail decoder for raster cover bytes (JPEG/PNG/GIF).
+    Shared cover-thumbnail decoder for raster cover bytes (JPEG/PNG/GIF/ICO).
     Replaces the previous DecodeAndScaleToCover copies in mobi_cover_extract,
     fb2, and similar format files.
 */
@@ -9,11 +9,14 @@
 
 #include <algorithm>
 #include <climits>
+#include <new>
+#include <vector>
 
 #include "book/book.h"
 #include "book/cover_layout_constants.h"
 #include "shared/aspect_fit_utils.h"
 #include "shared/fixed_layout_perf.h"
+#include "shared/ico_image_utils.h"
 #include "shared/image_scale_utils.h"
 #include "shared/stb_image_gif_utils.h"
 #include "stb_image.h"
@@ -24,8 +27,11 @@
 
 namespace cover_decode_utils {
 
-bool DecodeImageToCoverThumb(Book *book, const unsigned char *data,
-                             std::size_t size, int max_dimension) {
+namespace {
+
+// JPEG/PNG/GIF through the platform decoder.
+bool DecodeRasterToCoverThumb(Book *book, const unsigned char *data,
+                              std::size_t size, int max_dimension) {
   if (!book || !data || size == 0 || size > (std::size_t)INT_MAX)
     return false;
 
@@ -116,6 +122,68 @@ bool DecodeImageToCoverThumb(Book *book, const unsigned char *data,
                      final_w, final_h);
   fixed_perf::SampleMemory(book, -1, -1, "cover.committed");
   return true;
+}
+
+// Tries the directory entries best first until one decodes. PNG payloads go
+// to the raster decoder (never back into this function); DIB payloads are
+// composed over white and scaled like any other cover.
+bool DecodeIcoToCoverThumb(Book *book, const unsigned char *data,
+                           std::size_t size, int max_dimension) {
+  std::vector<ico_image_utils::Entry> entries;
+  ico_image_utils::ParseDirectory(data, size, &entries);
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const ico_image_utils::Entry &entry = entries[i];
+    const unsigned char *payload = data + entry.offset;
+    if (ico_image_utils::HasPngSignature(payload, entry.size)) {
+      if (DecodeRasterToCoverThumb(book, payload, entry.size, max_dimension))
+        return true;
+      continue;
+    }
+    int img_w = 0;
+    int img_h = 0;
+    unsigned char *rgb =
+        ico_image_utils::DecodeDib(data, size, entry, &img_w, &img_h);
+    if (!rgb)
+      continue;
+    if (max_dimension > 0 && (img_w > max_dimension || img_h > max_dimension)) {
+      delete[] rgb;
+      continue;
+    }
+    const aspect_fit_utils::Placement placement =
+        aspect_fit_utils::FitInsideBox(
+            0, 0, cover_layout::kBrowserCoverThumbWidth,
+            cover_layout::kBrowserCoverThumbHeight, img_w, img_h, false);
+    u16 *new_pixels = placement.width > 0 && placement.height > 0
+                          ? new (std::nothrow)
+                                u16[(std::size_t)placement.width * placement.height]
+                          : NULL;
+    const bool scaled =
+        new_pixels &&
+        image_scale_utils::ScaleRgbToRgb565Bilinear(
+            rgb, img_w, img_h, placement.width, placement.height, new_pixels);
+    delete[] rgb;
+    if (!scaled) {
+      delete[] new_pixels;
+      continue;
+    }
+    delete[] book->coverPixels;
+    book->coverPixels = new_pixels;
+    book->coverWidth = placement.width;
+    book->coverHeight = placement.height;
+    return true;
+  }
+  return false;
+}
+
+} // namespace
+
+bool DecodeImageToCoverThumb(Book *book, const unsigned char *data,
+                             std::size_t size, int max_dimension) {
+  if (!book || !data || size == 0 || size > (std::size_t)INT_MAX)
+    return false;
+  if (ico_image_utils::IsIco(data, size))
+    return DecodeIcoToCoverThumb(book, data, size, max_dimension);
+  return DecodeRasterToCoverThumb(book, data, size, max_dimension);
 }
 
 } // namespace cover_decode_utils

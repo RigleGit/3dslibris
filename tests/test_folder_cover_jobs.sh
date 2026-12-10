@@ -60,7 +60,7 @@ build_test test_folder_cover_jobs -- -I"$TASK_TMP" -I"$ROOT/tests" -I"$ROOT/thir
   "$ROOT/tests/test_folder_cover_jobs.cpp" "$TASK_TMP/folders.cpp" \
   "$TASK_TMP/app_browser_covers.cpp" "$TASK_TMP/app_browser_jobs.cpp" \
   "$TASK_TMP/cover_cache.cpp" "$TASK_TMP/cover_preparation.cpp" "$TASK_TMP/decode.cpp" \
-  "$TASK_TMP/stb_image.o" "$ROOT/source/shared/image_scale_utils.cpp" \
+  "$TASK_TMP/stb_image.o" "$ROOT/source/shared/image_scale_utils.cpp" "$ROOT/source/shared/ico_image_utils.cpp" \
   "$ROOT/source/formats/common/file_read_utils.cpp" "$ROOT/source/library/cover_override_utils.cpp" \
   "$ROOT/source/library/browser_view_utils.cpp" "$ROOT/source/library/library_walk.cpp" \
   "$ROOT/source/shared/app_flow_utils.cpp" "$ROOT/source/shared/utf8_utils.cpp"

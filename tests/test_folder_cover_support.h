@@ -27,6 +27,7 @@
 #include "shared/debug_runtime_mode.h"
 #include "shared/stb_image_gif_utils.h"
 #include "shared/cover_decode_utils.h"
+#include "shared/ico_image_utils.h"
 #include "shared/aspect_fit_utils.h"
 #include "shared/image_scale_utils.h"
 #include "formats/common/file_read_utils.h"

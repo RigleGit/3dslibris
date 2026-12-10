@@ -178,6 +178,26 @@ int main() {
   Write(named2+"/Cover.GIF",png); Write(named2+"/folder.PNG",png); Write(named2+"/Novela.jpg",png);
   AppendTestFolder(&app,root,"named-folder2",&seen);
   Expect(app.books.back()->GetBrowserFolderCoverPath()==named2+"/folder.PNG","folder.* beats cover.* case-insensitively");
+  // An icon.ico found on disk travels discovery -> job -> decode -> thumbnail.
+  const std::string icon_dir=root+"/ico-folder";
+  mkdir(icon_dir.c_str(),0777); Write(icon_dir+"/book.epub","fixture");
+  {
+    std::string ico("\0\0\1\0\1\0",6);
+    auto le=[](unsigned v,int n){ std::string o; for(int i=0;i<n;++i) o+=(char)((v>>(8*i))&255); return o; };
+    const unsigned dib_size=40+2*8+2*4; // 2x2 24bpp: 2 rows of 8 bytes + 2 mask rows
+    ico+=std::string("\2\2\0\0",4)+le(1,2)+le(24,2)+le(dib_size,4)+le(22,4);
+    ico+=le(40,4)+le(2,4)+le(4,4)+le(1,2)+le(24,2)+le(0,4)+le(0,4)+le(0,4)+le(0,4)+le(0,4)+le(0,4);
+    ico+=std::string("\x10\x20\xf0\x10\x20\xf0\0\0\x10\x20\xf0\x10\x20\xf0\0\0",16); // BGR rows
+    ico+=std::string(8,'\0'); // AND mask: opaque
+    Write(icon_dir+"/icon.ico",ico);
+  }
+  AppendTestFolder(&app,root,"ico-folder",&seen);
+  Book *ico_book=app.books.back();
+  Expect(ico_book->GetBrowserFolderCoverPath()==icon_dir+"/icon.ico","icon.ico is discovered inside the folder");
+  app.page_start=(int)app.books.size()-1; app.selected=ico_book; controller.PauseBrowserJobs();
+  controller.LoadVisibleBrowserCoverCaches(); controller.TickBrowserWarmup(); controller.ProcessJobs(3);
+  Expect(ico_book->coverPixels && ico_book->coverWidth==2 && ico_book->coverHeight==2,"ico icon decodes to a thumbnail");
+  Expect(ico_book->coverPixels[0]==(u16)(((0xf0>>3)<<11)|((0x20>>2)<<5)|(0x10>>3)),"ico icon pixels are RGB");
   for(Book *book:app.books) delete book;
   puts("folder cover integration passed");
 }

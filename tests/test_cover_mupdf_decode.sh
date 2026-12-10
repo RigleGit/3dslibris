@@ -56,6 +56,7 @@ PNG_LIBS=$(pkg-config --libs libpng)
   -I"$MINIZIP/.." "$ROOT/source/formats/common/epub_image_utils.cpp" \
   "$ROOT/source/formats/common/zip_read_utils.cpp" \
   "$TASK_TMP/stb.o" "$ROOT/source/shared/image_scale_utils.cpp" \
+  "$ROOT/source/shared/ico_image_utils.cpp" \
   "$ROOT/source/formats/common/fixed_layout_surface.cpp" \
   "$MUPDF_HOST_LIB_DIR/libmupdf.a" "$MUPDF_HOST_LIB_DIR/libmupdf-third.a" \
   ${LDFLAGS:-} "$GC_FLAG" $PNG_LIBS -lm -o "$TASK_TMP/test"
