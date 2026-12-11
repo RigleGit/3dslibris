@@ -291,23 +291,6 @@ void TestJustifySpacingDistribution() {
   test::ExpectEq("cap boundary base", base, 10);
 }
 
-void TestJustifyStretchCap() {
-  using page_alignment_utils::ComputeJustifySpacing;
-  using page_alignment_utils::JustifyMaxExtraPerGap;
-  // Stretched space <= 1.5x the space + 3 px.
-  test::ExpectEq("cap for a 4px space", JustifyMaxExtraPerGap(4), 5);
-  test::ExpectEq("cap for a 6px space", JustifyMaxExtraPerGap(6), 6);
-  int base = 0, rem = 0;
-  const int cap = JustifyMaxExtraPerGap(4);
-  // 4 gaps, line 100 wide: 4 * cap extra pixels are fine, one more is not.
-  test::ExpectTrue("line within the cap is justified",
-                   ComputeJustifySpacing(100, 100 + 4 * cap, 4, cap, &base, &rem));
-  test::ExpectEq("stretch equals the cap", base, cap);
-  test::ExpectFalse("line past the cap stays left-aligned",
-                    ComputeJustifySpacing(100, 100 + 4 * cap + 1, 4, cap, &base, &rem));
-  test::ExpectEq("refused line gets no extra", base, 0);
-}
-
 void TestLastLineAndForcedBreakAreNotJustifiable() {
   // Paragraph end and <br> close the line with a hard '\n' (no soft wrap).
   const uint32_t last[] = {'a', ' ', 'b', '\n'};
@@ -347,7 +330,6 @@ int main() {
   TestColorTokensAreSkippedWithPayload();
   TestJustifyScanSkipsColorTokens();
   TestJustifySpacingDistribution();
-  TestJustifyStretchCap();
   TestLastLineAndForcedBreakAreNotJustifiable();
   TestMeasureStopsAtJustifyMarker();
   TestIgnoresControlTokensAndPayloads();

@@ -35,15 +35,9 @@ JustifyLineScan ScanJustifyLine(const uint32_t *buf, size_t length,
 // Splits `available - line_width` over `gaps`: each gap grows by `base`, and
 // the first `remainder` gaps by one more pixel. Returns false (no change) when
 // there is nothing to distribute, the line already overflows, or the stretch
-// per gap would exceed `max_extra_per_gap`.
+// per gap would exceed `max_extra_per_gap` (0 = no limit).
 bool ComputeJustifySpacing(int line_width, int available, int gaps,
                            int max_extra_per_gap, int *base, int *remainder);
-
-// Largest extra width one inter-word gap may receive when justifying: a
-// stretched space is at most 1.5x the normal space plus 3 px, i.e.
-// space/2 + 3 extra pixels (integer division). Past that the line stays
-// left-aligned instead of opening rivers.
-int JustifyMaxExtraPerGap(int space_px);
 
 int ComputeAlignedLineStartX(int base_margin_left, int base_margin_right,
                              int current_line_start_x, int display_width,

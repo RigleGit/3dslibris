@@ -1852,6 +1852,33 @@ void TestScriptSpanWithFontSizeRestoresBaseSize() {
   }
 }
 
+// Regression (#195): in a narrow column a soft-wrapped justified line can
+// have far more slack than a normal space. It must still reach the right edge
+// instead of dropping back to left alignment in the middle of the paragraph.
+void TestJustifiedLineWithLargeSlackReachesRightEdge() {
+  TestCtx tc;
+  tc.text.capture_rendered_text = true;
+  std::vector<u16> left(400 * 400), right(400 * 400);
+  tc.text.screenleft = left.data();
+  tc.text.screenright = right.data();
+  tc.text.SetPixelSize(14);
+  Book book(tc.ctx);
+  Page page(&book);
+  const u32 tokens[] = {TEXT_PARAGRAPH_JUSTIFY, 'a', 'b', ' ', 'c', 'd',
+                        TEXT_SOFT_WRAP, '\n', 'e', 'f', '\n'};
+  page.SetBuffer(tokens, sizeof(tokens) / sizeof(tokens[0]));
+  page.Draw(&tc.text);
+  // Glyph capture includes the space: a b ' ' c d e f.
+  ExpectIntEq("wide-justify: seven glyphs", (int)tc.text.rendered_glyphs.size(), 7);
+  if (tc.text.rendered_glyphs.size() != 7) return;
+  const Text::RenderedGlyph &a = tc.text.rendered_glyphs[0];
+  const Text::RenderedGlyph &d = tc.text.rendered_glyphs[4];
+  ExpectIntEq("wide-justify: line starts at the margin", a.x, tc.text.margin.left);
+  // Same right edge the parser wraps at: logical width - margin - 2px guard.
+  ExpectIntEq("wide-justify: last word ends at the right edge", d.x + d.width,
+              tc.text.LogicalWidth() - tc.text.margin.right - 2);
+}
+
 // Plain <sup> (script flag before FONT_SIZE) and a stray OFF must not leak.
 void TestScriptTokensStayBalanced() {
   TestCtx tc;
@@ -2117,6 +2144,7 @@ void TestFootnoteReferenceMarkedAndExtracted() {
 }
 
 int main() {
+  TestJustifiedLineWithLargeSlackReachesRightEdge();
   TestFootnoteReferenceMarkedAndExtracted();
   TestParagraphsNeverLeaveWidowsOrOrphans();
   TestFootnoteSuperscriptClassRestoresSize();

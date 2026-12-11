@@ -1079,12 +1079,13 @@ void Page::DrawState::PrepareJustifiedLine() {
   // indented first lines are justified from their own start.
   const int available =
       ts->LogicalWidth() - ts->margin.right - 2 - (int)ts->GetPenX();
-  const int space_px = std::max(1, (int)ts->GetAdvance(' '));
+  // No stretch cap: dropping a soft-wrapped line back to left alignment
+  // leaves ragged lines in the middle of the paragraph, which narrow columns
+  // (vertical reading, nested publisher margins) hit constantly (#195).
   int base = 0, remainder = 0;
-  if (!page_alignment_utils::ComputeJustifySpacing(
-          scan.width, available, scan.gaps,
-          page_alignment_utils::JustifyMaxExtraPerGap(space_px), &base,
-          &remainder))
+  if (!page_alignment_utils::ComputeJustifySpacing(scan.width, available,
+                                                   scan.gaps, 0, &base,
+                                                   &remainder))
     return;
   justify_line_active = true;
   justify_gaps = scan.gaps;
