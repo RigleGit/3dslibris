@@ -207,7 +207,7 @@ void TestPreviousLayoutCacheIsRejected() {
   Fixture fixture;
   fixture.AddPages(1);
   fixture.Save();
-  Check(fixture.CacheFile() == fixture.directory + "/9f85cb7302c4fd0b.epc",
+  Check(fixture.CacheFile() == fixture.directory + "/82ac738963eaf908.epc",
         "EPUB layout cache identity (includes table emphasis layout)");
   for (u16 version : {21,22,23}) {
     fixture.Save();

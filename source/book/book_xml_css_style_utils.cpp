@@ -270,6 +270,11 @@ int ResolveHorizontalMarginPx(const MarginTopResult &mtr, int display_width,
   return mtr.negative ? -resolved : resolved;
 }
 
+int CapAccumulatedHorizontalMarginPx(int margin_px, int display_width) {
+  const int cap = (display_width > 0 ? display_width : 0) / 10;
+  return margin_px > cap ? cap : margin_px;
+}
+
 bool TryParseTextAlign(const char *style, TextAlign *out) {
   if (!out || !style || !style[0])
     return false;

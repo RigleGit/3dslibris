@@ -132,7 +132,12 @@ static void ApplyBlockMarginsLocal(
     effective_left += ResolveHorizontalMarginPx(ml, screen_width, (int)ts->GetPixelSize());
   if (mr.unit != MarginTopResult::Unit::None)
     effective_right += ResolveHorizontalMarginPx(mr, screen_width, (int)ts->GetPixelSize());
-  parse_set_current_block_margins(p, effective_left, effective_right);
+  parse_set_current_block_margins(
+      p,
+      book_xml_css_style_utils::CapAccumulatedHorizontalMarginPx(effective_left,
+                                                                 screen_width),
+      book_xml_css_style_utils::CapAccumulatedHorizontalMarginPx(effective_right,
+                                                                 screen_width));
 }
 
 static int ResolveHeadingFontSizePx(parsedata_t *p, Text *ts, int heading_level,

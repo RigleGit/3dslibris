@@ -184,7 +184,12 @@ void ApplyElementBlockMargins(
   if (mr.unit != MarginTopResult::Unit::None)
     effective_right +=
         book_xml_css_style_utils::ResolveHorizontalMarginPx(mr, screen_width, (int)ts->GetPixelSize());
-  parse_set_current_block_margins(p, effective_left, effective_right);
+  parse_set_current_block_margins(
+      p,
+      book_xml_css_style_utils::CapAccumulatedHorizontalMarginPx(effective_left,
+                                                                 screen_width),
+      book_xml_css_style_utils::CapAccumulatedHorizontalMarginPx(effective_right,
+                                                                 screen_width));
 }
 
 book_xml_css_style_utils::MarginTopResult ParseElementMarginTopWithClass(

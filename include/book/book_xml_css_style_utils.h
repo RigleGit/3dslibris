@@ -23,6 +23,10 @@ MarginTopResult ParseMarginRight(const char *style);
 MarginTopResult ParsePaddingTop(const char *style);
 int ResolveHorizontalMarginPx(const MarginTopResult &mtr, int display_width,
                               int font_size_px = 0);
+// Limits the accumulated publisher margin of one side to a tenth of the
+// screen width. Nested wrappers (Calibre: body 5pt + div 1em + p 1em) would
+// otherwise eat a third of a 240 px vertical column. Negative values pass.
+int CapAccumulatedHorizontalMarginPx(int margin_px, int display_width);
 
 struct FontSizeSpec {
   enum class Unit { None, Px, Percent, Em, Rem, Smaller, Larger };

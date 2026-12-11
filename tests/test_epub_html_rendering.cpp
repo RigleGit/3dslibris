@@ -1208,14 +1208,14 @@ void TestPublisherMarginsAreIndependent() {
         parsedata_t p = MakeParseData(tc, book);
         p.linebegan = true;
         const char *attr[] = {
-            "style", "margin-left:48px;margin-right:24px;margin-top:48px",
+            "style", "margin-left:30px;margin-right:24px;margin-top:48px",
             nullptr};
         epub_css_class_map::CssClassMargins elem_css{};
         bool early = false;
         book_xml_block_handler::HandleBlockElementStart(
             &p, &tc.text, "blockquote", attr, elem_css, "", &early);
         ExpectIntEq("publisher left margin follows side setting",
-                    parse_current_block_margin_left(&p), horizontal ? 48 : 0);
+                    parse_current_block_margin_left(&p), horizontal ? 30 : 0);
         ExpectIntEq("publisher right margin follows side setting",
                     parse_current_block_margin_right(&p), horizontal ? 24 : 0);
         ExpectTrue("publisher vertical spacing is independent of sides",
@@ -1223,6 +1223,46 @@ void TestPublisherMarginsAreIndependent() {
       }
     }
   }
+}
+
+// Regression (#195): Calibre conversions nest body (5pt), div (1em) and p
+// (1em) margins. Summed without a limit they leave a 240 px vertical column
+// with less than two thirds of its width for text. The accumulated publisher
+// margin is capped per side at a tenth of the screen width.
+static int CalibreNestedLineStartX(int display_width, bool horizontal) {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  tc.publisher_horizontal_margins = horizontal;
+  tc.text.display.width = display_width;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  const char *css =
+      ".calibre2{display:block;margin-left:5pt;margin-right:5pt}\n"
+      ".calibre3{display:block;margin-left:1em;margin-right:1em}\n";
+  epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+  const std::string html =
+      "<html><body class=\"calibre2\"><div class=\"calibre3\">"
+      "<p class=\"calibre3\">Q aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa "
+      "aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa "
+      "aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa Z</p></div></body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  if (book.GetPageCount() < 1)
+    return -1;
+  const u32 *buf = book.GetPage(0)->GetBuffer();
+  const int x = LineStartXBefore(buf, book.GetPage(0)->GetLength(), 'Z');
+  // No line-start marker: the line begins at the plain text margin.
+  return x < 0 ? tc.text.margin.left : x;
+}
+
+void TestNestedPublisherMarginsAreCapped() {
+  const int margin_left = Text().margin.left;
+  ExpectIntEq("nested margins: capped to width/10 on a 240 px column",
+              CalibreNestedLineStartX(240, true), margin_left + 240 / 10);
+  // 35 px of nested margins fit under the 40 px cap of a 400 px screen.
+  ExpectIntEq("nested margins: kept below the cap on a 400 px screen",
+              CalibreNestedLineStartX(400, true), margin_left + 35);
+  ExpectIntEq("nested margins: publisher sides off ignores them",
+              CalibreNestedLineStartX(240, false), margin_left);
 }
 
 void TestPageBreakBeforeAlwaysUsesHardBreak() {
@@ -2144,6 +2184,7 @@ void TestFootnoteReferenceMarkedAndExtracted() {
 }
 
 int main() {
+  TestNestedPublisherMarginsAreCapped();
   TestJustifiedLineWithLargeSlackReachesRightEdge();
   TestFootnoteReferenceMarkedAndExtracted();
   TestParagraphsNeverLeaveWidowsOrOrphans();
