@@ -5,8 +5,8 @@
 namespace settings {
 namespace {
 
-const uint8_t kDimChoices[] = {0, 1, 2, 3, 5, 10};
-const uint8_t kOffChoices[] = {0, 5, 10, 15, 30, 60};
+const uint8_t kDimChoices[] = {0, 1, 3, 5};
+const uint8_t kOffChoices[] = {0, 5, 10, 15, 30};
 
 template <unsigned N>
 uint8_t Nearest(const uint8_t (&choices)[N], int value) {

@@ -314,7 +314,7 @@ static void TestScreenIdleOptions() {
   assert(snapped.dim_screens_min==5 && snapped.screens_off_min==15);
   WriteXml("<dslibris><option dimScreensMin=\"999\" screensOffMin=\"-3\"/></dslibris>");
   Prefs extreme(&owner); assert(extreme.Read()==0);
-  assert(extreme.dim_screens_min==10 && extreme.screens_off_min==0);
+  assert(extreme.dim_screens_min==5 && extreme.screens_off_min==0);
 }
 static void TestParagraphPreferenceContracts() {
   struct Case {
