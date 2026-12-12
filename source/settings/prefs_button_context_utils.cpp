@@ -23,6 +23,12 @@ int PrefsButtonIndexForAction(int action) {
   // Global options page 3 only; library view lives on page 0.
   if (action == PREFS_ACTION_HYPHENATION)
     return PREFS_BUTTON_LIBRARY_VIEW;
+  // Screen idle options also live on page 3; search and preload are general
+  // page 0 rows, so these slots are free of any visible page-3 button.
+  if (action == PREFS_ACTION_DIM_SCREENS)
+    return PREFS_BUTTON_SEARCH;
+  if (action == PREFS_ACTION_SCREENS_OFF)
+    return PREFS_BUTTON_PRELOAD;
   return action >= 0 && action < PREFS_BUTTON_COUNT ? action : -1;
 }
 
@@ -53,6 +59,8 @@ static const int kGeneralMoreButtons[] = {
     PREFS_BUTTON_CIRCLE_PAD_PAGE_TURN,
     PREFS_BUTTON_TEXT_ALIGN,
     PREFS_ACTION_HYPHENATION,
+    PREFS_ACTION_DIM_SCREENS,
+    PREFS_ACTION_SCREENS_OFF,
     PREFS_BUTTON_READING_STATS,
     PREFS_BUTTON_RESET_DEFAULTS,
     PREFS_BUTTON_CLEAR_CACHE,

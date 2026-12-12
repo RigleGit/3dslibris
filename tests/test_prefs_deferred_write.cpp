@@ -7,6 +7,7 @@
 #include "formats/common/xml_parse_utils.h"
 #include "library/browser_view_utils.h"
 #include "settings/prefs_style_value_utils.h"
+#include "settings/screen_idle_prefs_utils.h"
 using settings::ClampLineSpacingSetting;
 #include "shared/utf8_utils.h"
 #include "ui/text_limits.h"
@@ -287,6 +288,34 @@ static void TestControlSchemeOption() {
     assert(c.control_scheme_landscape==CONTROL_SCHEME_DEFAULT);
   }
 }
+static void TestScreenIdleOptions() {
+  App owner; owner.ts.reset(new Text());
+  // Absent attributes keep the defaults and are written back.
+  WriteXml("<dslibris><option time24h=\"1\"/></dslibris>");
+  Prefs missing(&owner);
+  assert(missing.Read()==0);
+  assert(missing.dim_screens_min==3 && missing.screens_off_min==10);
+  assert(missing.Write()==0);
+  std::string out=ReadCurrent();
+  assert(out.find("dimScreensMin=\"3\"")!=std::string::npos);
+  assert(out.find("screensOffMin=\"10\"")!=std::string::npos);
+  // Valid values, including Off, round-trip.
+  const int dims[]={0,5}, offs[]={30,0};
+  for (int i=0;i<2;++i) {
+    Prefs w(&owner); assert(w.Read()==0);
+    w.dim_screens_min=(uint8_t)dims[i]; w.screens_off_min=(uint8_t)offs[i];
+    assert(w.Write()==0);
+    Prefs r(&owner); assert(r.Read()==0);
+    assert(r.dim_screens_min==dims[i] && r.screens_off_min==offs[i]);
+  }
+  // Unknown values snap to the nearest valid choice; junk becomes Off.
+  WriteXml("<dslibris><option dimScreensMin=\"7\" screensOffMin=\"20\"/></dslibris>");
+  Prefs snapped(&owner); assert(snapped.Read()==0);
+  assert(snapped.dim_screens_min==5 && snapped.screens_off_min==15);
+  WriteXml("<dslibris><option dimScreensMin=\"999\" screensOffMin=\"-3\"/></dslibris>");
+  Prefs extreme(&owner); assert(extreme.Read()==0);
+  assert(extreme.dim_screens_min==10 && extreme.screens_off_min==0);
+}
 static void TestParagraphPreferenceContracts() {
   struct Case {
     const char *attrs;
@@ -504,6 +533,7 @@ int main() {
   TestReadContracts();
   TestEbookImagesOption();
   TestControlSchemeOption();
+  TestScreenIdleOptions();
   TestParagraphPreferenceContracts();
   puts("PASS: real preference save/read/restart, retry, migration and folder restoration");
 }

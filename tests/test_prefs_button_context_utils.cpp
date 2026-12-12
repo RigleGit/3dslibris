@@ -245,8 +245,27 @@ int main() {
                      HasButton(page, PREFS_BUTTON_TEXT_ALIGN));
     test::ExpectTrue("reading statistics are a global option",
                      HasButton(page, PREFS_BUTTON_READING_STATS));
+    test::ExpectTrue("screen idle options are global options",
+                     HasButton(page, PREFS_ACTION_DIM_SCREENS) &&
+                     HasButton(page, PREFS_ACTION_SCREENS_OFF));
+    {
+      const int dim = settings::PrefsButtonIndexForAction(PREFS_ACTION_DIM_SCREENS);
+      const int off = settings::PrefsButtonIndexForAction(PREFS_ACTION_SCREENS_OFF);
+      const int hyph = settings::PrefsButtonIndexForAction(PREFS_ACTION_HYPHENATION);
+      test::ExpectTrue("idle actions borrow valid buttons", dim >= 0 && off >= 0);
+      test::ExpectTrue("idle buttons are distinct",
+                       dim != off && dim != hyph && off != hyph);
+      test::ExpectTrue("idle buttons are not shown on page 3",
+                       !HasButton(page, dim) && !HasButton(page, off));
+    }
     test::ExpectEq("fourth page row count",
-                   settings::PrefsPageButtonCount(page), 6);
+                   settings::PrefsPageButtonCount(page), 8);
+    test::ExpectEq("fourth page uses the 36px pitch",
+                   settings::PrefsRowPitch(settings::PrefsPageButtonCount(page)), 36);
+    test::ExpectEq("reset stays second to last",
+                   settings::PrefsPageButtonForSlot(page, 6), PREFS_BUTTON_RESET_DEFAULTS);
+    test::ExpectEq("clear cache stays last",
+                   settings::PrefsPageButtonForSlot(page, 7), PREFS_BUTTON_CLEAR_CACHE);
     // Eight rows use 36px pitch (34px boxes hold two 12px lines).
     test::ExpectEq("eight rows pitch", settings::PrefsRowPitch(8), 36);
     test::ExpectEq("seven rows pitch", settings::PrefsRowPitch(7), 38);

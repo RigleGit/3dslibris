@@ -74,6 +74,9 @@ public:
   // ControlScheme ids (reader/reader_control_scheme.h), per orientation group
   uint8_t control_scheme_portrait;
   uint8_t control_scheme_landscape;
+  // Idle minutes before dimming / turning screens off; 0 = Off.
+  uint8_t dim_screens_min;
+  uint8_t screens_off_min;
   std::string last_seen_version; // release notes shown once per version
   LibrarySortMode library_sort_mode;
 

@@ -31,6 +31,7 @@
 #include "shared/utf8_utils.h"
 #include "settings/font_config_utils.h"
 #include "settings/prefs_style_value_utils.h"
+#include "settings/screen_idle_prefs_utils.h"
 #include "sys/stat.h"
 #include "sys/time.h"
 #include "ui/text_limits.h"
@@ -356,6 +357,10 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
       if (!strcmp(attr[i], "controlsPortrait"))
         p->prefs->control_scheme_portrait =
             (uint8_t)ClampControlScheme(atoi(attr[i + 1]));
+      if (!strcmp(attr[i], "dimScreensMin"))
+        p->prefs->dim_screens_min = settings::NearestDimScreensMin(atoi(attr[i + 1]));
+      if (!strcmp(attr[i], "screensOffMin"))
+        p->prefs->screens_off_min = settings::NearestScreensOffMin(atoi(attr[i + 1]));
       if (!strcmp(attr[i], "lastSeenVersion"))
         p->prefs->last_seen_version = attr[i + 1];
       if (!strcmp(attr[i], "controlsLandscape"))
@@ -691,7 +696,7 @@ int Prefs::Write() {
 #endif
   Appendf(&out, "<dslibris format=\"2\">\n");
   Appendf(&out,
-      "<option swapshoulder=\"%d\" time24h=\"%d\" showTimeRemaining=\"%d\" browserView=\"%s\" fixedLayoutRtl=\"%d\" fixedLayoutWideTopScreen=\"%d\" circlePadPageTurn=\"%d\" librarySortMode=\"%d\" disableEbookImages=\"%d\" controlsPortrait=\"%d\" controlsLandscape=\"%d\" lastSeenVersion=\"%s\" />\n",
+      "<option swapshoulder=\"%d\" time24h=\"%d\" showTimeRemaining=\"%d\" browserView=\"%s\" fixedLayoutRtl=\"%d\" fixedLayoutWideTopScreen=\"%d\" circlePadPageTurn=\"%d\" librarySortMode=\"%d\" disableEbookImages=\"%d\" controlsPortrait=\"%d\" controlsLandscape=\"%d\" dimScreensMin=\"%d\" screensOffMin=\"%d\" lastSeenVersion=\"%s\" />\n",
           swapshoulder, time24h,
       show_time_remaining ? 1 : 0,
           browser_view_utils::ToPrefValue(browser_view_mode),
@@ -702,6 +707,8 @@ int Prefs::Write() {
           disable_ebook_images ? 1 : 0,
           (int)control_scheme_portrait,
           (int)control_scheme_landscape,
+          (int)dim_screens_min,
+          (int)screens_off_min,
           XmlEscapeAttr(last_seen_version.c_str()).c_str());
   Appendf(&out,
           "\t<screen colorMode=\"%d\" flip=\"%d\" landscape=\"%d\" />\n",
@@ -963,6 +970,8 @@ void Prefs::Init() {
   disable_ebook_images = false;
   control_scheme_portrait = CONTROL_SCHEME_DEFAULT;
   control_scheme_landscape = CONTROL_SCHEME_DEFAULT;
+  dim_screens_min = 3;
+  screens_off_min = 10;
   last_seen_version.clear();
   library_sort_mode = LIBRARY_SORT_TITLE;
   last_opened_by_book_key.clear();

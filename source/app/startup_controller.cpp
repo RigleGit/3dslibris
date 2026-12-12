@@ -22,6 +22,7 @@
 
 #include "app/app.h"
 #include "app/library_controller.h"
+#include "app/screen_idle_controller.h"
 #include "book/book.h"
 #include "shared/boot_trace.h"
 #include "shared/debug_log.h"
@@ -253,6 +254,8 @@ int StartupController::RunBootSequence()
   boot_trace::Boot("startup prefs read begin");
   const int prefs_read_err = app_.prefs->Read();
   boot_trace::Boot("startup prefs read done");
+  if (screen_idle::Controller *idle = screen_idle::Instance())
+    idle->Configure(app_.prefs->dim_screens_min, app_.prefs->screens_off_min);
   notice_queue::SetReleaseNotesPending(notice_queue::ShouldShowReleaseNotes(
       app_.prefs->last_seen_version, VERSION));
   app_.LoadReadingStats();
