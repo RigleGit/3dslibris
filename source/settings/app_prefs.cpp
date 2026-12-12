@@ -966,10 +966,14 @@ void SettingsController::PrefsRefreshButton(int index) {
   Button &button = app_.prefsButtons[button_index];
   char msg[64];
   switch (index) {
+  // SEARCH and PRELOAD share their slots with DIM_SCREENS / SCREENS_OFF, so
+  // they must set their own names too.
   case PREFS_BUTTON_PRELOAD:
+    button.SetLabel1(std::string("preload book data"));
     button.SetLabel2("covers and metadata >");
     break;
   case PREFS_BUTTON_SEARCH:
+    button.SetLabel1(std::string("search"));
     button.SetLabel2(is_book_ctx ? "word or phrase >" : "name, title or author >");
     break;
   case PREFS_BUTTON_FONT_CONFIG:
