@@ -57,4 +57,13 @@ class Controller {
   uint32_t saved_[2];
 };
 
+// ARM-only platform glue (source/app/screen_idle_lcd.cpp).
+LcdOps MakeGspLcdOps();
+// gspLcdInit + creates the single Controller. Instance() stays nullptr if
+// gspLcdInit fails; callers treat nullptr as "feature off".
+void InitPlatform();
+// Restore() then gspLcdExit().
+void ExitPlatform();
+Controller *Instance();
+
 }  // namespace screen_idle

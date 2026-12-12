@@ -10,6 +10,7 @@
 
 #include "app/app.h"
 #include "app/reader_controller.h"
+#include "app/screen_idle_controller.h"
 #include "app/library_controller.h"
 #include "settings/prefs.h"
 
@@ -25,6 +26,8 @@ void App::PrepareForShutdown()
   if (lifecycle_state_.IsShutdownPrepared())
     return;
   lifecycle_state_.MarkShutdownPrepared();
+  if (screen_idle::Controller *idle = screen_idle::Instance())
+    idle->Restore();
 
 #ifdef DSLIBRIS_DEBUG
   DBG_LOGF(this,
@@ -110,13 +113,22 @@ void App::HandleAppletHook(APT_HookType hook)
     EndReadingSession();
     OnReaderAppletSuspendRequested();
     lifecycle_state_.SetSuspendHandled(true);
+    // LCD calls only: no SD access or drawing in the hook.
+    if (screen_idle::Controller *idle = screen_idle::Instance())
+      idle->Restore();
     break;
   case APTHOOK_ONRESTORE:
   case APTHOOK_ONWAKEUP:
     lifecycle_state_.SetSuspended(false);
     lifecycle_state_.SetResumePending(true);
+    if (screen_idle::Controller *idle = screen_idle::Instance()) {
+      idle->Restore();
+      idle->ResetTimer(osGetTime());
+    }
     break;
   case APTHOOK_ONEXIT:
+    if (screen_idle::Controller *idle = screen_idle::Instance())
+      idle->Restore();
     // Persist preferences in PrepareForShutdown after aptMainLoop returns.
     lifecycle_state_.SetExitRequested(true);
     break;
