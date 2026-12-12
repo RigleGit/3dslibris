@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "shared/color_utils.h"
+#include "shared/orientation_utils.h"
 #include "shared/screen_dimensions.h"
 #include "ui/text.h"
 
@@ -119,6 +120,56 @@ Action HandleInput(const FrameInput &in, Scroll *scroll, TouchState *touch,
   return kNone;
 }
 
+namespace {
+
+struct DirBits {
+  uint32_t up, down, left, right;
+};
+
+// Rotates one group of direction bits (D-pad or Circle Pad) from physical to
+// logical directions. Matches LibraryController::browser_handleevent's
+// map_grid_nav.
+uint32_t RotateDirs(uint32_t keys, const DirBits &b, unsigned char orientation) {
+  const uint32_t mask = b.up | b.down | b.left | b.right;
+  const uint32_t phys = keys & mask;
+  uint32_t out = keys & ~mask;
+  if (orientation_utils::IsTurnedRight(orientation)) {
+    if (phys & b.down) out |= b.left;
+    if (phys & b.up) out |= b.right;
+    if (phys & b.left) out |= b.up;
+    if (phys & b.right) out |= b.down;
+  } else {
+    if (phys & b.down) out |= b.right;
+    if (phys & b.up) out |= b.left;
+    if (phys & b.left) out |= b.down;
+    if (phys & b.right) out |= b.up;
+  }
+  return out;
+}
+
+uint32_t RotateKeys(uint32_t keys, unsigned char orientation) {
+  static const DirBits kDpad = {KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT};
+  static const DirBits kCpad = {KEY_CPAD_UP, KEY_CPAD_DOWN, KEY_CPAD_LEFT,
+                                KEY_CPAD_RIGHT};
+  return RotateDirs(RotateDirs(keys, kDpad, orientation), kCpad, orientation);
+}
+
+} // namespace
+
+FrameInput ToLogicalInput(const FrameInput &in, unsigned char orientation) {
+  if (orientation_utils::IsLandscape(orientation))
+    return in;
+  FrameInput out = in;
+  out.keys_down = RotateKeys(in.keys_down, orientation);
+  out.keys_held = RotateKeys(in.keys_held, orientation);
+  if (in.touch_active) {
+    const touch_map_utils::TouchPoint p = in.MapTouch(orientation);
+    out.touch_raw_x = p.x;
+    out.touch_raw_y = p.y;
+  }
+  return out;
+}
+
 static const int kLineGap = 2;
 
 int LineHeight(Text *ts) {
@@ -152,9 +203,13 @@ void Draw(Text *ts, const std::vector<std::string> &lines,
   for (size_t i = 0; i < lines.size(); ++i)
     text_w = std::max(text_w, ts->GetStringAdvance(lines[i].c_str()));
   const int marker_room = (int)lines.size() > kMaxVisibleRows ? 12 : 0;
-  const int box_w = text_w + pad_x * 2 + marker_room * 2;
+  // A very long unbreakable line must not push the box off screen: clamp the
+  // width so box_x stays >= 0 and the right edge stays on the last column.
+  const int box_w =
+      std::min(text_w + pad_x * 2 + marker_room * 2,
+               screen_dims::kBottomScreenWidthPx - 1);
   const int box_h = count * line_h + (count - 1) * line_gap + pad_y * 2;
-  const int box_x = (screen_dims::kBottomScreenWidthPx - box_w) / 2;
+  const int box_x = std::max(0, (screen_dims::kBottomScreenWidthPx - box_w) / 2);
   const int box_y = (screen_dims::kBottomScreenHeightPx - box_h) / 2;
   ts->FillRect((u16)box_x, (u16)box_y, (u16)(box_x + box_w),
                (u16)(box_y + box_h), kNoticeBg);
@@ -164,12 +219,12 @@ void Draw(Text *ts, const std::vector<std::string> &lines,
   for (int i = 0; i < rows; ++i) {
     const std::string &l = lines[first + i];
     const int w = ts->GetStringAdvance(l.c_str());
-    ts->SetPen((u16)(box_x + (box_w - w) / 2),
+    ts->SetPen((u16)(box_x + std::max(pad_x, (box_w - w) / 2)),
                (u16)(box_y + pad_y + line_h * (i + 1) + line_gap * i));
     ts->PrintString(l.c_str());
   }
   const int fw = ts->GetStringAdvance(kFooter);
-  ts->SetPen((u16)(box_x + (box_w - fw) / 2),
+  ts->SetPen((u16)(box_x + std::max(pad_x, (box_w - fw) / 2)),
              (u16)(box_y + pad_y + line_h * count + line_gap * (count - 1)));
   ts->PrintString(kFooter);
 

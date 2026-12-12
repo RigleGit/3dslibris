@@ -1,6 +1,8 @@
 #include "ui/notice_popup.h"
 #include "ui/notice_queue.h"
 #include "app/version.h"
+#include "shared/orientation_utils.h"
+#include "shared/screen_dimensions.h"
 
 #include <3ds.h>
 
@@ -120,17 +122,17 @@ static void TestDrawPrintsVisibleWindowAndFooter() {
   u16 buf[1];
   ts.screenright = buf;
   std::vector<std::string> lines;
-  for (int i = 0; i < 12; ++i)
+  for (int i = 0; i < 14; ++i)
     lines.push_back("line" + std::to_string(i));
   Scroll s;
-  s.Reset(12, kMaxVisibleRows);
+  s.Reset(14, kMaxVisibleRows);
   s.By(2);
   Draw(&ts, lines, s);
   test::ExpectFalse("line0 hidden", Printed(ts, "line0"));
   test::ExpectFalse("line1 hidden", Printed(ts, "line1"));
   test::ExpectTrue("line2 shown", Printed(ts, "line2"));
-  test::ExpectTrue("line10 shown", Printed(ts, "line10"));
-  test::ExpectFalse("line11 hidden", Printed(ts, "line11"));
+  test::ExpectTrue("line12 shown", Printed(ts, "line12"));
+  test::ExpectFalse("line13 hidden", Printed(ts, "line13"));
   test::ExpectTrue("footer", Printed(ts, "Tap or press A to close"));
 }
 
@@ -170,6 +172,130 @@ static void TestLineHeightMatchesDrawPitch() {
   test::ExpectEq("pitch", notice_popup::LineHeight(&ts), 11 + 2);
 }
 
+static void TestMaxVisibleRows() {
+  test::ExpectEq("rows", kMaxVisibleRows, 11);
+}
+
+static void TestReleaseNotesFitWithoutScrolling() {
+  // Approximate the 11 px browser font at ~6 px per byte, wrapped to the
+  // width LibraryController::EnsureNoticeWrapped uses.
+  std::vector<std::string> l = Wrap(
+      RELEASE_NOTES_SHORT, screen_dims::kBottomScreenWidthPx - 24 - 12 - 24,
+      Measure, nullptr);
+  test::ExpectTrue("fits", (int)l.size() <= kMaxVisibleRows);
+}
+
+static void TestDrawClampsWideBoxToScreen() {
+  Text ts;
+  ts.capture_rendered_text = true;
+  ts.string_advance_per_byte = 6;
+  u16 buf[1];
+  ts.screenright = buf;
+  std::vector<std::string> lines;
+  lines.push_back(std::string(120, 'W')); // 720 px, unbreakable
+  Scroll s;
+  s.Reset(1, kMaxVisibleRows);
+  Draw(&ts, lines, s);
+  test::ExpectTrue("box drawn", !ts.filled_rects.empty());
+  const Text::FilledRect &r = ts.filled_rects.front();
+  test::ExpectTrue("x0 on screen", r.x0 >= 0);
+  test::ExpectTrue("x1 on screen",
+                   r.x1 <= screen_dims::kBottomScreenWidthPx - 1);
+  test::ExpectTrue("x0 < x1", r.x0 < r.x1);
+}
+
+// Drives a full press-drag-release through the logical mapping. The library
+// is drawn turned, so a logical vertical drag moves along raw x.
+static Action DragLogicalUp(unsigned char orientation, Scroll *s) {
+  TouchState t;
+  const int lh = 10;
+  Action last = kNone;
+  for (int step = 0; step <= 6; ++step) {
+    // Logical y goes 200 -> 140 (finger moves up the logical page).
+    const int ly = 200 - step * 10, lx = 120;
+    int raw_x, raw_y;
+    if (orientation_utils::IsTurnedRight(orientation)) {
+      raw_x = ly;          // logical y = raw_x
+      raw_y = 239 - lx;    // logical x = 239 - raw_y
+    } else {
+      raw_x = 319 - ly;    // logical y = 319 - raw_x
+      raw_y = lx;          // logical x = raw_y
+    }
+    FrameInput raw(0, 0, true, raw_x, raw_y, 0);
+    Action a = HandleInput(ToLogicalInput(raw, orientation), s, &t, lh);
+    if (a == kClose) return kClose;
+    if (a == kScrolled) last = a;
+  }
+  FrameInput up;
+  Action a = HandleInput(ToLogicalInput(up, orientation), s, &t, lh);
+  return a == kClose ? kClose : last;
+}
+
+static void TestTurnedDragScrollsAndDoesNotClose() {
+  const unsigned char orients[] = {orientation_utils::ORIENT_TURNED_LEFT,
+                                   orientation_utils::ORIENT_TURNED_RIGHT};
+  for (unsigned char o : orients) {
+    Scroll s;
+    s.Reset(30, kMaxVisibleRows);
+    test::ExpectEq("drag scrolls", DragLogicalUp(o, &s), kScrolled);
+    test::ExpectTrue("moved down", s.first > 0);
+  }
+}
+
+static void TestTurnedTouchUsesLogicalY() {
+  FrameInput raw(0, 0, true, 100, 30, 0);
+  FrameInput l = ToLogicalInput(raw, orientation_utils::ORIENT_TURNED_LEFT);
+  test::ExpectEq("tl x", l.touch_raw_x, 30);
+  test::ExpectEq("tl y", l.touch_raw_y, 219);
+  l = ToLogicalInput(raw, orientation_utils::ORIENT_TURNED_RIGHT);
+  test::ExpectEq("tr x", l.touch_raw_x, 209);
+  test::ExpectEq("tr y", l.touch_raw_y, 100);
+  l = ToLogicalInput(raw, orientation_utils::ORIENT_LANDSCAPE);
+  test::ExpectEq("ls x", l.touch_raw_x, 100);
+  test::ExpectEq("ls y", l.touch_raw_y, 30);
+}
+
+static void TestTurnedDpadMatchesGridNav() {
+  // Same rotation as LibraryController's map_grid_nav.
+  const unsigned char tl = orientation_utils::ORIENT_TURNED_LEFT;
+  const unsigned char tr = orientation_utils::ORIENT_TURNED_RIGHT;
+  const unsigned char ls = orientation_utils::ORIENT_LANDSCAPE;
+  FrameInput in;
+  in.keys_down = KEY_DRIGHT;
+  test::ExpectEqU("tl right=up", ToLogicalInput(in, tl).keys_down, KEY_DUP);
+  in.keys_down = KEY_DLEFT;
+  test::ExpectEqU("tl left=down", ToLogicalInput(in, tl).keys_down, KEY_DDOWN);
+  in.keys_down = KEY_DDOWN;
+  test::ExpectEqU("tl down=right", ToLogicalInput(in, tl).keys_down,
+                  KEY_DRIGHT);
+  in.keys_down = KEY_CPAD_RIGHT;
+  test::ExpectEqU("tl cpad right=up", ToLogicalInput(in, tl).keys_down,
+                  KEY_CPAD_UP);
+  in.keys_down = KEY_DLEFT;
+  test::ExpectEqU("tr left=up", ToLogicalInput(in, tr).keys_down, KEY_DUP);
+  in.keys_down = KEY_DRIGHT;
+  test::ExpectEqU("tr right=down", ToLogicalInput(in, tr).keys_down,
+                  KEY_DDOWN);
+  in.keys_down = KEY_CPAD_LEFT;
+  test::ExpectEqU("tr cpad left=up", ToLogicalInput(in, tr).keys_down,
+                  KEY_CPAD_UP);
+  in.keys_down = KEY_DDOWN | KEY_A;
+  test::ExpectEqU("ls identity", ToLogicalInput(in, ls).keys_down,
+                  KEY_DDOWN | KEY_A);
+  in.keys_down = KEY_A | KEY_B;
+  test::ExpectEqU("tl keeps A/B", ToLogicalInput(in, tl).keys_down,
+                  KEY_A | KEY_B);
+
+  // Turned left: physical D-pad left is logical down, so it scrolls.
+  Scroll s;
+  TouchState t;
+  s.Reset(30, kMaxVisibleRows);
+  in.keys_down = KEY_DLEFT;
+  test::ExpectEq("tl left scrolls", HandleInput(ToLogicalInput(in, tl), &s,
+                                                &t, 10), kScrolled);
+  test::ExpectEq("first1", s.first, 1);
+}
+
 int main() {
   TestQueueSdBeforeNotes();
   TestNotesShownWhenAbsentOrOlder();
@@ -182,6 +308,12 @@ int main() {
   TestDpadAndCpad();
   TestAAndBClose();
   TestDragScrollsTapCloses();
+  TestMaxVisibleRows();
+  TestReleaseNotesFitWithoutScrolling();
+  TestDrawClampsWideBoxToScreen();
+  TestTurnedDragScrollsAndDoesNotClose();
+  TestTurnedTouchUsesLogicalY();
+  TestTurnedDpadMatchesGridNav();
   printf("test_notice_popup: OK\n");
   return 0;
 }

@@ -33,10 +33,20 @@ struct TouchState {
 
 enum Action { kNone, kScrolled, kClose };
 
+// HandleInput works on logical input: up/down and touch_raw_y follow the
+// drawn page. Callers whose screen is drawn turned convert raw input first
+// with ToLogicalInput.
 Action HandleInput(const FrameInput &in, Scroll *scroll, TouchState *touch,
                    int line_h);
 
-const int kMaxVisibleRows = 9;
+// Maps raw input to the logical axes of a screen drawn in `orientation`:
+// touch_raw_x/y become logical x/y (touch_map_utils::MapRawTouch), and D-pad
+// and Circle Pad direction bits are rotated like the library grid navigation
+// (turned left: physical right = up; turned right: physical left = up).
+// Landscape is unchanged. Other key bits are kept.
+FrameInput ToLogicalInput(const FrameInput &in, unsigned char orientation);
+
+const int kMaxVisibleRows = 11;
 
 // Row pitch used by Draw (sets TEXT_STYLE_BROWSER at 11 px): glyph height plus
 // the line gap. Pass this to HandleInput as line_h.

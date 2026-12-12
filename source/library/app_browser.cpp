@@ -220,12 +220,14 @@ void LibraryController::browser_handleevent(const FrameInput &input) {
   }
 
   // Notices (SD card, release notes) are modal: A/B or a tap closes the
-  // current one, D-pad/drag scrolls.
+  // current one, D-pad/drag scrolls. The library is drawn turned, so map raw
+  // touch and directions onto the popup's logical axes first.
   if (notice_queue::HasPending()) {
     std::string text;
     const notice_queue::Kind kind = notice_queue::Current(&text);
     EnsureNoticeWrapped(kind, text);
-    FrameInput notice_input = input;
+    FrameInput notice_input =
+        notice_popup::ToLogicalInput(input, app_.render_orientation);
     if (input.keys_down & (app_.key.a | app_.key.b))
       notice_input.keys_down |= KEY_A;
     const notice_popup::Action action = notice_popup::HandleInput(
@@ -564,7 +566,7 @@ void LibraryController::EnsureNoticeWrapped(notice_queue::Kind kind,
       text, screen_dims::kBottomScreenWidthPx - 24 - 12 - 24, MeasureNoticeText,
       app_.ts.get());
   notice_scroll_.Reset((int)notice_lines_.size(),
-                          notice_popup::kMaxVisibleRows);
+                       notice_popup::kMaxVisibleRows);
   notice_touch_ = notice_popup::TouchState();
 }
 

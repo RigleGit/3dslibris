@@ -66,7 +66,13 @@ public:
   FT_Face GetFace(u8) { return nullptr; }
   bool PrewarmGlyph(u32, FT_Face) { return false; }
   void SetPixelSize(u8 size) { pixelsize = (int)size; }
-  int GetStringAdvance(const char *) { return 0; }
+  // 0 by default; tests that measure layout set a per-byte advance.
+  int string_advance_per_byte = 0;
+  int GetStringAdvance(const char *s) {
+    int n = 0;
+    while (s && s[n]) ++n;
+    return n * string_advance_per_byte;
+  }
 
   // Style
   void SetStyle(int) {}
