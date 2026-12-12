@@ -16,6 +16,7 @@
 #include "shared/orientation_utils.h"
 #include "shared/screen_dimensions.h"
 #include "shared/sd_space_monitor.h"
+#include "ui/notice_popup.h"
 
 #include <algorithm>
 #include <dirent.h>
@@ -217,12 +218,24 @@ void LibraryController::browser_handleevent(const FrameInput &input) {
     return;
   }
 
-  // The SD card notice is modal: a tap or A/B closes it, other keys wait.
+  // The SD card notice is modal: A/B or a tap closes it, D-pad/drag scrolls.
   if (sd_space_monitor::PeekPending(NULL)) {
-    if (keys & (KEY_TOUCH | app_.key.a | app_.key.b)) {
+    std::string text;
+    sd_space_monitor::PeekPending(&text);
+    EnsureSdNoticeWrapped(text);
+    FrameInput notice_input = input;
+    if (input.keys_down & (app_.key.a | app_.key.b))
+      notice_input.keys_down |= KEY_A;
+    const notice_popup::Action action = notice_popup::HandleInput(
+        notice_input, &sd_notice_scroll_, &sd_notice_touch_, app_.ts->GetHeight() + 2);
+    if (action == notice_popup::kClose) {
       sd_space_monitor::Dismiss();
+      sd_notice_text_.clear();
       app_.SetBrowserWaitingInputRelease(true);
       app_.SetBrowserLastInteractionMs(input.timestamp_ms);
+      app_.ts->MarkScreenDirty(app_.ts->screenright);
+      app_.SetBrowserDirty(true);
+    } else if (action == notice_popup::kScrolled) {
       app_.ts->MarkScreenDirty(app_.ts->screenright);
       app_.SetBrowserDirty(true);
     }
@@ -526,66 +539,30 @@ void LibraryController::browser_prevpage() {
   }
 }
 
-// Word-wraps the SD card notice into a boxed message centred on the bottom
-// screen, styled like the settings "reopen book" notice, with a close hint.
-void LibraryController::DrawSdNotice(const std::string &text) {
-  static const u16 kNoticeColor = RGB565FromU8(188.0f, 36.0f, 36.0f);
-  static const u16 kNoticeBg = RGB565FromU8(255.0f, 255.0f, 255.0f);
-  const int kMaxLines = 12;
-  const int pad_x = 6, pad_y = 4, line_gap = 2;
-  const int max_text_w = screen_dims::kBottomScreenWidthPx - 24 - pad_x * 2;
-  app_.ts->SetScreen(app_.ts->screenright);
+static int MeasureNoticeText(const char *text, void *ctx) {
+  return static_cast<Text *>(ctx)->GetStringAdvance(text);
+}
+
+// Re-wraps the notice when its text changes and resets scroll and touch state
+// so a stale press cannot close a freshly opened popup.
+void LibraryController::EnsureSdNoticeWrapped(const std::string &text) {
+  if (text == sd_notice_text_ && !sd_notice_lines_.empty())
+    return;
+  sd_notice_text_ = text;
   app_.ts->SetStyle(TEXT_STYLE_BROWSER);
   app_.ts->SetPixelSize(11);
-  std::string lines[kMaxLines];
-  int count = 0;
-  size_t pos = 0;
-  while (pos < text.size() && count < kMaxLines) {
-    std::string line;
-    size_t next = pos;
-    while (next < text.size()) {
-      size_t end = text.find(' ', next);
-      if (end == std::string::npos)
-        end = text.size();
-      const std::string candidate =
-          line.empty() ? text.substr(next, end - next)
-                       : line + " " + text.substr(next, end - next);
-      if (!line.empty() &&
-          app_.ts->GetStringAdvance(candidate.c_str()) >
-              max_text_w)
-        break;
-      line = candidate;
-      next = end < text.size() ? end + 1 : end;
-    }
-    lines[count++] = line;
-    pos = next;
-  }
-  if (count == 0)
-    return;
-  if (count < kMaxLines)
-    lines[count++] = "";
-  if (count < kMaxLines)
-    lines[count++] = "Tap or press A to close";
-  const int line_h = app_.ts->GetHeight();
-  int text_w = 0;
-  for (int i = 0; i < count; ++i)
-    text_w = std::max(text_w, app_.ts->GetStringAdvance(lines[i].c_str()));
-  const int box_w = text_w + pad_x * 2;
-  const int box_h = count * line_h + (count - 1) * line_gap + pad_y * 2;
-  const int box_x = (screen_dims::kBottomScreenWidthPx - box_w) / 2;
-  const int box_y = (screen_dims::kBottomScreenHeightPx - box_h) / 2;
-  app_.ts->FillRect((u16)box_x, (u16)box_y, (u16)(box_x + box_w),
-                    (u16)(box_y + box_h), kNoticeBg);
-  app_.ts->DrawRect((u16)box_x, (u16)box_y, (u16)(box_x + box_w),
-                    (u16)(box_y + box_h), kNoticeColor);
-  app_.ts->SetTextColorOverride(kNoticeColor);
-  for (int i = 0; i < count; ++i) {
-    const int w = app_.ts->GetStringAdvance(lines[i].c_str());
-    app_.ts->SetPen((u16)(box_x + (box_w - w) / 2),
-                    (u16)(box_y + pad_y + line_h * (i + 1) + line_gap * i));
-    app_.ts->PrintString(lines[i].c_str());
-  }
-  app_.ts->ClearTextColorOverride();
+  sd_notice_lines_ = notice_popup::Wrap(
+      text, screen_dims::kBottomScreenWidthPx - 24 - 12 - 24, MeasureNoticeText,
+      app_.ts.get());
+  sd_notice_scroll_.Reset((int)sd_notice_lines_.size(),
+                          notice_popup::kMaxVisibleRows);
+  sd_notice_touch_ = notice_popup::TouchState();
+}
+
+// Draws the SD card notice through the shared scrollable popup.
+void LibraryController::DrawSdNotice(const std::string &text) {
+  EnsureSdNoticeWrapped(text);
+  notice_popup::Draw(app_.ts.get(), sd_notice_lines_, sd_notice_scroll_);
 }
 
 void LibraryController::browser_draw(void) {

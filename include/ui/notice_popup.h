@@ -5,6 +5,8 @@
 
 #include "app/frame_input.h"
 
+class Text;
+
 namespace notice_popup {
 
 typedef int (*MeasureFn)(const char *text, void *ctx);
@@ -33,5 +35,13 @@ enum Action { kNone, kScrolled, kClose };
 
 Action HandleInput(const FrameInput &in, Scroll *scroll, TouchState *touch,
                    int line_h);
+
+const int kMaxVisibleRows = 9;
+
+// Draws the boxed notice on the bottom screen (centred, red on white): the
+// visible window of lines, up/down markers when the text scrolls, and a close
+// hint footer. Uses TEXT_STYLE_BROWSER at 11 px; callers restore the size.
+void Draw(Text *ts, const std::vector<std::string> &lines,
+          const Scroll &scroll);
 
 } // namespace notice_popup

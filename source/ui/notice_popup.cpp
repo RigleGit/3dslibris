@@ -1,6 +1,11 @@
 #include "ui/notice_popup.h"
 
 #include <3ds.h>
+#include <algorithm>
+
+#include "shared/color_utils.h"
+#include "shared/screen_dimensions.h"
+#include "ui/text.h"
 
 namespace notice_popup {
 
@@ -112,6 +117,68 @@ Action HandleInput(const FrameInput &in, Scroll *scroll, TouchState *touch,
     return tap ? kClose : kNone;
   }
   return kNone;
+}
+
+void Draw(Text *ts, const std::vector<std::string> &lines,
+          const Scroll &scroll) {
+  static const u16 kNoticeColor = RGB565FromU8(188.0f, 36.0f, 36.0f);
+  static const u16 kNoticeBg = RGB565FromU8(255.0f, 255.0f, 255.0f);
+  static const char *kFooter = "Tap or press A to close";
+  const int pad_x = 6, pad_y = 4, line_gap = 2;
+  if (lines.empty())
+    return;
+  ts->SetScreen(ts->screenright);
+  ts->SetStyle(TEXT_STYLE_BROWSER);
+  ts->SetPixelSize(11);
+
+  const int first = scroll.first < 0 ? 0 : scroll.first;
+  int last = first + kMaxVisibleRows;
+  if (last > (int)lines.size())
+    last = (int)lines.size();
+  const int rows = last - first;
+  const int count = rows + 2; // blank separator + footer
+  const int line_h = ts->GetHeight();
+
+  // Width follows the whole text so the box does not resize while scrolling.
+  int text_w = ts->GetStringAdvance(kFooter);
+  for (size_t i = 0; i < lines.size(); ++i)
+    text_w = std::max(text_w, ts->GetStringAdvance(lines[i].c_str()));
+  const int marker_room = (int)lines.size() > kMaxVisibleRows ? 12 : 0;
+  const int box_w = text_w + pad_x * 2 + marker_room * 2;
+  const int box_h = count * line_h + (count - 1) * line_gap + pad_y * 2;
+  const int box_x = (screen_dims::kBottomScreenWidthPx - box_w) / 2;
+  const int box_y = (screen_dims::kBottomScreenHeightPx - box_h) / 2;
+  ts->FillRect((u16)box_x, (u16)box_y, (u16)(box_x + box_w),
+               (u16)(box_y + box_h), kNoticeBg);
+  ts->DrawRect((u16)box_x, (u16)box_y, (u16)(box_x + box_w),
+               (u16)(box_y + box_h), kNoticeColor);
+  ts->SetTextColorOverride(kNoticeColor);
+  for (int i = 0; i < rows; ++i) {
+    const std::string &l = lines[first + i];
+    const int w = ts->GetStringAdvance(l.c_str());
+    ts->SetPen((u16)(box_x + (box_w - w) / 2),
+               (u16)(box_y + pad_y + line_h * (i + 1) + line_gap * i));
+    ts->PrintString(l.c_str());
+  }
+  const int fw = ts->GetStringAdvance(kFooter);
+  ts->SetPen((u16)(box_x + (box_w - fw) / 2),
+             (u16)(box_y + pad_y + line_h * count + line_gap * (count - 1)));
+  ts->PrintString(kFooter);
+
+  // Scroll markers sit in the right padding of the first and last rows.
+  const char *up = "\xE2\x96\xB2";
+  const char *down = "\xE2\x96\xBC";
+  if (scroll.CanUp()) {
+    ts->SetPen((u16)(box_x + box_w - pad_x - ts->GetStringAdvance(up)),
+               (u16)(box_y + pad_y + line_h));
+    ts->PrintString(up);
+  }
+  if (scroll.CanDown() && rows > 0) {
+    ts->SetPen((u16)(box_x + box_w - pad_x - ts->GetStringAdvance(down)),
+               (u16)(box_y + pad_y + line_h * rows + line_gap * (rows - 1)));
+    ts->PrintString(down);
+  }
+  ts->ClearTextColorOverride();
 }
 
 } // namespace notice_popup

@@ -3,6 +3,8 @@
 #include <3ds.h>
 
 #include "test_assert.h"
+#include "ui/text.h"
+#include <algorithm>
 
 using namespace notice_popup;
 
@@ -105,7 +107,33 @@ static void TestDragScrollsTapCloses() {
   test::ExpectEq("tap closes", HandleInput(in, &s, &t2, lh), kClose);
 }
 
+static bool Printed(const Text &t, const std::string &v) {
+  return std::find(t.printed_strings.begin(), t.printed_strings.end(), v) !=
+         t.printed_strings.end();
+}
+
+static void TestDrawPrintsVisibleWindowAndFooter() {
+  Text ts;
+  ts.capture_rendered_text = true;
+  u16 buf[1];
+  ts.screenright = buf;
+  std::vector<std::string> lines;
+  for (int i = 0; i < 12; ++i)
+    lines.push_back("line" + std::to_string(i));
+  Scroll s;
+  s.Reset(12, kMaxVisibleRows);
+  s.By(2);
+  Draw(&ts, lines, s);
+  test::ExpectFalse("line0 hidden", Printed(ts, "line0"));
+  test::ExpectFalse("line1 hidden", Printed(ts, "line1"));
+  test::ExpectTrue("line2 shown", Printed(ts, "line2"));
+  test::ExpectTrue("line10 shown", Printed(ts, "line10"));
+  test::ExpectFalse("line11 hidden", Printed(ts, "line11"));
+  test::ExpectTrue("footer", Printed(ts, "Tap or press A to close"));
+}
+
 int main() {
+  TestDrawPrintsVisibleWindowAndFooter();
   TestWrapNewlinesAndWidth();
   TestWrapLongWord();
   TestScrollClamps();
