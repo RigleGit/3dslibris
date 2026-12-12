@@ -1,0 +1,60 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "app/frame_input.h"
+
+namespace screen_idle {
+
+// Abstraction over the LCD service so the state machine is host-testable.
+// All functions return true on success.
+struct LcdOps {
+  bool (*get_brightness)(uint32_t screen, uint32_t *raw, void *ctx);
+  bool (*set_brightness)(uint32_t screen, uint32_t raw, void *ctx);
+  bool (*set_backlight)(uint32_t screen, bool on, void *ctx);
+  void *ctx;
+};
+
+enum State { kActive, kDimmed, kOff };
+
+// GSPLCD_SCREEN_TOP / GSPLCD_SCREEN_BOTTOM values.
+const uint32_t kScreenTop = 1;
+const uint32_t kScreenBottom = 2;
+
+// Raw brightness used while dimmed. Task 5's console check may adjust it.
+const uint32_t kDimRaw = 0x10;
+
+class Controller {
+ public:
+  explicit Controller(const LcdOps &ops);
+
+  // 0 = Off. Restores the screens first if currently dimmed or off.
+  void Configure(uint8_t dim_minutes, uint8_t off_minutes);
+
+  // Returns an empty FrameInput while swallowing the input that woke the
+  // screens (until the first frame without activity).
+  FrameInput Filter(const FrameInput &in);
+
+  // Back to Active with backlights on and saved brightness; no-op if Active.
+  void Restore();
+
+  void ResetTimer(uint64_t now_ms);
+  State state() const { return state_; }
+
+ private:
+  void EnterDim();
+  void EnterOff();
+
+  LcdOps ops_;
+  State state_;
+  uint8_t dim_min_;
+  uint8_t off_min_;
+  bool timer_started_;
+  uint64_t last_activity_ms_;
+  bool swallowing_;
+  bool dim_tried_;
+  bool saved_valid_;
+  uint32_t saved_[2];
+};
+
+}  // namespace screen_idle
