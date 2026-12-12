@@ -35,8 +35,10 @@ void Controller::EnterDim() {
   saved_[0] = top;
   saved_[1] = bottom;
   saved_valid_ = true;
-  ops_.set_brightness(kScreenTop, kDimRaw, ops_.ctx);
-  ops_.set_brightness(kScreenBottom, kDimRaw, ops_.ctx);
+  // Never brighten a screen that is already below the dim level.
+  ops_.set_brightness(kScreenTop, top < kDimRaw ? top : kDimRaw, ops_.ctx);
+  ops_.set_brightness(kScreenBottom, bottom < kDimRaw ? bottom : kDimRaw,
+                      ops_.ctx);
   state_ = kDimmed;
 }
 
@@ -65,13 +67,14 @@ FrameInput Controller::Filter(const FrameInput &in) {
   const uint64_t now = in.timestamp_ms;
   if (!timer_started_) ResetTimer(now);
 
+  const FrameInput swallowed(0, 0, false, 0, 0, now);
   const bool activity = in.keys_down != 0 || in.keys_held != 0 || in.touch_active;
 
   if (swallowing_) {
-    if (activity) return FrameInput();
+    if (activity) return swallowed;
     swallowing_ = false;
     ResetTimer(now);
-    return FrameInput();
+    return swallowed;
   }
 
   if (activity) {
@@ -79,7 +82,7 @@ FrameInput Controller::Filter(const FrameInput &in) {
       Restore();
       swallowing_ = true;
       ResetTimer(now);
-      return FrameInput();
+      return swallowed;
     }
     ResetTimer(now);
     return in;

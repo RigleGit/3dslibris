@@ -21,7 +21,7 @@ enum State { kActive, kDimmed, kOff };
 const uint32_t kScreenTop = 1;
 const uint32_t kScreenBottom = 2;
 
-// Raw brightness used while dimmed. Task 5's console check may adjust it.
+// Raw brightness used while dimmed (capped: a dimmer saved level is kept). Task 5's console check may adjust it.
 const uint32_t kDimRaw = 0x10;
 
 class Controller {
@@ -31,7 +31,7 @@ class Controller {
   // 0 = Off. Restores the screens first if currently dimmed or off.
   void Configure(uint8_t dim_minutes, uint8_t off_minutes);
 
-  // Returns an empty FrameInput while swallowing the input that woke the
+  // Returns an empty FrameInput (timestamp kept) while swallowing the input that woke the
   // screens (until the first frame without activity).
   FrameInput Filter(const FrameInput &in);
 
@@ -40,6 +40,9 @@ class Controller {
 
   void ResetTimer(uint64_t now_ms);
   State state() const { return state_; }
+  // True when the screens are Active and no wake input is being swallowed.
+  // Code that reads input outside Filter (analog pan) must check this.
+  bool AcceptsInput() const { return state_ == kActive && !swallowing_; }
 
  private:
   void EnterDim();
@@ -65,5 +68,13 @@ void InitPlatform();
 // Restore() then gspLcdExit().
 void ExitPlatform();
 Controller *Instance();
+
+// Circle Pad / C-Stick positions are read directly, outside Filter: gate them
+// with this so analog input neither pans while dimmed/off nor while the wake
+// input is being swallowed. True when the feature is off (no Instance).
+inline bool AcceptsAnalogInput() {
+  Controller *c = Instance();
+  return !c || c->AcceptsInput();
+}
 
 }  // namespace screen_idle

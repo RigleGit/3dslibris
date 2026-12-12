@@ -223,6 +223,53 @@ static void TestConfigureWhileDimmedRestores() {
   test::ExpectStrEq("log", f.log.c_str(), "B1=40;B2=50;");
 }
 
+static void TestSwallowedFramesKeepTimestamp() {
+  Fake f;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  const uint64_t t = 3 * kMin + 100;
+  FrameInput r = c.Filter(At(t, 1, 1));
+  test::ExpectTrue("wake swallowed", Empty(r));
+  test::ExpectTrue("wake ts", r.timestamp_ms == t);
+  r = c.Filter(At(t + 16, 0, 1));
+  test::ExpectTrue("held swallowed", Empty(r));
+  test::ExpectTrue("held ts", r.timestamp_ms == t + 16);
+  r = c.Filter(At(t + 32));
+  test::ExpectTrue("release swallowed", Empty(r));
+  test::ExpectTrue("release ts", r.timestamp_ms == t + 32);
+}
+
+static void TestAcceptsInput() {
+  Fake f;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  test::ExpectTrue("active accepts", c.AcceptsInput());
+  c.Filter(At(3 * kMin));
+  test::ExpectFalse("dimmed rejects", c.AcceptsInput());
+  c.Filter(At(3 * kMin + 1, 1, 1));
+  test::ExpectFalse("swallowing rejects", c.AcceptsInput());
+  c.Filter(At(3 * kMin + 2));
+  test::ExpectTrue("after release accepts", c.AcceptsInput());
+  c.Filter(At(20 * kMin));
+  test::ExpectEq("off", c.state(), kOff);
+  test::ExpectFalse("off rejects", c.AcceptsInput());
+}
+
+static void TestDimNeverBrightens() {
+  Fake f;
+  f.bright[1] = 8;
+  f.bright[2] = 0x40;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  test::ExpectEq("dimmed", c.state(), kDimmed);
+  test::ExpectStrEq("log", f.log.c_str(), "B1=8;B2=10;");
+  f.log.clear();
+  c.Restore();
+  test::ExpectStrEq("restore", f.log.c_str(), "B1=8;B2=40;");
+}
+
 int main() {
   TestDimsAfterThreeMinutes();
   TestOffAfterTenMinutes();
@@ -238,6 +285,9 @@ int main() {
   TestGetBrightnessFailureSkipsDim();
   TestResetTimerAfterResume();
   TestConfigureWhileDimmedRestores();
+  TestSwallowedFramesKeepTimestamp();
+  TestAcceptsInput();
+  TestDimNeverBrightens();
   printf("test_screen_idle_controller: OK\n");
   return 0;
 }
