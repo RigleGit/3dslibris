@@ -16,4 +16,4 @@ p.joinpath('pad_helpers.inc').write_text(f'#line {line} "{source}"\n' + s[start:
 
 PY
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/reader/fixed_layout_reader_input.cpp" "bool HandleInBook(" > "$TASK_TMP/pad_handler.inc"
-build_test test_fixed_layout_pad_release -- -I"$TASK_TMP" -I"$ROOT/include" "$ROOT/tests/test_fixed_layout_pad_release.cpp" "$ROOT/source/reader/fixed_layout_input_utils.cpp" "$ROOT/source/formats/common/pdf_view_utils.cpp"
+build_test test_fixed_layout_pad_release -- -I"$TASK_TMP" -I"$ROOT/include" "$ROOT/tests/test_fixed_layout_pad_release.cpp" "$ROOT/source/reader/fixed_layout_input_utils.cpp" "$ROOT/source/formats/common/pdf_view_utils.cpp" "$ROOT/source/app/screen_idle_controller.cpp"

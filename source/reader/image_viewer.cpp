@@ -2,6 +2,7 @@
 #include "reader/image_viewer_session.h"
 #include "reader/image_view_utils.h"
 #include "app/app.h"
+#include "app/screen_idle_controller.h"
 #include "book/book.h"
 #include "book/page.h"
 #include "formats/common/fixed_layout_blit_utils.h"
@@ -617,6 +618,8 @@ void ReaderController::RunImageViewerFrame(const FrameInput &input) {
   }
   circlePosition circle{};
   hidCircleRead(&circle);
+  if (!screen_idle::AcceptsAnalogInput())
+    circle.dx = circle.dy = 0; // sticks bypass the idle filter
   float x = std::abs(circle.dx) > 15 ? circle.dx * 0.0003f : 0;
   float y = std::abs(circle.dy) > 15 ? -circle.dy * 0.0003f : 0;
   const u32 dpad_pan = held & ~dpad_exit;

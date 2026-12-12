@@ -2,6 +2,7 @@
 #include "reader/image_viewer_session.h"
 #include "reader/image_view_utils.h"
 #include "app/frame_input.h"
+#include "app/screen_idle_controller.h"
 #include "app/app_mode.h"
 #include "formats/common/fixed_layout_screen_constants.h"
 #include "shared/orientation_utils.h"
