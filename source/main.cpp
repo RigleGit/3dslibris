@@ -22,7 +22,6 @@
 
 #include <3ds.h>
 
-#include "app/screen_idle_controller.h"
 #include <dirent.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -31,6 +30,7 @@
 #include <time.h>
 
 #include "app/app.h"
+#include "app/screen_idle_controller.h"
 #include "shared/boot_trace.h"
 #include "shared/debug_log.h"
 #include "shared/path_constants.h"
