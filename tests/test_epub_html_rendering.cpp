@@ -1919,6 +1919,62 @@ void TestJustifiedLineWithLargeSlackReachesRightEdge() {
               tc.text.LogicalWidth() - tc.text.margin.right - 2);
 }
 
+// Regression (#197): moving "pantalla" to the second line on a narrow screen
+// reduces its oversized word gap without adding a line.
+void TestCompleteJustifiedParagraphBalancesWordGaps() {
+  const std::string html =
+      "<html><body><p style=\"text-align:justify\">la lectura en una pantalla "
+      "estrecha puede transformarse en una aventura</p></body></html>";
+  for (bool coalesce : {false, true}) {
+    TestCtx tc;
+    tc.paragraph_spacing = 0;
+    tc.text.display.width = 240;
+    tc.text.SetPixelSize(14);
+    tc.text.capture_rendered_text = true;
+    std::vector<u16> left(400 * 400), right(400 * 400);
+    tc.text.screenleft = left.data();
+    tc.text.screenright = right.data();
+    Book book(tc.ctx);
+    parsedata_t p = MakeParseData(tc, book);
+    p.coalesce_text_segments = coalesce;
+    ExpectTrue("balance: parse ok",
+               xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p)).ok);
+    ExpectIntEq("balance: one page", book.GetPageCount(), 1);
+    book.GetPage(0)->Draw(&tc.text);
+
+    std::vector<std::string> lines;
+    int widest_extra = 0;
+    const Text::RenderedGlyph *prev = nullptr;
+    for (const Text::RenderedGlyph &g : tc.text.rendered_glyphs) {
+      if (!prev || g.y != prev->y || g.screen != prev->screen) {
+        lines.push_back(std::string());
+      } else if (prev->codepoint == ' ' && g.codepoint != ' ') {
+        const int extra = g.x - prev->x - prev->width;
+        if (extra > widest_extra)
+          widest_extra = extra;
+      }
+      if (!lines.back().empty() || g.codepoint != ' ')
+        lines.back() += static_cast<char>(g.codepoint);
+      prev = &g;
+    }
+    for (std::string &line : lines)
+      line.erase(line.find_last_not_of(' ') + 1);
+
+    const std::vector<std::string> expected = coalesce
+        ? std::vector<std::string>{"la lectura en una", "pantalla estrecha puede",
+                                   "transformarse en una", "aventura"}
+        : std::vector<std::string>{"la lectura en una pantalla", "estrecha puede",
+                                   "transformarse en una", "aventura"};
+    ExpectTrue(coalesce ? "balance: complete paragraph's visual line breaks"
+                        : "balance: streamed paragraph's visual line breaks",
+               lines == expected);
+    // At 8 px per glyph, the streamed second line has one 102 px stretch.
+    // With balanced lines, the third line has the widest stretch (27 px).
+    ExpectIntEq("balance: widest added space", widest_extra,
+                coalesce ? 27 : 102);
+  }
+}
+
 // Plain <sup> (script flag before FONT_SIZE) and a stray OFF must not leak.
 void TestScriptTokensStayBalanced() {
   TestCtx tc;
@@ -2186,6 +2242,7 @@ void TestFootnoteReferenceMarkedAndExtracted() {
 int main() {
   TestNestedPublisherMarginsAreCapped();
   TestJustifiedLineWithLargeSlackReachesRightEdge();
+  TestCompleteJustifiedParagraphBalancesWordGaps();
   TestFootnoteReferenceMarkedAndExtracted();
   TestParagraphsNeverLeaveWidowsOrOrphans();
   TestFootnoteSuperscriptClassRestoresSize();

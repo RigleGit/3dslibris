@@ -1,4 +1,5 @@
 #include "book/book_xml_text_emit.h"
+#include "book/book_xml_justify_plan.h"
 
 #include "shared/debug_log.h"
 #include "shared/text_token_constants.h"
@@ -110,21 +111,12 @@ bool IsHyphenationLetter(uint32_t cp) {
   }
 }
 
-// Picks where to split the word run[start, end) so that the prefix plus a
-// hyphen still fits on the current line. Returns the exclusive end of the
-// prefix (> start), or 0 when the word cannot or should not be hyphenated.
-// `patterns` may be null: then only the book's own U+00AD break the word.
-// Rules: word of >= hyphen_min_word letters, letters only (leading/trailing
-// punctuation is ignored, digits/URL characters inside disable it), at most
-// hyphen_max_streak hyphenated lines in a row, longest fitting prefix wins.
-size_t FindHyphenationBreak(
-    int pen_x, int streak,
-    const std::vector<text_layout_utils::ShapedGlyph> &run,
-    size_t start, size_t end, const FlowEmitMetrics &metrics,
-    const LineLimits &limits, const hyphenation::Hyphenator *patterns,
-    int *prefix_px) {
-  if (metrics.hyphen_advance <= 0 || streak >= metrics.hyphen_max_streak)
-    return 0;
+// Keep editorial soft hyphens and dictionary eligibility identical in both
+// the greedy and paragraph-wide paths. The mask covers the letter core only.
+size_t WordBreakMask(
+    const std::vector<text_layout_utils::ShapedGlyph> &run, size_t start,
+    size_t end, const FlowEmitMetrics &metrics,
+    const hyphenation::Hyphenator *patterns, uint8_t *breaks, size_t *offset) {
   if (end <= start || end > run.size())
     return 0;
   size_t core_start = start, core_end = end;
@@ -139,7 +131,7 @@ size_t FindHyphenationBreak(
       n > hyphenation::Hyphenator::kMaxWordLength)
     return 0;
   uint32_t cps[hyphenation::Hyphenator::kMaxWordLength];
-  uint8_t breaks[hyphenation::Hyphenator::kMaxWordLength];
+  *offset = core_start - start;
   bool has_shy = false;
   size_t letters = 0;
   for (size_t i = 0; i < n; i++) {
@@ -160,10 +152,53 @@ size_t FindHyphenationBreak(
   } else if (!patterns || !patterns->Hyphenate(cps, n, breaks)) {
     return 0;
   }
+  return n;
+}
+
+} // namespace
+
+size_t CollectHyphenationBreaks(
+    const std::vector<text_layout_utils::ShapedGlyph> &run, size_t start,
+    size_t end, const FlowEmitMetrics &metrics, uint8_t *breaks) {
+  size_t offset = 0;
+  const size_t n = WordBreakMask(run, start, end, metrics, metrics.hyphenator,
+                                 breaks, &offset);
+  if (!n)
+    return 0;
+  size_t count = 0;
+  for (size_t i = n; i-- > 0;) {
+    breaks[offset + i] = breaks[i];
+    count += breaks[i] != 0;
+  }
+  std::fill(breaks, breaks + offset, 0);
+  return count;
+}
+
+namespace {
+
+// Picks where to split the word run[start, end) so that the prefix plus a
+// hyphen still fits on the current line. Returns the exclusive end of the
+// prefix (> start), or 0 when the word cannot or should not be hyphenated.
+// `patterns` may be null: then only the book's own U+00AD break the word.
+// Rules: word of >= hyphen_min_word letters, letters only (leading/trailing
+// punctuation is ignored, digits/URL characters inside disable it), at most
+// hyphen_max_streak hyphenated lines in a row, longest fitting prefix wins.
+size_t FindHyphenationBreak(
+    int pen_x, int streak,
+    const std::vector<text_layout_utils::ShapedGlyph> &run,
+    size_t start, size_t end, const FlowEmitMetrics &metrics,
+    const LineLimits &limits, const hyphenation::Hyphenator *patterns,
+    int *prefix_px) {
+  if (metrics.hyphen_advance <= 0 || streak >= metrics.hyphen_max_streak)
+    return 0;
+  uint8_t breaks[hyphenation::Hyphenator::kMaxWordLength];
+  size_t offset = 0;
+  const size_t n = WordBreakMask(run, start, end, metrics, patterns, breaks,
+                                 &offset);
   for (size_t i = n; i-- > 0;) {
     if (!breaks[i])
       continue;
-    const size_t prefix_end = core_start + i + 1;
+    const size_t prefix_end = start + offset + i + 1;
     const int px =
         text_layout_utils::MeasureTextRun(run, start, prefix_end);
     if (pen_x + px + metrics.hyphen_advance < limits.right_edge) {
@@ -558,6 +593,16 @@ void EmitFlowedShapedText(
   }
 
   LineLimits limits = ResolveLineLimits(p, metrics);
+  // Plans preserve the greedy line count, so the existing widow simulation
+  // and its forced screen break remain valid.
+  JustifyPlan plan;
+  if (!has_rtl && p->in_paragraph && p->paragraph_text_complete &&
+      !p->paragraph_has_content && !p->linebegan && metrics.hyphen_advance > 0 &&
+      (!metrics.per_screen_valid ||
+       metrics.screen_width_by_screen[0] == metrics.screen_width_by_screen[1]) &&
+      ActiveBlockIsJustified(p))
+    BuildJustifyPlan(run, metrics, limits.right_edge, &plan);
+  size_t next_line = 0;
   size_t unit_index = 0;
   if (!p->linebegan)
     p->hyphen_streak = 0; // fresh line: a new paragraph or after a break
@@ -744,7 +789,13 @@ void EmitFlowedShapedText(
                      ? (p->pen.x - metrics.spaceadvance)
                      : metrics.margin_left;
     }
-    const bool need_wrap =
+    const size_t planned =
+        next_line < plan.count ? plan.breaks[next_line] : run.size();
+    const bool split_word = planned > unit_index && planned < segment_end_index;
+    const bool break_before = planned == unit_index;
+    if (break_before || split_word)
+      ++next_line;
+    const bool need_wrap = break_before || split_word ||
         ((p->pen.x + advance) >= limits.right_edge &&
          !(p->linebegan && attached_closing_punctuation));
 #if defined(DSLIBRIS_DEBUG) && EPUB_LINE_TRACE
@@ -755,12 +806,18 @@ void EmitFlowedShapedText(
     const int segment_y_before = p->pen.y;
     const int segment_x_before = p->pen.x;
 #endif
-    if (need_wrap && p->linebegan && metrics.hyphen_advance > 0) {
-      // The word does not fit: try to fill the line with a hyphenated prefix.
+    if (need_wrap && !break_before && p->linebegan &&
+        metrics.hyphen_advance > 0) {
+      // Planned cuts may deliberately use an earlier legal prefix.
       int prefix_px = 0;
-      const size_t prefix_end = FindHyphenationBreak(
-          p->pen.x, p->hyphen_streak, run, unit_index, segment_end_index, metrics, limits,
-          ActiveBlockIsJustified(p) ? metrics.hyphenator : NULL, &prefix_px);
+      size_t prefix_end = planned;
+      if (split_word)
+        prefix_px = text_layout_utils::MeasureTextRun(run, unit_index, planned);
+      else
+        prefix_end = FindHyphenationBreak(
+            p->pen.x, p->hyphen_streak, run, unit_index, segment_end_index,
+            metrics, limits, ActiveBlockIsJustified(p) ? metrics.hyphenator : NULL,
+            &prefix_px);
       if (prefix_end > unit_index && segment.width <= limits.max_line_width) {
         AppendShapedCodepoints(p, run, unit_index, prefix_end,
                                !metrics.text_already_transformed);

@@ -835,9 +835,12 @@ std::vector<std::string> BufferLines(const parsedata_t &p) {
 
 void EmitHyph(parsedata_t *p, const char *text, int width, bool justified,
               const hyphenation::Hyphenator *hy,
-              int (*measure)(uint32_t, void *) = MeasureMono) {
+              int (*measure)(uint32_t, void *) = MeasureMono,
+              bool complete_paragraph = false) {
   parse_init(p);
   p->pen.y = 10;
+  p->in_paragraph = true;
+  p->paragraph_text_complete = complete_paragraph;
   if (justified)
     MakeJustified(p);
   std::vector<text_layout_utils::ShapedGlyph> run;
@@ -926,28 +929,198 @@ void TestSoftHyphenIsInvisibleUnlessUsedAsBreak() {
              lines[0] == "ab in~ter~-" && lines[1] == "national");
 }
 
+void TestCompleteParagraphChoosesEarlierSoftHyphen() {
+  const char *text = "aa bb ab\xC2\xAD" "cdef\xC2\xAD" "ghijk cc ddddd";
+  parsedata_t p{};
+  EmitHyph(&p, text, 14, true, NULL, MeasureMonoShy);
+  const std::vector<std::string> streamed = BufferLines(p);
+  ExpectTrue("partial paragraph uses the last fitting soft hyphen",
+             streamed == std::vector<std::string>{"aa bb ab~cdef~-",
+                                                  "ghijk cc", "ddddd"});
+
+  EmitHyph(&p, text, 14, true, NULL, MeasureMonoShy, true);
+  const std::vector<std::string> planned = BufferLines(p);
+  // The earlier split leaves two pixels of extra space per gap on each
+  // justified line. The streamed split leaves six pixels in the second line.
+  ExpectTrue("complete paragraph balances both lines at the same line count",
+             planned == std::vector<std::string>{"aa bb ab~-",
+                                                 "cdef~ghijk cc", "ddddd"});
+
+  std::string logical;
+  for (int i = 0; i < p.buflen; ++i) {
+    if (p.buf[i] >= 0x80 ||
+        (page_search::FlagsAt(p.search_events, i) & page_search::Skip))
+      continue;
+    const char c = p.buf[i] == '\n' ? ' ' : (char)p.buf[i];
+    if (c != ' ' || (!logical.empty() && logical.back() != ' '))
+      logical += c;
+  }
+  ExpectTrue("planned hyphen does not interrupt the searchable word",
+             logical == "aa bb abcdefghijk cc ddddd");
+}
+
+void TestCompleteParagraphChoosesEarlierPatternHyphen() {
+  hyphenation::Hyphenator hy;
+  ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
+  const char *text = "aa bb hyphenation cc ddddd";
+  parsedata_t p{};
+  EmitHyph(&p, text, 14, true, &hy);
+  ExpectTrue("streaming selects the last fitting pattern break",
+             BufferLines(p) == std::vector<std::string>{"aa bb hyphen-",
+                                                        "ation cc", "ddddd"});
+  EmitHyph(&p, text, 14, true, &hy, MeasureMono, true);
+  ExpectTrue("planning selects the earlier pattern break",
+             BufferLines(p) == std::vector<std::string>{"aa bb hy-",
+                                                        "phenation cc", "ddddd"});
+}
+
+void TestCompleteParagraphWithNonbreakingSpaceKeepsStreaming() {
+  const char *text = "aa bb ab\xC2\xAD" "cdef\xC2\xAD" "ghijk cc\xC2\xA0" "ddddd";
+  parsedata_t p{};
+  EmitHyph(&p, text, 14, true, NULL, MeasureMonoShy);
+  const std::vector<uint32_t> tokens(p.buf, p.buf + p.buflen);
+  const page_search::Events events = p.search_events;
+  EmitHyph(&p, text, 14, true, NULL, MeasureMonoShy, true);
+  ExpectTrue("unsupported nonbreaking space preserves tokens",
+             std::vector<uint32_t>(p.buf, p.buf + p.buflen) == tokens);
+  ExpectTrue("unsupported nonbreaking space preserves search annotations",
+             p.search_events == events);
+}
+
+void TestCompleteParagraphAboveWordLimitKeepsStreaming() {
+  std::string text = "aa bb hyphenation cc ddddd";
+  for (int i = 5; i < 129; ++i)
+    text += " tail";
+  hyphenation::Hyphenator hy;
+  ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
+  parsedata_t p{};
+  EmitHyph(&p, text.c_str(), 14, true, &hy);
+  const std::vector<uint32_t> tokens(p.buf, p.buf + p.buflen);
+  const page_search::Events events = p.search_events;
+  EmitHyph(&p, text.c_str(), 14, true, &hy, MeasureMono, true);
+  ExpectTrue("129-word paragraph preserves streaming tokens",
+             std::vector<uint32_t>(p.buf, p.buf + p.buflen) == tokens);
+  ExpectTrue("129-word paragraph preserves search annotations",
+             p.search_events == events);
+}
+
+struct BalanceScore {
+  int cost;
+  int widest_extra;
+  int single_words;
+};
+
+BalanceScore ScoreMonoLines(const std::vector<std::string> &lines, int width) {
+  BalanceScore score = {0, 0, 0};
+  for (size_t i = 0; i + 1 < lines.size(); ++i) {
+    int gaps = 0;
+    for (char c : lines[i])
+      gaps += c == ' ';
+    if (!gaps) {
+      score.cost += 10000;
+      ++score.single_words;
+      continue;
+    }
+    const int slack = width - static_cast<int>(lines[i].size());
+    score.cost += 100 * slack * slack / (gaps * gaps);
+    const int extra = (slack + gaps - 1) / gaps;
+    if (extra > score.widest_extra)
+      score.widest_extra = extra;
+  }
+  return score;
+}
+
+void TestCompleteParagraphMatchesExhaustiveWordLayouts() {
+  const int lengths[] = {2, 3, 5};
+  const int widths[] = {7, 9, 11};
+  const int words_per_paragraph = 6;
+  const int paragraph_count = 729; // 3 possible lengths for each of 6 words.
+  int improved = 0;
+  parsedata_t p{};
+  for (int fixture = 0; fixture < paragraph_count; ++fixture) {
+    std::vector<std::string> words;
+    std::string text;
+    int digits = fixture;
+    for (int word = 0; word < words_per_paragraph; ++word) {
+      words.push_back(std::string(lengths[digits % 3], 'a' + word));
+      digits /= 3;
+      if (!text.empty())
+        text += ' ';
+      text += words.back();
+    }
+    for (int width : widths) {
+      EmitHyph(&p, text.c_str(), width, true, NULL);
+      const auto streamed = BufferLines(p);
+      const BalanceScore baseline = ScoreMonoLines(streamed, width);
+      int optimum = baseline.cost;
+      // Each bit chooses whether to break at one of the five spaces.
+      for (int breaks = 0; breaks < (1 << (words_per_paragraph - 1)); ++breaks) {
+        std::vector<std::string> candidate(1, words[0]);
+        for (int word = 1; word < words_per_paragraph; ++word) {
+          if (breaks & (1 << (word - 1)))
+            candidate.push_back(words[word]);
+          else
+            candidate.back() += " " + words[word];
+        }
+        bool fits = candidate.size() == streamed.size();
+        for (const std::string &line : candidate)
+          fits = fits && line.size() < static_cast<size_t>(width);
+        if (!fits)
+          continue;
+        const BalanceScore score = ScoreMonoLines(candidate, width);
+        if (score.widest_extra <= baseline.widest_extra &&
+            score.single_words <= baseline.single_words && score.cost < optimum)
+          optimum = score.cost;
+      }
+
+      EmitHyph(&p, text.c_str(), width, true, NULL, MeasureMono, true);
+      const auto planned = BufferLines(p);
+      const BalanceScore actual = ScoreMonoLines(planned, width);
+      std::string joined;
+      bool fits = true;
+      for (const std::string &line : planned) {
+        fits = fits && line.size() < static_cast<size_t>(width);
+        if (!joined.empty())
+          joined += ' ';
+        joined += line;
+      }
+      if (!fits || joined != text || planned.size() != streamed.size() ||
+          actual.cost != optimum ||
+          actual.widest_extra > baseline.widest_extra ||
+          actual.single_words > baseline.single_words)
+        Fail("unexpected paragraph balance for '" + text + "' at width " +
+             std::to_string(width) + " (expected cost " + std::to_string(optimum) +
+             ", got " + std::to_string(actual.cost) + ")");
+      improved += actual.cost < baseline.cost;
+    }
+  }
+  ExpectTrue("exhaustive word layouts include improvements", improved > 0);
+}
+
 void TestAtMostTwoConsecutiveHyphenatedLines() {
   hyphenation::Hyphenator hy;
   ExpectTrue("load en-us", hy.LoadFile("sdmc/3ds/3dslibris/hyph/en-us.hyb"));
   parsedata_t p{};
-  EmitHyph(&p,
-           "aa hyphenation hyphenation hyphenation hyphenation hyphenation "
-           "hyphenation hyphenation hyphenation",
-           12, true, &hy);
-  std::vector<std::string> lines = BufferLines(p);
-  int streak = 0, max_streak = 0, hyphenated = 0;
-  for (size_t i = 0; i + 1 < lines.size(); ++i) {
-    if (!lines[i].empty() && lines[i][lines[i].size() - 1] == '-') {
-      ++streak;
-      ++hyphenated;
-    } else {
-      streak = 0;
+  for (bool complete : {false, true}) {
+    EmitHyph(&p,
+             "aa hyphenation hyphenation hyphenation hyphenation hyphenation "
+             "hyphenation hyphenation hyphenation",
+             12, true, &hy, MeasureMono, complete);
+    const std::vector<std::string> lines = BufferLines(p);
+    int streak = 0, max_streak = 0, hyphenated = 0;
+    for (size_t i = 0; i + 1 < lines.size(); ++i) {
+      if (!lines[i].empty() && lines[i][lines[i].size() - 1] == '-') {
+        ++streak;
+        ++hyphenated;
+      } else {
+        streak = 0;
+      }
+      if (streak > max_streak)
+        max_streak = streak;
     }
-    if (streak > max_streak)
-      max_streak = streak;
+    ExpectTrue("some lines hyphenated", hyphenated >= 2);
+    ExpectTrue("never more than two in a row", max_streak == 2);
   }
-  ExpectTrue("some lines hyphenated", hyphenated >= 2);
-  ExpectTrue("never more than two in a row", max_streak == 2);
 }
 
 
@@ -986,12 +1159,10 @@ void TestLineSimulationMatchesEmission() {
   for (size_t t = 0; t < 3; ++t) {
     for (size_t w = 0; w < 3; ++w) {
       for (int justified = 0; justified < 2; ++justified) {
-        parsedata_t p{};
-        EmitHyph(&p, texts[t], widths[w], justified != 0, &hy);
-        const int actual = (int)BufferLines(p).size();
         parsedata_t fresh{};
         parse_init(&fresh);
         fresh.pen.y = 10;
+        fresh.in_paragraph = true;
         if (justified)
           MakeJustified(&fresh);
         book_xml_text_emit::FlowEmitMetrics m = BaseMetrics();
@@ -1001,12 +1172,20 @@ void TestLineSimulationMatchesEmission() {
         m.hyphen_min_word = 5;
         m.hyphenator = &hy;
         std::vector<text_layout_utils::ShapedGlyph> run = ShapeMono(texts[t]);
-        const int counted = book_xml_text_emit::CountFlowedLines(
-            &fresh, run, m, actual - 1);
-        if (counted != actual)
-          Fail("simulated " + std::to_string(counted) + " lines, emitted " +
-               std::to_string(actual) + " (text " + std::to_string(t) +
-               ", width " + std::to_string(widths[w]) + ")");
+        for (bool complete : {false, true}) {
+          parsedata_t p{};
+          EmitHyph(&p, texts[t], widths[w], justified != 0, &hy, MeasureMono,
+                   complete);
+          const int actual = (int)BufferLines(p).size();
+          fresh.paragraph_text_complete = complete;
+          const int counted = book_xml_text_emit::CountFlowedLines(
+              &fresh, run, m, actual - 1);
+          if (counted != actual)
+            Fail("simulated " + std::to_string(counted) + " lines, emitted " +
+                 std::to_string(actual) + " (text " + std::to_string(t) +
+                 ", width " + std::to_string(widths[w]) +
+                 (complete ? ", complete)" : ", streamed)"));
+        }
       }
     }
   }
@@ -1072,6 +1251,11 @@ int main() {
   TestHyphenationNeedsJustifiedBlockForPatterns();
   TestShortAndDigitWordsAreNotHyphenated();
   TestSoftHyphenIsInvisibleUnlessUsedAsBreak();
+  TestCompleteParagraphChoosesEarlierSoftHyphen();
+  TestCompleteParagraphChoosesEarlierPatternHyphen();
+  TestCompleteParagraphWithNonbreakingSpaceKeepsStreaming();
+  TestCompleteParagraphAboveWordLimitKeepsStreaming();
+  TestCompleteParagraphMatchesExhaustiveWordLayouts();
   TestAtMostTwoConsecutiveHyphenatedLines();
   TestLineSimulationMatchesEmission();
   TestWidowBreakLeavesTwoLinesOnNextScreen();
