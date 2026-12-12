@@ -1,4 +1,6 @@
 #include "ui/notice_popup.h"
+#include "ui/notice_queue.h"
+#include "app/version.h"
 
 #include <3ds.h>
 
@@ -132,7 +134,46 @@ static void TestDrawPrintsVisibleWindowAndFooter() {
   test::ExpectTrue("footer", Printed(ts, "Tap or press A to close"));
 }
 
+static void TestQueueSdBeforeNotes() {
+  sd_space_monitor::Get() = sd_space_monitor::State();
+  notice_queue::SetReleaseNotesPending(true);
+  sd_space_monitor::Get().pending = true;
+  sd_space_monitor::Get().message = "sd low";
+  std::string text;
+  test::ExpectEq("sd first", (int)notice_queue::Current(&text),
+                 (int)notice_queue::kSdSpace);
+  test::ExpectTrue("sd text", text == "sd low");
+  test::ExpectTrue("has pending", notice_queue::HasPending());
+  test::ExpectEq("dismiss sd", (int)notice_queue::DismissCurrent(),
+                 (int)notice_queue::kSdSpace);
+  test::ExpectEq("notes next", (int)notice_queue::Current(&text),
+                 (int)notice_queue::kReleaseNotes);
+  test::ExpectTrue("notes text", text == RELEASE_NOTES_SHORT);
+  test::ExpectEq("dismiss notes", (int)notice_queue::DismissCurrent(),
+                 (int)notice_queue::kReleaseNotes);
+  test::ExpectFalse("none left", notice_queue::HasPending());
+  test::ExpectEq("empty", (int)notice_queue::Current(NULL),
+                 (int)notice_queue::kNone);
+}
+
+static void TestNotesShownWhenAbsentOrOlder() {
+  test::ExpectTrue("empty", notice_queue::ShouldShowReleaseNotes("", "4.1.0"));
+  test::ExpectTrue("older",
+                   notice_queue::ShouldShowReleaseNotes("4.0.1", "4.1.0"));
+  test::ExpectFalse("same",
+                    notice_queue::ShouldShowReleaseNotes("4.1.0", "4.1.0"));
+}
+
+static void TestLineHeightMatchesDrawPitch() {
+  Text ts;
+  ts.SetPixelSize(20);
+  test::ExpectEq("pitch", notice_popup::LineHeight(&ts), 11 + 2);
+}
+
 int main() {
+  TestQueueSdBeforeNotes();
+  TestNotesShownWhenAbsentOrOlder();
+  TestLineHeightMatchesDrawPitch();
   TestDrawPrintsVisibleWindowAndFooter();
   TestWrapNewlinesAndWidth();
   TestWrapLongWord();

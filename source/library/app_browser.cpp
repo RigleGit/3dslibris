@@ -17,6 +17,7 @@
 #include "shared/screen_dimensions.h"
 #include "shared/sd_space_monitor.h"
 #include "ui/notice_popup.h"
+#include "ui/notice_queue.h"
 
 #include <algorithm>
 #include <dirent.h>
@@ -218,19 +219,25 @@ void LibraryController::browser_handleevent(const FrameInput &input) {
     return;
   }
 
-  // The SD card notice is modal: A/B or a tap closes it, D-pad/drag scrolls.
-  if (sd_space_monitor::PeekPending(NULL)) {
+  // Notices (SD card, release notes) are modal: A/B or a tap closes the
+  // current one, D-pad/drag scrolls.
+  if (notice_queue::HasPending()) {
     std::string text;
-    sd_space_monitor::PeekPending(&text);
-    EnsureSdNoticeWrapped(text);
+    const notice_queue::Kind kind = notice_queue::Current(&text);
+    EnsureNoticeWrapped(kind, text);
     FrameInput notice_input = input;
     if (input.keys_down & (app_.key.a | app_.key.b))
       notice_input.keys_down |= KEY_A;
     const notice_popup::Action action = notice_popup::HandleInput(
-        notice_input, &sd_notice_scroll_, &sd_notice_touch_, app_.ts->GetHeight() + 2);
+        notice_input, &notice_scroll_, &notice_touch_,
+        notice_popup::LineHeight(app_.ts.get()));
     if (action == notice_popup::kClose) {
-      sd_space_monitor::Dismiss();
-      sd_notice_text_.clear();
+      if (notice_queue::DismissCurrent() == notice_queue::kReleaseNotes &&
+          app_.prefs) {
+        app_.prefs->last_seen_version = VERSION;
+        app_.prefs->RequestWrite();
+      }
+      notice_text_.clear();
       app_.SetBrowserWaitingInputRelease(true);
       app_.SetBrowserLastInteractionMs(input.timestamp_ms);
       app_.ts->MarkScreenDirty(app_.ts->screenright);
@@ -545,24 +552,27 @@ static int MeasureNoticeText(const char *text, void *ctx) {
 
 // Re-wraps the notice when its text changes and resets scroll and touch state
 // so a stale press cannot close a freshly opened popup.
-void LibraryController::EnsureSdNoticeWrapped(const std::string &text) {
-  if (text == sd_notice_text_ && !sd_notice_lines_.empty())
+void LibraryController::EnsureNoticeWrapped(notice_queue::Kind kind,
+                                            const std::string &text) {
+  if (kind == notice_kind_ && text == notice_text_ && !notice_lines_.empty())
     return;
-  sd_notice_text_ = text;
+  notice_kind_ = kind;
+  notice_text_ = text;
   app_.ts->SetStyle(TEXT_STYLE_BROWSER);
   app_.ts->SetPixelSize(11);
-  sd_notice_lines_ = notice_popup::Wrap(
+  notice_lines_ = notice_popup::Wrap(
       text, screen_dims::kBottomScreenWidthPx - 24 - 12 - 24, MeasureNoticeText,
       app_.ts.get());
-  sd_notice_scroll_.Reset((int)sd_notice_lines_.size(),
+  notice_scroll_.Reset((int)notice_lines_.size(),
                           notice_popup::kMaxVisibleRows);
-  sd_notice_touch_ = notice_popup::TouchState();
+  notice_touch_ = notice_popup::TouchState();
 }
 
-// Draws the SD card notice through the shared scrollable popup.
-void LibraryController::DrawSdNotice(const std::string &text) {
-  EnsureSdNoticeWrapped(text);
-  notice_popup::Draw(app_.ts.get(), sd_notice_lines_, sd_notice_scroll_);
+// Draws the current notice through the shared scrollable popup.
+void LibraryController::DrawNotice(notice_queue::Kind kind,
+                                   const std::string &text) {
+  EnsureNoticeWrapped(kind, text);
+  notice_popup::Draw(app_.ts.get(), notice_lines_, notice_scroll_);
 }
 
 void LibraryController::browser_draw(void) {
@@ -633,10 +643,11 @@ void LibraryController::browser_draw(void) {
     app_.ts->SetPixelSize(savedPixelSize);
   }
 
-  // SD card notice: modal box on the bottom screen until tapped or A/B.
-  std::string sd_notice;
-  if (sd_space_monitor::PeekPending(&sd_notice)) {
-    DrawSdNotice(sd_notice);
+  // Notices: modal box on the bottom screen until tapped or A/B.
+  std::string notice;
+  const notice_queue::Kind notice_kind = notice_queue::Current(&notice);
+  if (notice_kind != notice_queue::kNone) {
+    DrawNotice(notice_kind, notice);
     app_.ts->SetPixelSize(savedPixelSize);
   }
 

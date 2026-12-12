@@ -356,6 +356,8 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
       if (!strcmp(attr[i], "controlsPortrait"))
         p->prefs->control_scheme_portrait =
             (uint8_t)ClampControlScheme(atoi(attr[i + 1]));
+      if (!strcmp(attr[i], "lastSeenVersion"))
+        p->prefs->last_seen_version = attr[i + 1];
       if (!strcmp(attr[i], "controlsLandscape"))
         p->prefs->control_scheme_landscape =
             (uint8_t)ClampControlScheme(atoi(attr[i + 1]));
@@ -689,7 +691,7 @@ int Prefs::Write() {
 #endif
   Appendf(&out, "<dslibris format=\"2\">\n");
   Appendf(&out,
-      "<option swapshoulder=\"%d\" time24h=\"%d\" showTimeRemaining=\"%d\" browserView=\"%s\" fixedLayoutRtl=\"%d\" fixedLayoutWideTopScreen=\"%d\" circlePadPageTurn=\"%d\" librarySortMode=\"%d\" disableEbookImages=\"%d\" controlsPortrait=\"%d\" controlsLandscape=\"%d\" />\n",
+      "<option swapshoulder=\"%d\" time24h=\"%d\" showTimeRemaining=\"%d\" browserView=\"%s\" fixedLayoutRtl=\"%d\" fixedLayoutWideTopScreen=\"%d\" circlePadPageTurn=\"%d\" librarySortMode=\"%d\" disableEbookImages=\"%d\" controlsPortrait=\"%d\" controlsLandscape=\"%d\" lastSeenVersion=\"%s\" />\n",
           swapshoulder, time24h,
       show_time_remaining ? 1 : 0,
           browser_view_utils::ToPrefValue(browser_view_mode),
@@ -699,7 +701,8 @@ int Prefs::Write() {
           static_cast<int>(library_sort_mode),
           disable_ebook_images ? 1 : 0,
           (int)control_scheme_portrait,
-          (int)control_scheme_landscape);
+          (int)control_scheme_landscape,
+          XmlEscapeAttr(last_seen_version.c_str()).c_str());
   Appendf(&out,
           "\t<screen colorMode=\"%d\" flip=\"%d\" landscape=\"%d\" />\n",
           ts ? ts->GetColorMode() : 0,
@@ -960,6 +963,7 @@ void Prefs::Init() {
   disable_ebook_images = false;
   control_scheme_portrait = CONTROL_SCHEME_DEFAULT;
   control_scheme_landscape = CONTROL_SCHEME_DEFAULT;
+  last_seen_version.clear();
   library_sort_mode = LIBRARY_SORT_TITLE;
   last_opened_by_book_key.clear();
   saved_state_by_book_key.clear();

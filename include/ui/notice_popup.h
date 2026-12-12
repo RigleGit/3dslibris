@@ -38,6 +38,10 @@ Action HandleInput(const FrameInput &in, Scroll *scroll, TouchState *touch,
 
 const int kMaxVisibleRows = 9;
 
+// Row pitch used by Draw (sets TEXT_STYLE_BROWSER at 11 px): glyph height plus
+// the line gap. Pass this to HandleInput as line_h.
+int LineHeight(Text *ts);
+
 // Draws the boxed notice on the bottom screen (centred, red on white): the
 // visible window of lines, up/down markers when the text scrolls, and a close
 // hint footer. Uses TEXT_STYLE_BROWSER at 11 px; callers restore the size.

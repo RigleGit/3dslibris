@@ -74,6 +74,7 @@ public:
   // ControlScheme ids (reader/reader_control_scheme.h), per orientation group
   uint8_t control_scheme_portrait;
   uint8_t control_scheme_landscape;
+  std::string last_seen_version; // release notes shown once per version
   LibrarySortMode library_sort_mode;
 
 private:

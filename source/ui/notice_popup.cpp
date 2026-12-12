@@ -119,12 +119,20 @@ Action HandleInput(const FrameInput &in, Scroll *scroll, TouchState *touch,
   return kNone;
 }
 
+static const int kLineGap = 2;
+
+int LineHeight(Text *ts) {
+  ts->SetStyle(TEXT_STYLE_BROWSER);
+  ts->SetPixelSize(11);
+  return ts->GetHeight() + kLineGap;
+}
+
 void Draw(Text *ts, const std::vector<std::string> &lines,
           const Scroll &scroll) {
   static const u16 kNoticeColor = RGB565FromU8(188.0f, 36.0f, 36.0f);
   static const u16 kNoticeBg = RGB565FromU8(255.0f, 255.0f, 255.0f);
   static const char *kFooter = "Tap or press A to close";
-  const int pad_x = 6, pad_y = 4, line_gap = 2;
+  const int pad_x = 6, pad_y = 4, line_gap = kLineGap;
   if (lines.empty())
     return;
   ts->SetScreen(ts->screenright);

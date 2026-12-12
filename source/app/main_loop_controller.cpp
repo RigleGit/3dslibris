@@ -1,4 +1,5 @@
 #include "shared/sd_space_monitor.h"
+#include "ui/notice_queue.h"
 #include "shared/fixed_layout_perf.h"
 /*
     3dslibris - main_loop_controller.cpp
@@ -190,8 +191,8 @@ int MainLoopController::RunMainLoop()
     if (handle_lifecycle_pause())
       continue;
 
-    // A pending SD card notice holds the boot reopen until it is closed.
-    if (app_.HasPendingBootReopen() && !sd_space_monitor::PeekPending(NULL))
+    // A pending notice (SD card, release notes) holds the boot reopen until it is closed.
+    if (app_.HasPendingBootReopen() && !notice_queue::HasPending())
     {
       boot_trace::Boot("main pending boot reopen begin");
       app_.SetPendingBootReopen(false);
