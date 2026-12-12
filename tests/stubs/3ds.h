@@ -41,3 +41,15 @@ static inline bool aptIsHomeAllowed() { return TestHomeAllowedState(); }
 static inline void aptSetHomeAllowed(bool allowed) {
   TestHomeAllowedState() = allowed;
 }
+
+// Opt-in libctru key bits (tests that define their own KEY_* must not set this).
+#ifdef DSLIBRIS_STUB_KEYS
+enum {
+  KEY_A = 1u << 0,
+  KEY_B = 1u << 1,
+  KEY_DUP = 1u << 6,
+  KEY_DDOWN = 1u << 7,
+  KEY_CPAD_DOWN = 1u << 29,
+  KEY_CPAD_UP = 1u << 28,
+};
+#endif
