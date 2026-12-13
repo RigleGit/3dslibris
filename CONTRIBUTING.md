@@ -30,6 +30,34 @@ docker run --rm -v "$(pwd):/project" -w /project \
   sh -lc 'make clean && make -j2 && make zip-sdmc && make debug-3dsx'
 ```
 
+## Automated tests
+
+| Command | Scope |
+| --- | --- |
+| `make test-fast` | Selected host checks for common edits, including cancellation and resume |
+| `make test-host` | All discovered host suites, with skips reported for missing dependencies |
+| `make test-integration` | Parser, cache, library and reader scenarios, including native MuPDF |
+| `make coverage-host` | Full host run with Clang and LLVM coverage |
+| `make test-arm` | Stack, allocation probe and minimal MuPDF link in the devkitARM build environment |
+| `make test-azahar` | Debug application with a matching ELF, Azahar and an azahar-mcp checkout |
+
+The host runner uses up to four workers. Set `DSLIBRIS_TEST_JOBS=1` for serial
+execution. The integration target builds native MuPDF under
+`build-tests/native-mupdf` and needs pkg-config, FreeType, libpng and zlib.
+Subsequent host and coverage runs use those libraries when present. To use
+a separate native build, set `MUPDF_HOST_LIB_DIR` to its absolute path.
+
+Read `build/coverage-host/report/app-coverage.md` together with its list of
+omitted suites and uninstrumented files. The summary combines LCOV locations
+after matching profiles to their own binaries. Old reports used a single
+merged LLVM profile and have different denominators.
+
+For a short emulator run use
+`make test-azahar AZAHAR_SCENARIOS="epub warm" MCP_REPO=../azahar-mcp`.
+Run `epub` before `warm` in the same invocation. The emulator uses generated
+books and copied SD data. The cold sandbox is retained for reopening.
+See [Azahar prerequisites and scenarios](tests/azahar/README.md).
+
 ## Code guidelines
 - Keep compatibility with Nintendo 3DS memory/CPU constraints.
 - Prefer deterministic behavior and explicit fallbacks over implicit heuristics.

@@ -1,21 +1,28 @@
 #include "formats/epub/epub_relayout_memo_utils.h"
 #include "reader/book_switch_utils.h"
+#include "formats/common/book_error.h"
 
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+typedef unsigned char u8;
 
 // Collaborators only store state and observe Close. The real transition must
 // detach the current book before invoking external cleanup.
 struct App;
 struct Book {
   App *owner=nullptr; bool require_detached=false; int closes=0;
+  unsigned open_session=0;
+  void SetOpenSessionId(unsigned value) { open_session=value; }
   void Close();
 };
 struct App {
-  Book *current=nullptr; unsigned int session=7; unsigned int ready_at=123;
+  Book *current=nullptr; Book *selected=nullptr; unsigned int session=7; unsigned int ready_at=123;
+  std::string status;
   Book *GetCurrentBook() const { return current; }
+  Book *GetSelectedBook() const { return selected; }
+  void PrintStatus(const char *value) { status=value; }
   void SetCurrentBook(Book *value) { current=value; }
   void SetCurrentBookSessionId(unsigned int value) { session=value; }
   void SetPdfDeferredReadyAtMs(unsigned int value) { ready_at=value; }
@@ -28,8 +35,31 @@ void Book::Close() {
   ++closes;
 }
 #define DBG_LOGF(...) ((void)0)
+#define DBG_LOG(...) ((void)0)
+static int parse_result=0;
+namespace book_parser {
+int Open(Book *book) {
+  assert(book && book->open_session == 42);
+  assert(book->owner && !book->owner->current && !book->owner->session);
+  return parse_result;
+}
+}
 namespace reader_internal {
 #include "book_switch_under_test.inc"
+}
+static void TestSynchronousOpenFailure() {
+  using namespace reader_internal;
+  App app;
+  Book current, selected;
+  current.owner=&app; current.require_detached=true;
+  selected.owner=&app;
+  app.current=&current; app.selected=&selected;
+  parse_result=12;
+  assert(OpenSelectedBook(&app, 42) == 12);
+  assert(current.closes == 1 && !app.current && app.session == 0);
+  assert(selected.open_session == 42 && app.status == "error (12)");
+  app.selected=nullptr;
+  assert(OpenSelectedBook(&app, 42) == 254);
 }
 static void TestSwitchAndFailedOpenCleanup() {
   using namespace reader_internal;
@@ -106,6 +136,7 @@ void TestDescribeOpeningFailureCause() {
 
 int main() {
   TestSwitchAndFailedOpenCleanup();
+  TestSynchronousOpenFailure();
   TestShouldAttachOpeningResult();
   TestDescribeOpeningFailureCause();
   return 0;

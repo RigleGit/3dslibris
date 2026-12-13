@@ -148,6 +148,44 @@ struct ReaderController {
 #include "preparation_error_owner.inc"
 
 int main() {
+  // Both user cancellation and a cancelled worker result must release the
+  // preparation and return to the browser without running another step.
+  for (unsigned reason : {1u, 2u, 0u}) {
+    steps = cancellations = destructions = 0;
+    App app;
+    Book book;
+    ReaderController reader(app, book);
+    app.current = &book;
+    reader.preparation_->outcome = ReflowPreparation::Cancelled;
+    FrameInput input;
+    input.keys_down = reason;
+    assert(reader.AdvanceCachePreparation(input));
+    assert(steps == (reason ? 0u : 1u));
+    assert(cancellations == 1 && destructions == 1);
+    assert(!app.current && !reader.preparation_ && !reader.cache_preparing_);
+    assert(app.mode == AppMode::Browser && app.browser_dirty && app.resets == 1);
+    assert(!reader.AdvanceCachePreparation({}));
+  }
+  // A paused preparation survives an applet interruption and can resume.
+  {
+    steps = cancellations = destructions = 0;
+    App app;
+    Book book;
+    ReaderController reader(app, book);
+    app.current = &book;
+    reader.preparation_->outcome = ReflowPreparation::Paused;
+    assert(reader.AdvanceCachePreparation({}));
+    assert(steps == 1 && !cancellations && !destructions);
+    assert(app.current == &book && reader.preparation_ && reader.cache_preparing_ == &book);
+    app.abort_work = true;
+    assert(reader.AdvanceCachePreparation({}));
+    assert(steps == 1);
+    app.abort_work = false;
+    reader.preparation_->outcome = ReflowPreparation::Cancelled;
+    assert(reader.AdvanceCachePreparation({}));
+    assert(steps == 2 && cancellations == 1 && destructions == 1);
+    assert(app.mode == AppMode::Browser && !app.current);
+  }
   for (auto failure :
        {ReflowPreparation::NoMemory, ReflowPreparation::IoError,
         ReflowPreparation::Failed}) {

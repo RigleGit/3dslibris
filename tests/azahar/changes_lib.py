@@ -72,10 +72,17 @@ class Session:
         return await self.p.number(hex(address), "u8")
 
     async def raw(self, address, size):
-        if size == 0:
-            return b""
-        r = await self.p.call("azahar_read_memory", target=hex(address), size=size, format="bytes")
-        return bytes.fromhex(r["value"])
+        # A page can exceed the MCP server's 4096-byte read limit.
+        data = bytearray()
+        for offset in range(0, size, 4096):
+            length = min(size - offset, 4096)
+            r = await self.p.call("azahar_read_memory", target=hex(address + offset),
+                                  size=length, format="bytes")
+            chunk = bytes.fromhex(r["value"])
+            if len(chunk) != length:
+                raise RuntimeError(f"Short memory read at {address + offset:#x}")
+            data.extend(chunk)
+        return bytes(data)
 
     async def string(self, address):
         # libstdc++ new ABI: {pointer, length, union{local[16], capacity}}.

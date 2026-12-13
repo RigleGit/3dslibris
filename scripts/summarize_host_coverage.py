@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 
 root = Path(sys.argv[1]).resolve()
-summary = json.loads(Path(sys.argv[2]).read_text())['data'][0]
+report = json.loads(Path(sys.argv[2]).read_text())
+summary = report['data'][0]
 output = Path(sys.argv[3])
 all_files = {Path(f['filename']).resolve(): f['summary'] for f in summary['files']}
 files = {path: value for path, value in all_files.items()
@@ -68,12 +69,21 @@ if external:
     for path, value in sorted(external.items()):
         lines.append('| %s | %d/%d |' % (path.name, value['lines']['covered'],
                                              value['lines']['count']))
+if report.get('type') == '3dslibris.lcov-union':
+    lines += ['', '## Método', '',
+              'Cada suite se evalúa con sus propios binarios y perfiles LLVM. Se cuenta',
+              'una vez cada línea, rama LCOV y nombre de función por archivo. Los valores',
+              'no son directamente comparables con los antiguos informes combinados.', '']
+    if report['omitted']:
+        lines += ['Suites sin pareja de binario y perfil, incluidas las omitidas por',
+                  'dependencias y las que solo ejecutan scripts', '']
+        lines.extend('- `%s`' % name for name in report['omitted'])
 if len(sys.argv) > 5:
     diagnostics = Path(sys.argv[5]).read_text().strip()
     if diagnostics:
         lines += ['', '## Limitación de la medición LLVM', '',
-                  'LLVM ha emitido diagnósticos sobre funciones con datos no coincidentes',
-                  'al combinar los binarios de los tests. Los porcentajes son',
+                  'LLVM ha emitido diagnósticos al procesar los perfiles',
+                  'de los tests. Los porcentajes son',
                   'orientativos; no constituyen una medición exacta de toda la aplicación.',
                   '', '```text', diagnostics, '```']
 lines += ['', '## Archivos sin instrumentación host', '']

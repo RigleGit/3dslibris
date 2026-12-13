@@ -38,46 +38,17 @@ SYSROOT_FLAGS=""
 if [ -n "$SDKROOT_BIN" ]; then
   SYSROOT_FLAGS="-isysroot $SDKROOT_BIN"
 fi
-export CFLAGS="${CFLAGS:-} $SYSROOT_FLAGS -O0 -g -fprofile-instr-generate -fcoverage-mapping"
-export CXXFLAGS="${CXXFLAGS:-} $SYSROOT_FLAGS -O0 -g -fprofile-instr-generate -fcoverage-mapping"
+export CFLAGS="${CFLAGS:-} $SYSROOT_FLAGS -O0 -fprofile-instr-generate -fcoverage-mapping"
+export CXXFLAGS="${CXXFLAGS:-} $SYSROOT_FLAGS -O0 -fprofile-instr-generate -fcoverage-mapping"
 export LDFLAGS="${LDFLAGS:-} -fprofile-instr-generate -fcoverage-mapping"
-export LLVM_PROFILE_FILE="${PROFILE_DIR}/%p-%m.profraw"
+export DSLIBRIS_COVERAGE_DIR="$PROFILE_DIR"
 
 cd "$ROOT/tests"
 # Retain the isolated suite outputs until llvm-cov has read their binaries.
 DSLIBRIS_TEST_KEEP_OUTPUT=1 ./run_all_tests.sh
 
-find "$PROFILE_DIR" -name '*.profraw' -print0 | xargs -0 "$LLVM_PROFDATA_BIN" merge -sparse -o "$PROFDATA"
-
-objects=()
-while IFS= read -r -d '' obj; do
-  objects+=("$obj")
-done < <(find "$TMP_ROOT" -type f -perm -111 -print0 | sort -z)
-
-if [ ${#objects[@]} -eq 0 ]; then
-  echo "No coverage objects found."
-  exit 1
-fi
-
-cov_args=()
-for obj in "${objects[@]}"; do
-  cov_args+=(-object "$obj")
-done
-
-ignore_regex='/(tests|third_party|build/coverage-host|tests/stubs|source/expat|source/core/stb_image_impl\.cpp)'
-
-"$LLVM_COV_BIN" report \
-  "${cov_args[@]}" \
-  -instr-profile "$PROFDATA" \
-  -ignore-filename-regex "$ignore_regex" \
-  > "$SUMMARY_TXT" 2> "$DIAGNOSTICS"
-
-"$LLVM_COV_BIN" export \
-  -summary-only \
-  "${cov_args[@]}" \
-  -instr-profile "$PROFDATA" \
-  -ignore-filename-regex "$ignore_regex" \
-  > "$SUMMARY_JSON" 2>> "$DIAGNOSTICS"
+python3 "$ROOT/scripts/merge_host_coverage.py" "$PROFILE_DIR" "$REPORT_DIR" \
+  "$LLVM_PROFDATA_BIN" "$LLVM_COV_BIN"
 
 cat "$DIAGNOSTICS" >&2
 

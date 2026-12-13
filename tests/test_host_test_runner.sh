@@ -24,7 +24,7 @@ class HostTestRunnerTests(unittest.TestCase):
         self.checkout = self.root / 'checkout'
         tests = self.checkout / 'tests'
         tests.mkdir(parents=True)
-        for name in ('run_all_tests.sh', 'test_build.sh', 'host_compile.py',
+        for name in ('run_all_tests.sh', 'run_all_tests.py', 'test_build.sh', 'host_compile.py',
                      'host_cc.sh', 'host_cxx.sh'):
             if (source / name).exists():
                 shutil.copyfile(source / name, tests / name)
@@ -74,6 +74,7 @@ build_test contract "$TEST_ROOT/tests/contract.cpp"
         checkout = checkout or self.checkout
         receipt = self.root / (name + '.receipt')
         env = dict(os.environ)
+        env.pop("DSLIBRIS_COVERAGE_BIN", None)
         env.update(TMPDIR=str(self.scratch), RUN_RECEIPT=str(receipt),
                    RUN_FAIL=str(int(fail)),
                    EXPECTED_VALUE=str(value),
@@ -169,6 +170,8 @@ build_test contract "$TEST_ROOT/tests/contract.cpp"
         self.assertFalse(second_dir.exists())
 
     def test_failure_cleans_outputs_and_coverage_can_retain_them(self):
+        # A skipped sibling must neither mask a failure nor fail a good run.
+        (self.checkout / 'tests/test_skip.sh').write_text('exit 77\n')
         failed_dir = self.finish(self.start('failure', fail=True), expected=1)
         self.assertFalse(failed_dir.exists())
         kept_dir = self.finish(self.start('coverage', keep=True))

@@ -109,8 +109,13 @@ _build_expat_objs() {
   local -a objs
   objs=()
   if [ -f "$TEST_ROOT/third_party/expat/xmlparse.c" ]; then
-    local expat_flags="-DXML_CONTEXT_BYTES=1024 -DXML_DTD=1 -DXML_GE=1 -DXML_NS=1 -DHAVE_GETRANDOM -DHAVE_SYS_RANDOM_H"
-    local expat_inc="-I$TEST_ROOT/third_party/expat"
+    # Match the parser integration build regardless of which suite runs first.
+    local expat_flags=""
+    case "$(uname -s)" in
+      Linux) expat_flags="-DHAVE_GETRANDOM -DHAVE_SYS_RANDOM_H" ;;
+      Darwin) expat_flags="-DHAVE_ARC4RANDOM_BUF" ;;
+    esac
+    local expat_inc="-I$TEST_ROOT/third_party/expat -I$TEST_ROOT/include"
     for f in xmlparse xmlrole xmltok; do
       local src="$TEST_ROOT/third_party/expat/${f}.c"
       if [ -f "$src" ] && [ ! -f "$TEST_OUTDIR/expat_${f}.o" ]; then
@@ -286,5 +291,10 @@ EOFEXPAT
 
   "${cmd[@]}"
 
-  "$TEST_OUTDIR/$name"
+  # Distinguish variants compiled with different defines in the same suite.
+  if [ -n "${DSLIBRIS_COVERAGE_BIN:-}" ]; then
+    LLVM_PROFILE_FILE="$DSLIBRIS_COVERAGE_BIN/../$name-%p-%m.profraw" "$TEST_OUTDIR/$name"
+  else
+    "$TEST_OUTDIR/$name"
+  fi
 }

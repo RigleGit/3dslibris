@@ -11,13 +11,6 @@ fi
 ZLIB_DIR="$TEST_ROOT/third_party/mupdf/thirdparty/zlib"
 MINIZIP_DIR="$ZLIB_DIR/contrib/minizip"
 
-EXPAT_OBJS=()
-while IFS= read -r obj; do
-  [ -n "$obj" ] || continue
-  EXPAT_OBJS+=("$obj")
-done <<'EOF'
-EOF
-
 _build_zlib_objs() {
   local -a objs
   objs=()
@@ -52,22 +45,13 @@ done <<EOF
 $(_build_zlib_objs)
 EOF
 
-if [ -f "$TEST_ROOT/third_party/expat/xmlparse.c" ]; then
-  expat_flags=""
-  case "$(uname -s)" in
-    Linux) expat_flags="-DHAVE_GETRANDOM -DHAVE_SYS_RANDOM_H" ;;
-    Darwin) expat_flags="-DHAVE_ARC4RANDOM_BUF" ;;
-  esac
-  expat_inc="-I$TEST_ROOT/third_party/expat -I$TEST_ROOT/include"
-  for f in xmlparse xmlrole xmltok; do
-    src="$TEST_ROOT/third_party/expat/${f}.c"
-    if [ -f "$src" ] && [ ! -f "$TEST_OUTDIR/expat_${f}.o" ]; then
-      # shellcheck disable=SC2086
-      "$CC_BIN" -std=c99 ${CFLAGS:-} $expat_flags $expat_inc -c "$src" -o "$TEST_OUTDIR/expat_${f}.o"
-    fi
-    [ -f "$TEST_OUTDIR/expat_${f}.o" ] && EXPAT_OBJS+=("$TEST_OUTDIR/expat_${f}.o")
-  done
-fi
+expat_objs_list="$(_build_expat_objs)" || exit 1
+EXPAT_OBJS=()
+while IFS= read -r obj; do
+  [ -n "$obj" ] && EXPAT_OBJS+=("$obj")
+done <<EOF
+$expat_objs_list
+EOF
 
 CBZ_TMP="$(mktemp -d)"
 trap 'rm -rf "$CBZ_TMP"' EXIT
@@ -389,4 +373,33 @@ PYFIXTURE
   -lz \
   -o "$TEST_OUTDIR/test_book_parser_integration"
 
-"$TEST_OUTDIR/test_book_parser_integration" "$@"
+parser="$TEST_OUTDIR/test_book_parser_integration"
+if [ "$#" -eq 0 ]; then
+  "$parser"
+  set -- mobi-stream
+fi
+
+# Run each selector in a fresh process, reusing this variant's executable.
+for scenario in "$@"; do
+  case "$scenario" in
+    mobi-stream|stream-persistence)
+      export TEST_MOBI_STREAM_DIR="$CBZ_TMP/stream"
+      python3 "$TEST_ROOT/tests/fixtures/generate_mobi_stream.py" "$TEST_MOBI_STREAM_DIR"
+      if [ "$scenario" = stream-persistence ]; then
+        # Debug flags are relative to the working directory.
+        (cd "$CBZ_TMP" && "$parser" "$scenario")
+        continue
+      fi
+      if [ -n "${TEST_MOBI_PERF_DIR:-}" ] && [ -d "$TEST_MOBI_PERF_DIR" ]; then
+        export TEST_MOBI_EXTRA_DIR="$TEST_MOBI_PERF_DIR"
+      elif [ -d "$TEST_ROOT/.private/perf-reflow/fixtures" ]; then
+        mkdir -p "$CBZ_TMP/perf"
+        for f in small big; do
+          [ -f "$TEST_ROOT/.private/perf-reflow/fixtures/$f.mobi" ] && cp "$TEST_ROOT/.private/perf-reflow/fixtures/$f.mobi" "$CBZ_TMP/perf/"
+        done
+        export TEST_MOBI_EXTRA_DIR="$CBZ_TMP/perf"
+      fi
+      ;;
+  esac
+  "$parser" "$scenario"
+done

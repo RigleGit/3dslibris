@@ -4,19 +4,13 @@ source "$(dirname "$0")/test_build.sh"
 CC_BIN="${CC:-cc}"
 CXX_BIN="${CXX:-c++}"
 
+expat_objs_list="$(_build_expat_objs)" || exit 1
 EXPAT_OBJS=()
-if [ -f "$TEST_ROOT/third_party/expat/xmlparse.c" ]; then
-  expat_flags="-DXML_CONTEXT_BYTES=1024 -DXML_DTD=1 -DXML_GE=1 -DHAVE_GETRANDOM -DHAVE_SYS_RANDOM_H"
-  expat_inc="-I$TEST_ROOT/third_party/expat"
-  for f in xmlparse xmlrole xmltok; do
-    src="$TEST_ROOT/third_party/expat/${f}.c"
-    if [ -f "$src" ] && [ ! -f "$TEST_OUTDIR/expat_${f}.o" ]; then
-      # shellcheck disable=SC2086
-      "$CC_BIN" -std=c99 ${CFLAGS:-} $expat_flags $expat_inc -c "$src" -o "$TEST_OUTDIR/expat_${f}.o"
-    fi
-    [ -f "$TEST_OUTDIR/expat_${f}.o" ] && EXPAT_OBJS+=("$TEST_OUTDIR/expat_${f}.o")
-  done
-fi
+while IFS= read -r obj; do
+  [ -n "$obj" ] && EXPAT_OBJS+=("$obj")
+done <<EOF
+$expat_objs_list
+EOF
 
 MINIZIP_DIR="$TEST_ROOT/third_party/mupdf/thirdparty/zlib/contrib/minizip"
 for unit in unzip ioapi; do

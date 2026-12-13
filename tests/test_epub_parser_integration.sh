@@ -43,21 +43,13 @@ done <<EOF
 $(_build_zlib_objs)
 EOF
 
-# Expat objects (mirrors _build_expat_objs from test_build.sh)
+expat_objs_list="$(_build_expat_objs)" || exit 1
 EXPAT_OBJS=()
-if [ -f "$TEST_ROOT/third_party/expat/xmlparse.c" ]; then
-  expat_flags="-DXML_CONTEXT_BYTES=1024 -DXML_DTD=1 -DXML_GE=1 -DHAVE_GETRANDOM -DHAVE_SYS_RANDOM_H"
-  expat_inc="-I$TEST_ROOT/third_party/expat"
-  for f in xmlparse xmlrole xmltok; do
-    src="$TEST_ROOT/third_party/expat/${f}.c"
-    obj="$TEST_OUTDIR/expat_${f}.o"
-    if [ -f "$src" ] && [ ! -f "$obj" ]; then
-      # shellcheck disable=SC2086
-      "$CC_BIN" -std=c99 ${CFLAGS:-} $expat_flags $expat_inc -c "$src" -o "$obj"
-    fi
-    [ -f "$obj" ] && EXPAT_OBJS+=("$obj")
-  done
-fi
+while IFS= read -r obj; do
+  [ -n "$obj" ] && EXPAT_OBJS+=("$obj")
+done <<EOF
+$expat_objs_list
+EOF
 
 # tests/stubs MUST precede include/ so stub ui/text.h and shared/main.h
 # override the FreeType-dependent real headers.
@@ -177,7 +169,8 @@ fi
 
 export TEST_EPUB_NAV_PATH="$TEST_OUTDIR/nav-spine-anchors.epub"
 export TEST_EPUB_PROXY_PATH="$TEST_OUTDIR/toc-proxy-targets.epub"
-python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_NAV_PATH" "$TEST_EPUB_PROXY_PATH" <<'PYFIXTURE'
+export TEST_EPUB_NCX_FALLBACK_PATH="$TEST_OUTDIR/ncx-fallback.epub"
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_NAV_PATH" "$TEST_EPUB_PROXY_PATH" "$TEST_EPUB_NCX_FALLBACK_PATH" <<'PYFIXTURE'
 import sys
 import zipfile
 
@@ -202,6 +195,22 @@ files['OEBPS/chapter2.xhtml'] = b'<html xmlns="http://www.w3.org/1999/xhtml"><he
 with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
     for name, contents in files.items():
         generated.writestr(name, contents)
+# A missing NAV entry must not hide a valid NCX.  Keep the manifest reference
+# intact and give the NCX independent labels and fragment targets.
+fallback = dict(files)
+del fallback['OEBPS/nav.xhtml']
+fallback['OEBPS/toc.ncx'] = b'''<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>
+<navPoint id="a"><navLabel><text>NCX first</text></navLabel><content src="chapter1.xhtml#start"/></navPoint>
+<navPoint id="b"><navLabel><text>NCX later</text></navLabel><content src="chapter1.xhtml#later"/></navPoint>
+<navPoint id="c"><navLabel><text>NCX final</text></navLabel><content src="chapter2.xhtml#final"/></navPoint>
+</navMap></ncx>'''
+import xml.parsers.expat
+xml.parsers.expat.ParserCreate().Parse(fallback['OEBPS/toc.ncx'], True)
+with zipfile.ZipFile(sys.argv[4], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
+    for name, contents in fallback.items():
+        generated.writestr(name, contents)
+with zipfile.ZipFile(sys.argv[4]) as generated:
+    assert generated.testzip() is None and 'OEBPS/nav.xhtml' not in generated.namelist()
 # Reuse the same real content but route NAV through an index document.
 proxy_opf = files['OEBPS/content.opf'].decode().replace('</manifest>',
     '<item id="proxy" href="index.xhtml" media-type="application/xhtml+xml"/></manifest>')

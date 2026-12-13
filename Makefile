@@ -3,7 +3,7 @@
 #---------------------------------------------------------------------------------
 
 TOPDIR ?= $(CURDIR)
-TEST_HOST_GOAL := $(filter test-host coverage-host,$(MAKECMDGOALS))
+TEST_HOST_GOAL := $(filter test-host test-fast test-integration test-arm test-azahar coverage-host,$(MAKECMDGOALS))
 
 ifeq ($(TEST_HOST_GOAL),)
 ifeq ($(strip $(DEVKITARM)),)
@@ -619,9 +619,37 @@ endif
 #---------------------------------------------------------------------------------
 # Host test runner - compiles and runs all tests natively (no 3DS toolchain needed)
 #---------------------------------------------------------------------------------
-test-host:
-	@echo "Running host tests..."
-	@cd tests && ./run_all_tests.sh
+.PHONY: test-host test-fast test-integration test-arm test-azahar coverage-host
+# Reuse native libraries after the first integration run. A custom build
+# supplied by the caller remains under the caller's control.
+ifndef MUPDF_HOST_LIB_DIR
+test-integration: export MUPDF_HOST_LIB_DIR := $(CURDIR)/build-tests/native-mupdf
+test-integration:
+	@bash tests/build_native_mupdf.sh
+	@cd tests && ./run_all_tests.sh integration
+ifneq ($(wildcard build-tests/native-mupdf/libmupdf.a),)
+export MUPDF_HOST_LIB_DIR := $(CURDIR)/build-tests/native-mupdf
+endif
+else
+test-integration:
+	@cd tests && ./run_all_tests.sh integration
+endif
+
+test-arm:
+	@bash tests/test_main_stack.sh
+	@bash tests/test_headroom_probe_arm.sh
+	@bash tests/test_mupdf_minimal_build.sh
+
+test-host test-fast:
+	@cd tests && ./run_all_tests.sh $(@:test-%=%)
+
+MCP_REPO ?= ../azahar-mcp
+AZAHAR_SCENARIOS ?= epub warm mobi long
+test-azahar:
+	@"$(MCP_REPO)/.venv/bin/python" tests/azahar/changes_regression.py \
+	  --mcp-repo "$(MCP_REPO)" --rom 3dslibris-debug.3dsx \
+	  --output ".private/azahar-reader-$$(date +%Y%m%d-%H%M%S)-$$$$" \
+	  --scenarios $(AZAHAR_SCENARIOS)
 
 coverage-host:
 	@echo "Running host coverage..."

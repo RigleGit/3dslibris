@@ -7,7 +7,7 @@ PARSER_DEBUG_FLAGS="-DDSLIBRIS_DEBUG -I$TEST_ROOT/tests/stubs/parser_debug"
 if [ "$#" -eq 1 ] && [ "$1" = all ]; then
   set --
 elif [ "$#" -eq 0 ]; then
-  set -- mobi-diagnostics
+  set -- mobi-diagnostics stream-persistence
 fi
 # Extra dependencies used only by the debug paths of the existing real parser
 # integration. Keep the profiler and buffered logger real.

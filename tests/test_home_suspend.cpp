@@ -43,6 +43,8 @@ struct Book {
   enum Format { Reflowable, Pdf, Cbz } format=Pdf;
   bool IsPdf() { return format == Pdf; }
   bool IsCbz() { return format == Cbz; }
+  bool IsFixedLayout() const { return format != Reflowable; }
+  void FinishShutdownReflowWorker() { events.push_back("reflow-finish"); }
   void SuspendFixedLayoutWorkers();
   void ResumeFixedLayoutWorkers();
   void ResetCbzTransientViewState(bool restart) {
@@ -65,8 +67,16 @@ void InitMuPdfWorker(Book::MuPdfState *s) {
 struct PreparationSignals {
   bool paused=false;
   void SignalPause(){paused=true;}
+  void SignalResume(){paused=false;}
 };
+namespace reflow_input { void OnAppletResumed() {} }
+namespace book_renderer {
+unsigned GetFixedLayoutDeferredDelayMs(Book *book) { return book->IsPdf() ? 25 : 0; }
+}
 struct ReaderController {
+  struct Search { bool dirty=false; } search;
+  Search *search_=&search;
+  void OnAppletResumed();
   std::unique_ptr<PreparationSignals> preparation_;
   App &app_;
   std::unique_ptr<ReaderImageViewerSession> image_viewer_;
@@ -94,16 +104,19 @@ int main() {
   assert(!app.touch && app.last_x == -1 && app.last_y == -1 && app.deferred == 0);
   app.HandleAppletHook(APTHOOK_ONRESTORE);
   assert(!app.lifecycle_state_.suspended && app.lifecycle_state_.resume);
-  b.ResumeFixedLayoutWorkers();
-  assert((events == std::vector<std::string>{"pdf-signal", "pdf-join", "pdf-release", "pdf-init"}));
+  assert(reader.preparation_->paused && !reader.search.dirty);
+  reader.OnAppletResumed();
+  assert(!reader.preparation_->paused && reader.search.dirty && app.deferred == 25);
+  assert((events == std::vector<std::string>{"pdf-signal", "reflow-finish", "pdf-join", "pdf-release", "pdf-init"}));
 
   events.clear(); b.format=Book::Cbz;
   app.HandleAppletHook(APTHOOK_ONSLEEP);
   assert((events == std::vector<std::string>{"cbz-signal"}));
   app.HandleAppletHook(APTHOOK_ONWAKEUP);
   assert(!app.lifecycle_state_.suspended && app.lifecycle_state_.resume);
-  b.ResumeFixedLayoutWorkers();
-  assert((events == std::vector<std::string>{"cbz-signal", "cbz-restart"}));
+  reader.OnAppletResumed();
+  assert(!reader.preparation_->paused && app.deferred == 0);
+  assert((events == std::vector<std::string>{"cbz-signal", "reflow-finish", "cbz-restart"}));
   events.clear();
   b.format=Book::Reflowable;
   reader.image_viewer_.reset(new ReaderImageViewerSession);
@@ -138,6 +151,11 @@ int main() {
   app.current=nullptr;
   app.HandleAppletHook(APTHOOK_ONSUSPEND);
   assert(events.empty());
+  // An opening session can be paused before any book becomes current.
+  assert(reader.preparation_->paused);
+  app.HandleAppletHook(APTHOOK_ONRESTORE);
+  reader.OnAppletResumed();
+  assert(!reader.preparation_->paused && events.empty());
   app.HandleAppletHook(APTHOOK_ONEXIT);
   assert(app.lifecycle_state_.exit && events.empty());
   puts("PASS: HOME releases isolated image buffers and preserves session; fixed-layout resume joins before releasing");

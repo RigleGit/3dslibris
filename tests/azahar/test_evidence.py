@@ -2,7 +2,25 @@
 
 import unittest
 
+from changes_lib import Session
 from font_size_regression import clipping_evidence, record_stop
+
+
+class MemoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_page_crossing_mcp_read_limit(self):
+        page = bytes(range(251)) * 20
+
+        class Probe:
+            async def call(self, name, target, size, format):
+                if size > 4096:
+                    raise ValueError("MCP read too large")
+                offset = int(target, 16) - 0x1000
+                return {"value": page[offset:offset + size].hex()}
+
+        session = Session(Probe(), None)
+        self.assertEqual(await session.raw(0x1000, len(page)), page)
+        with self.assertRaisesRegex(RuntimeError, "Short memory read"):
+            await session.raw(0x1000, len(page) + 1)
 
 
 class EvidenceTests(unittest.TestCase):

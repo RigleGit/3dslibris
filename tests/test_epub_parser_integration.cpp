@@ -508,6 +508,65 @@ void TestNavSpineOrderAndAnchors() {
   delete book;
 }
 
+void TestMissingNavFallsBackToNcxAcrossCache() {
+  const char *fixture = getenv("TEST_EPUB_NCX_FALLBACK_PATH");
+  ExpectTrue("NCX fallback fixture supplied", fixture != nullptr);
+  const std::string path(fixture);
+  const size_t slash = path.find_last_of('/');
+  const char *tmp_root = getenv("TMPDIR");
+  std::string dir_template = std::string(tmp_root && *tmp_root ? tmp_root : "/tmp") + "/3dslibris-ncx-fallback-XXXXXX";
+  std::vector<char> dir_buf(dir_template.begin(), dir_template.end());
+  dir_buf.push_back('\0');
+  // Fail() exits immediately, so a failed run intentionally leaves this temp
+  // directory behind for inspection; it is removed only on success.
+  char *dir = dir_buf.data();
+  ExpectTrue("NCX fallback cache directory", mkdtemp(dir) != nullptr);
+  epub_page_cache::SetCacheDirForTest(dir);
+  epub_relayout_memo::Clear();
+  Book *book = MakeEpubBook(path.substr(0, slash).c_str(), path.substr(slash + 1).c_str());
+  const char *labels[] = {"NCX first", "NCX later", "NCX final"};
+  const char *hrefs[] = {"OEBPS/chapter1.xhtml#start", "OEBPS/chapter1.xhtml#later", "OEBPS/chapter2.xhtml#final"};
+  const char *headings[] = {"Body heading A", "Body heading B", "Body heading C"};
+  u16 cold_pages[3] = {0, 0, 0};
+  epub_parser::Preparation prep;
+  for (int run = 0; run < 2; ++run) {
+    ExpectTrue("NCX fallback preparation begins", prep.Begin(book, path));
+    bool saved_pages = false;
+    while (prep.Step() == epub_parser::Preparation::Pending)
+      saved_pages |= std::string(prep.Label()) == "saving cache... B: cancel";
+    ExpectTrue("NCX fallback preparation completes",
+               prep.GetResult() == epub_parser::Preparation::Complete && !prep.PersistenceFailed());
+    if (run == 0) ExpectTrue("cold open saves pages", saved_pages);
+    else ExpectFalse("warm open reuses cached pages", saved_pages);
+    const auto &chapters = book->GetChapters();
+    ExpectTrue("NCX fallback retains all entries", chapters.size() == 3);
+    for (size_t i = 0; i < 3; ++i) {
+      u16 anchor_page = 65535;
+      ExpectTrue("NCX metadata label survives", chapters[i].title == labels[i]);
+      ExpectTrue("NCX fragment resolves", book->FindChapterAnchorPage(hrefs[i], &anchor_page));
+      ExpectTrue("NCX entry points to its fragment", chapters[i].page == anchor_page);
+      bool found_heading = false;
+      for (const auto &line : page_text_extract_utils::ExtractTextLinesFromPage(book->GetPage(chapters[i].page)))
+        found_heading |= line.find(headings[i]) != std::string::npos;
+      ExpectTrue("NCX target contains the expected heading", found_heading);
+      if (run == 0) cold_pages[i] = chapters[i].page;
+      else ExpectTrue("cached NCX target matches cold open", chapters[i].page == cold_pages[i]);
+      if (i > 0) ExpectTrue("NCX targets are distinct and ordered", chapters[i].page > chapters[i - 1].page);
+    }
+    book->Close();
+    if (run == 0) {
+      ExpectTrue("cold run published cache", access(CacheFilePath(dir).c_str(), F_OK) == 0);
+      epub_relayout_memo::Clear();
+    }
+  }
+  delete book;
+  const std::string cache_file = CacheFilePath(dir);
+  epub_page_cache::SetCacheDirForTest(nullptr);
+  epub_relayout_memo::Clear();
+  ExpectTrue("remove NCX fallback cache", remove(cache_file.c_str()) == 0);
+  ExpectTrue("remove NCX fallback directory", rmdir(dir) == 0);
+}
+
 void TestDeferredTocProxyTargets() {
   const char *fixture = getenv("TEST_EPUB_PROXY_PATH");
   ExpectTrue("proxy fixture supplied", fixture != nullptr);
@@ -1046,6 +1105,7 @@ int main() {
   TestEpubContentAllocationFailureAndRecovery();
   TestEmbeddedStylesFromReportedEpub();
   TestNavSpineOrderAndAnchors();
+  TestMissingNavFallsBackToNcxAcrossCache();
   TestUnclosedTagsKeepTocAndTrailingContent();
   TestDeferredTocProxyTargets();
   TestRealEpubOpenFromEnv();

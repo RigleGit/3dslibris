@@ -57,6 +57,9 @@ for mode in release debug; do
   -lz \
   -o "$TEST_OUTDIR/test_epub_page_cache_$mode"
 
+  if [ -n "${DSLIBRIS_COVERAGE_BIN:-}" ]; then
+    export LLVM_PROFILE_FILE="$DSLIBRIS_COVERAGE_BIN/../test_epub_page_cache_$mode-%p-%m.profraw"
+  fi
   if [ "$mode" = debug ]; then
     "$TEST_OUTDIR/test_epub_page_cache_$mode" metrics
   else

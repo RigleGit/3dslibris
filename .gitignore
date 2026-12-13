@@ -8,7 +8,7 @@
 # Build artifacts (devkitPro / 3DS)
 /build/
 /build-debug/
-/build-tests/host-cache/
+/build-tests/
 /dist/
 *.o
 *.d

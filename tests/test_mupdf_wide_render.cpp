@@ -11,6 +11,9 @@
 #include <algorithm>
 #include "shared/debug_runtime_mode.h"
 #include "shared/debug_log.h"
+#include "shared/fixed_layout_perf.h"
+#include "formats/common/fixed_layout_mosaic_utils.h"
+#include "formats/common/fixed_layout_mosaic_config.h"
 #include "ui/text.h"
 #include "formats/common/fixed_layout_blit_utils.h"
 
@@ -34,6 +37,8 @@ void *operator new[](size_t bytes, const std::nothrow_t &) noexcept {
   return ::operator new[](bytes);
 }
 
+// This test exercises the legacy raster path, not the separate GPU mosaic.
+bool UseMuPdfMosaic(const Book::MuPdfState *) { return false; }
 #include "viewport_owner.inc"
 // No worker is started in the runtime policy under test. Fail if the owner
 // unexpectedly reaches a platform worker operation.
@@ -83,16 +88,22 @@ static void TestLandscapePageVisibleTile(const char *path) {
     state.viewport.center_x = 0.25f; state.viewport.center_y = 0.5f;
     assert(EnsureCurrentMuPdfInteractiveTile(&state, 0));
     auto &cache = state.current_interactive_tile;
-    assert(std::abs(cache.bitmap_width - (landscape ? 800 : 240)) <= 2);
-    assert(std::abs(cache.bitmap_height - (landscape ? 240 : 800)) <= 2);
+    assert(cache.bitmap_width >= (landscape ? 798 : 238));
+    assert(cache.bitmap_height >= (landscape ? 238 : 798));
+    assert(cache.PixelCount() <= 1024u * 1024u);
     assert(cache.width < 1 && cache.height < 1);
     fz_display_list *interpreted = state.cached_display_list;
     assert(interpreted);
     // The portrait viewport fully contains the red square and excludes blue.
     if (!landscape) {
+      const auto viewport = ComputeCurrentMuPdfViewport(&state);
       int x0 = cache.bitmap_width, x1 = -1, y0 = cache.bitmap_height, y1 = -1;
       for (int y = 0; y < cache.bitmap_height; ++y) {
         for (int x = 0; x < cache.bitmap_width; ++x) {
+          const float page_x = cache.left + (x + 0.5f) * cache.width / cache.bitmap_width;
+          const float page_y = cache.top + (y + 0.5f) * cache.height / cache.bitmap_height;
+          if (page_x < viewport.left || page_x >= viewport.left + viewport.width ||
+              page_y < viewport.top || page_y >= viewport.top + viewport.height) continue;
           const u16 pixel = cache.PixelData()[y * cache.bitmap_width + x];
           assert(pixel != 0x001F);
           if (pixel == 0xF800) { x0 = std::min(x0,x); x1 = std::max(x1,x); y0 = std::min(y0,y); y1 = std::max(y1,y); }
@@ -103,9 +114,17 @@ static void TestLandscapePageVisibleTile(const char *path) {
       state.viewport.center_x = 0.75f;
       assert(EnsureCurrentMuPdfInteractiveTile(&state, 0));
       bool blue = false;
-      for (size_t i = 0; i < cache.PixelCount(); ++i) {
-        assert(cache.PixelData()[i] != 0xF800);
-        blue |= cache.PixelData()[i] == 0x001F;
+      const auto panned = ComputeCurrentMuPdfViewport(&state);
+      for (int y = 0; y < cache.bitmap_height; ++y) {
+        for (int x = 0; x < cache.bitmap_width; ++x) {
+          const float page_x = cache.left + (x + 0.5f) * cache.width / cache.bitmap_width;
+          const float page_y = cache.top + (y + 0.5f) * cache.height / cache.bitmap_height;
+          if (page_x < panned.left || page_x >= panned.left + panned.width ||
+              page_y < panned.top || page_y >= panned.top + panned.height) continue;
+          const u16 pixel = cache.PixelData()[y * cache.bitmap_width + x];
+          assert(pixel != 0xF800);
+          blue |= pixel == 0x001F;
+        }
       }
       assert(blue);
       assert(state.cached_display_list == interpreted);
@@ -118,27 +137,28 @@ static void TestLandscapePageVisibleTile(const char *path) {
       if (cache.width == 1 && cache.height == 1) {
         assert(cache.PixelCount() <= 1024u * 1024u);
       } else {
-        assert(std::abs(cache.bitmap_width - (landscape ? 800 : 240)) <= 2);
+        assert(cache.bitmap_width >= (landscape ? 798 : 238));
         const int portrait_heights[] = {432,576,800,800};
-        assert(std::abs(cache.bitmap_height - (landscape ? 240 : portrait_heights[zoom-3])) <= 2);
-        assert(cache.PixelCount() <= 802u * 242u);
+        assert(cache.bitmap_height >= (landscape ? 238 : portrait_heights[zoom-3] - 2));
+        assert(cache.PixelCount() <= 1024u * 1024u);
       }
     }
     ResetBitmapCache(&cache);
     state.viewport.zoom_index = 6;
     reject_native_pixels = true;
     assert(EnsureCurrentMuPdfInteractiveTile(&state, 0));
-    assert(!cache.native_pixels && cache.width < 1 && cache.height < 1);
-    assert(std::abs(cache.bitmap_width - state.target_top_width) <= 2);
-    assert(std::abs(cache.bitmap_height - state.target_top_height) <= 2);
+    // The expanded allocation failed; retry the visible tile at native density.
+    assert(cache.width < 1 && cache.height < 1);
+    assert(std::abs(cache.bitmap_width - (landscape ? 800 : 240)) <= 2);
+    assert(std::abs(cache.bitmap_height - (landscape ? 240 : 800)) <= 2);
     assert(state.cached_display_list == interpreted);
-    // Switching to 400 retains the same viewport at logical pixel density.
+    // Switching to 400 retains at least viewport density within the budget.
     ResetBitmapCache(&cache);
     state.wide_top_screen = false;
     assert(EnsureCurrentMuPdfInteractiveTile(&state, 0));
-    assert(cache.width < 1 && cache.height < 1);
-    assert(std::abs(cache.bitmap_width - state.target_top_width) <= 2);
-    assert(std::abs(cache.bitmap_height - state.target_top_height) <= 2);
+    assert(cache.bitmap_width >= state.target_top_width - 2);
+    assert(cache.bitmap_height >= state.target_top_height - 2);
+    assert(cache.PixelCount() <= 1024u * 1024u);
     if (state.cached_display_list) fz_drop_display_list(ctx,state.cached_display_list);
   }
   fz_drop_document(ctx,doc); fz_drop_context(ctx);

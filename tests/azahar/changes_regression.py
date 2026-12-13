@@ -64,8 +64,8 @@ class Run:
         await self.probe.mode(1)
         return self.launch
 
-    async def stop(self, label):
-        result = await self.probe.call("azahar_stop", label=label)
+    async def stop(self, label, keep_sandbox=False):
+        result = await self.probe.call("azahar_stop", label=label, keep_sandbox=keep_sandbox)
         return result
 
     async def logs(self):
@@ -318,7 +318,7 @@ async def scenario_epub_and_search(session, rom, output, role, chk, record):
         cache_dir = Path(run.launch["sdmc_dir"]) / BASE / "cache"
         record["cache_files"] = sorted(p.name for p in cache_dir.rglob("*") if p.is_file())
     finally:
-        await run.stop("epub-search")
+        await run.stop("epub-search", keep_sandbox="epub_sdmc" in record)
     return run
 
 
@@ -412,7 +412,7 @@ async def scenario_long_cache(session, rom, output, role, chk, record):
             last_id = ids[-1] if ids else last_id
         cold_sdmc = run.launch["sdmc_dir"]
     finally:
-        await run.stop("long-cold")
+        await run.stop("long-cold", keep_sandbox=True)
     run2 = Run(session, rom, output, role)
     try:
         await run2.start(cold_sdmc, "long-warm")
@@ -467,6 +467,8 @@ async def main(args):
                         if name == "epub":
                             run = await scenario_epub_and_search(session, args.rom, output, args.role, chk, record)
                         elif name == "warm":
+                            if "epub_sdmc" not in record:
+                                raise RuntimeError("scenario 'warm' depends on scenario 'epub' (needs record['epub_sdmc']); list 'epub' before 'warm'")
                             await scenario_warm_reopen(session, args.rom, output, args.role, chk, record, record["epub_sdmc"])
                         elif name == "mobi":
                             await scenario_mobi(session, args.rom, output, args.role, chk, record)
@@ -490,5 +492,5 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--role", default="current")
     parser.add_argument("--cases", nargs="*", default=[])
-    parser.add_argument("--scenarios", nargs="+", default=["epub", "warm", "mobi", "long"])
+    parser.add_argument("--scenarios", nargs="+", choices=("epub", "warm", "mobi", "long"), default=["epub", "warm", "mobi", "long"])
     sys.exit(asyncio.run(main(parser.parse_args())))

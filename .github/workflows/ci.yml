@@ -7,6 +7,7 @@ env:
   DEVKITARM_IMAGE: 3dslibris-build
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [ main ]
@@ -48,16 +49,23 @@ jobs:
           set -euo pipefail
           make test-host
 
+      - name: Check emulator evidence and paged reads without opening Azahar
+        run: |
+          python3 -m venv "$RUNNER_TEMP/azahar-checks"
+          "$RUNNER_TEMP/azahar-checks/bin/python" -m pip install mcp pyelftools Pillow
+          "$RUNNER_TEMP/azahar-checks/bin/python" -m unittest discover -s tests/azahar -p test_evidence.py
+
   coverage-host:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install LLVM/Clang
+      - name: Install LLVM/Clang and build native MuPDF
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y clang llvm
+          sudo apt-get install -y clang llvm pkg-config libfreetype6-dev libpng-dev
+          bash tests/build_native_mupdf.sh
 
       - name: Run host coverage
         env:
@@ -67,6 +75,7 @@ jobs:
           HOST_CXX: clang++
           LLVM_PROFDATA: llvm-profdata
           LLVM_COV: llvm-cov
+          MUPDF_HOST_LIB_DIR: ${{ github.workspace }}/build-tests/native-mupdf
         run: |
           set -euo pipefail
           make coverage-host CC=clang CXX=clang++ HOST_CC=clang HOST_CXX=clang++
@@ -100,7 +109,7 @@ jobs:
             -e DEVKITPRO="$DEVKITPRO" \
             -e DEVKITARM="$DEVKITARM" \
             "$DEVKITARM_IMAGE" \
-            sh -lc 'make clean && make -j2 && make debug-3dsx && bash tests/test_main_stack.sh 3dslibris.elf && bash tests/test_main_stack.sh 3dslibris-debug.elf'
+            sh -lc 'make clean && make test-arm && make -j2 && make debug-3dsx && bash tests/test_main_stack.sh 3dslibris.elf && bash tests/test_main_stack.sh 3dslibris-debug.elf'
 
       - name: Verify outputs
         run: |
