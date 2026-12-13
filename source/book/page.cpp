@@ -160,6 +160,37 @@ u16 LinkTextColor(Text *ts) {
   }
 }
 
+// True when the row starting at buf[i] ends at a TEXT_SCREEN_BREAK rather than
+// a '\n': the paginator placed it as the last row of the screen. Argument
+// words are skipped with the same lengths DrawTokens consumes, so an argument
+// that happens to equal '\n' (a font size of 10, say) is never read as a break.
+bool RowEndsAtScreenBreak(const u32 *buf, u32 length, u32 i) {
+  bool has_text = false;
+  while (i < length) {
+    const u32 c = buf[i];
+    if (c == '\n')
+      return false;
+    if (c == TEXT_SCREEN_BREAK)
+      return has_text;
+    if (c == TEXT_HR_BOUNDS) {
+      i += 3;
+    } else if (c == TEXT_LINK_START || c == TEXT_RTL_LINE_PX ||
+               c == TEXT_COLOR || c == TEXT_BG_COLOR ||
+               c == TEXT_IMAGE_ALIGN || c == TEXT_IMAGE_AUTHOR_WIDTH ||
+               c == TEXT_LINE_START_X || c == TEXT_FONT_SIZE ||
+               c == TEXT_UNDERLINE_STYLE) {
+      i += 2;
+    } else if (c == TEXT_IMAGE) {
+      return false;  // image rows size themselves; keep the regular path
+    } else {
+      if (c >= 32 && c < 0x110000)
+        has_text = true;
+      i++;
+    }
+  }
+  return false;
+}
+
 // Consume only font-face transitions; decorations and layout remain separate.
 bool ApplyFontFaceToken(Text *ts, u32 token, bool *mono) {
   if (token == TEXT_BOLD_ON)
@@ -818,6 +849,16 @@ bool Page::DrawState::DrawNewLine() {
             next_y, ts->GetHeight(), ts->linespacing, maxHeight,
             currentBottomMargin) && ts->linebegan) {
       ts->PrintNewLine();
+    } else if (ts->GetScreen() == first_screen &&
+               RowEndsAtScreenBreak(buf, length, i) &&
+               next_y <= ts->LogicalHeight() - first_render_bottom_margin) {
+      // The paginator fitted this row on the first screen: its SCREEN_BREAK
+      // follows before any further newline. It lies in the paginator's extra
+      // overflow guard, still inside the renderer's own pixel clip (which
+      // keeps the HUD strip clear), so keep it here instead of moving it to
+      // the second screen, where the break would leave the renderer a row
+      // behind the paginator.
+      ts->PrintNewLine();
     } else if (ts->GetScreen() == first_screen) {
 #ifdef OFFSCREEN
       ts->SetScreen(second_screen);
@@ -844,6 +885,12 @@ bool Page::DrawState::DrawNewLine() {
       ts->linebegan = false;
     } else
     {
+      // A page that ends in a newline reaches here with nothing left.
+      if (i < length)
+        DBG_LOGF_CAT(ts->GetReporter(), DBG_LEVEL_WARN, DBG_CAT_LAYOUT,
+                     "Page::Draw: second screen full at token %u of %u; "
+                     "remaining text dropped",
+                     (unsigned)i, (unsigned)length);
       return false;
     }
   } else if (ts->linebegan) {

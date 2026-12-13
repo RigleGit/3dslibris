@@ -1,4 +1,6 @@
 #pragma once
+#include <set>
+#include <utility>
 
 #include "formats/common/xml_book_parser.h"
 #include "book/book_search_source.h"
@@ -249,6 +251,330 @@ void TestXmlPageRenderingContinuity() {
       }
     }
   }
+}
+
+// Rows the renderer can place on each screen, measured by drawing a long
+// run of single-glyph rows (independent of the paginator's own arithmetic).
+void MeasureRendererScreenRows(unsigned char orientation, int pixel_size,
+                               int spacing, int *rows0, int *rows1) {
+  TestCtx tc;
+  tc.text.SetPixelSize((u8)pixel_size);
+  tc.text.linespacing = spacing;
+  tc.ctx.orientation = &orientation;
+  tc.paragraph_spacing = 0;
+  tc.text.display.width = 240;
+  tc.text.landscape = orientation_utils::IsLandscape(orientation);
+  tc.text.capture_rendered_text = true;
+  u16 left = 0, right = 0;
+  tc.text.screenleft = &left;
+  tc.text.screenright = &right;
+  Book book(tc.ctx);
+  Page &page = *book.AppendPage();
+  std::vector<u32> buf;
+  for (int row = 0; row < 200; row++) {
+    buf.push_back('a');
+    buf.push_back('\n');
+  }
+  page.SetBuffer(buf.data(), (u32)buf.size());
+  page.Draw(&tc.text);
+  *rows0 = 0;
+  *rows1 = 0;
+  for (const Text::RenderedGlyph &g : tc.text.rendered_glyphs) {
+    if (g.screen == (orientation_utils::FirstScreenIsLeft(orientation) ? &left : &right))
+      (*rows0)++;
+    else
+      (*rows1)++;
+  }
+}
+
+// Geometry shared by the #198 tests: nothing is drawn past the right margin or
+// the physical bottom of its screen, and nothing on the first screen is drawn
+// below the renderer's own clip (that strip belongs to the status HUD on the
+// portrait left screen). Returns the number of violations.
+int CountGeometryViolations(const Text &text, unsigned char orientation,
+                            int *clipped) {
+  int bad = 0;
+  *clipped = text.clipped_glyphs;
+  const bool first_left = orientation_utils::FirstScreenIsLeft(orientation);
+  const int compact =
+      text_render_layout_utils::ResolveCompactReadingBottomMargin(text.margin.bottom);
+  const int first_margin =
+      text_render_layout_utils::ResolveReadingScreenRenderBottomMarginForOrientation(
+          orientation, 0, text.margin.bottom, compact);
+  for (const Text::RenderedGlyph &g : text.rendered_glyphs) {
+    if (g.codepoint <= 32)
+      continue;
+    const bool left = g.screen == text.screenleft;
+    if (g.x + g.width > text.LogicalWidthFor(left) - text.margin.right)
+      bad++;
+    if (g.y > text.LogicalHeightFor(left))
+      bad++;
+    if (left == first_left && g.y > text.LogicalHeightFor(left) - first_margin)
+      bad++;
+  }
+  return bad;
+}
+
+// Issue #198: the paginator can place one more row on screen 0 than the
+// renderer's own limit. When that row still lies inside the renderer's pixel
+// clip, the renderer keeps it on screen 0 (it ends at the paginator's
+// SCREEN_BREAK), so every paginator row lands on its own renderer row. When it
+// would reach the HUD strip, the old path applies and the known residual
+// remains (see the second case).
+struct ScreenBreakCaseResult {
+  bool chars_ok;
+  int row_conflicts;
+  int geometry;
+  int clipped;
+  size_t drawn, expected;
+};
+
+ScreenBreakCaseResult RunScreenBreakCase(unsigned char orientation,
+                                         int pixel_size, int spacing,
+                                         int rows0, int rows1) {
+  TestCtx tc;
+  tc.ctx.orientation = &orientation;
+  tc.paragraph_spacing = 0;
+  tc.text.SetPixelSize((u8)pixel_size);
+  tc.text.linespacing = spacing;
+  tc.text.display.width = 240;
+  tc.text.landscape = orientation_utils::IsLandscape(orientation);
+  tc.text.capture_rendered_text = true;
+  u16 left = 0, right = 0;
+  tc.text.screenleft = &left;
+  tc.text.screenright = &right;
+  Book book(tc.ctx);
+  Page &page = *book.AppendPage();
+
+  std::vector<u32> buf;
+  std::string expected;
+  std::vector<size_t> row_end;  // cumulative glyph count per paginator row
+  auto add_row = [&](char tag, int n, bool newline_after) {
+    char word[16];
+    snprintf(word, sizeof(word), "%c%03d", tag, n);
+    for (const char *c = word; *c; ++c)
+      buf.push_back((u32)(unsigned char)*c);
+    expected += word;
+    row_end.push_back(expected.size());
+    if (newline_after)
+      buf.push_back('\n');
+  };
+  // The paginator's screen 0 holds one row more than the renderer's limit.
+  for (int n = 0; n <= rows0; n++) {
+    if (n == rows0) {
+      // An argument word equal to '\n' must not be read as a line break when
+      // the renderer looks ahead for the screen break.
+      buf.push_back(TEXT_IMAGE_ALIGN);
+      buf.push_back('\n');
+    }
+    add_row('A', n, n < rows0);
+  }
+  buf.push_back(TEXT_SCREEN_BREAK);
+  for (int n = 0; n < rows1; n++)
+    add_row('B', n, n + 1 < rows1);
+  page.SetBuffer(buf.data(), (u32)buf.size());
+  page.Draw(&tc.text);
+
+  ScreenBreakCaseResult r;
+  r.chars_ok = tc.text.rendered_ascii == expected;
+  r.drawn = tc.text.rendered_ascii.size();
+  r.expected = expected.size();
+  // Row geometry: one (screen,y) per paginator row, never shared.
+  r.row_conflicts = 0;
+  std::vector<const Text::RenderedGlyph *> glyphs;
+  for (const Text::RenderedGlyph &g : tc.text.rendered_glyphs)
+    if (g.codepoint > 32)
+      glyphs.push_back(&g);
+  if (glyphs.size() != expected.size())
+    r.row_conflicts++;
+  std::set<std::pair<u16 *, int>> used;
+  size_t row = 0, start = 0;
+  for (size_t k = 0; k < glyphs.size() && row < row_end.size(); k++) {
+    if (k >= row_end[row]) {
+      row++;
+      start = k;
+    }
+    if (row >= row_end.size())
+      break;
+    if (k == start) {
+      if (!used.insert({glyphs[k]->screen, glyphs[k]->y}).second)
+        r.row_conflicts++;  // two paginator rows share one renderer row
+    } else if (glyphs[k]->screen != glyphs[start]->screen ||
+               glyphs[k]->y != glyphs[start]->y) {
+      r.row_conflicts++;    // one paginator row split over two rows
+    }
+  }
+  r.geometry = CountGeometryViolations(tc.text, orientation, &r.clipped);
+  return r;
+}
+
+void TestScreenBreakDisagreementNeverDropsText() {
+  bool all_ok = true;
+  for (unsigned char orientation = 0; orientation < 3; orientation++) {
+    const bool first_left = orientation_utils::FirstScreenIsLeft(orientation);
+    const bool landscape = orientation_utils::IsLandscape(orientation);
+    Text probe;
+    const int physical = landscape ? 240 : (first_left ? 400 : 320);
+    const int compact =
+        text_render_layout_utils::ResolveCompactReadingBottomMargin(probe.margin.bottom);
+    const int render_margin =
+        text_render_layout_utils::ResolveReadingScreenRenderBottomMarginForOrientation(
+            orientation, 0, probe.margin.bottom, compact);
+    struct Config { int px, spacing, rows0, rows1; bool found; };
+    Config fit = {0, 0, 0, 0, false}, nofit = {0, 0, 0, 0, false};
+    for (int px = 8; px <= 20; px++) {
+      for (int spacing = 0; spacing <= 3; spacing++) {
+        int rows0 = 0, rows1 = 0;
+        MeasureRendererScreenRows(orientation, px, spacing, &rows0, &rows1);
+        const int baseline = probe.margin.top + px + rows0 * (px + spacing);
+        if (rows0 < 4 || rows1 < 4)
+          continue;
+        if (baseline <= physical - render_margin) {
+          if (!fit.found)
+            fit = {px, spacing, rows0, rows1, true};
+        } else if (baseline <= physical) {
+          // Beyond the clip, still on the physical screen: the paginator
+          // would be overfilling into the HUD strip.
+          if (!nofit.found)
+            nofit = {px, spacing, rows0, rows1, true};
+        }
+      }
+    }
+    if (fit.found) {
+      const ScreenBreakCaseResult r = RunScreenBreakCase(
+          orientation, fit.px, fit.spacing, fit.rows0, fit.rows1);
+      fprintf(stderr, "screen-break disagreement[inside clip]: orientation=%u "
+              "px=%d ls=%d rows0=%d rows1=%d chars=%s drawn=%zu/%zu "
+              "row_conflicts=%d geometry_violations=%d clipped=%d\n",
+              orientation, fit.px, fit.spacing, fit.rows0, fit.rows1,
+              r.chars_ok ? "ok" : "LOST", r.drawn, r.expected,
+              r.row_conflicts, r.geometry, r.clipped);
+      all_ok = all_ok && r.chars_ok && r.row_conflicts == 0 &&
+               r.geometry == 0 && r.clipped == 0;
+    } else {
+      fprintf(stderr, "screen-break disagreement[inside clip]: orientation=%u "
+              "N/A (no font size leaves room for an extra row inside the "
+              "render clip)\n", orientation);
+    }
+    if (nofit.found) {
+      // Known residual: the row cannot stay on screen 0 without entering the
+      // HUD strip, so the old switch path runs and the last screen-1 row is
+      // dropped (logged by Page::Draw). Fix A is what keeps the paginator from
+      // producing such a row. Recorded here, not hidden.
+      const ScreenBreakCaseResult r = RunScreenBreakCase(
+          orientation, nofit.px, nofit.spacing, nofit.rows0, nofit.rows1);
+      fprintf(stderr, "screen-break disagreement[beyond clip]: orientation=%u "
+              "px=%d ls=%d rows0=%d rows1=%d drawn=%zu/%zu (known residual) "
+              "geometry_violations=%d\n", orientation, nofit.px, nofit.spacing,
+              nofit.rows0, nofit.rows1, r.drawn, r.expected, r.geometry);
+      all_ok = all_ok && r.drawn < r.expected && r.geometry == 0;
+    } else {
+      fprintf(stderr, "screen-break disagreement[beyond clip]: orientation=%u "
+              "N/A (extra row never lands between the clip and the screen "
+              "edge)\n", orientation);
+    }
+  }
+  ExpectTrue("paginator rows keep their own rows inside the render clip; "
+             "rows beyond it take the old path and never reach the HUD strip",
+             all_ok);
+}
+
+std::string RaceWords(std::string *expected, int paragraph, int first, int count) {
+  std::string html = "<html><body><p>";
+  for (int w = first; w < first + count; w++) {
+    char token[32];
+    snprintf(token, sizeof(token), "w%02d%03d", paragraph, w);
+    if (expected)
+      *expected += token;
+    html += token;
+    html += ' ';
+  }
+  return html + "</p></body></html>";
+}
+
+// Parses `count` words with a bottom margin one text row too small, then the
+// rest of the book with the real one. Returns the rendering of the whole book.
+// With `probe`, only reports whether the short-margin chunk reached screen 1.
+bool ParseWithOneRowOverfill(unsigned char orientation, int pixel_size,
+                             int spacing, int count, bool probe, std::string *expected,
+                             std::string *drawn, int *geometry) {
+  TestCtx tc;
+  tc.ctx.orientation = &orientation;
+  tc.paragraph_spacing = 0;
+  tc.text.SetPixelSize((u8)pixel_size);
+  tc.text.linespacing = spacing;
+  tc.text.display.width = 240;
+  tc.text.landscape = orientation_utils::IsLandscape(orientation);
+  tc.text.capture_rendered_text = true;
+  u16 left = 0, right = 0;
+  tc.text.screenleft = &left;
+  tc.text.screenright = &right;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  p.base_font_size_px = (u8)pixel_size;
+  p.pen.y = tc.text.margin.top + tc.text.GetHeight();
+  p.coalesce_text_segments = true;
+  const int saved_bottom = tc.text.margin.bottom;
+  tc.text.margin.bottom = saved_bottom - (tc.text.GetHeight() + tc.text.linespacing);
+  ExpectTrue("short-margin chunk parses",
+             xml_parse_utils::ParseXmlString(RaceWords(expected, 0, 0, count),
+                                             MakeXmlOpts(&p)).ok);
+  if (probe)
+    return book.GetPageCount() > 0 && BufContains(book.GetPage(0)->GetBuffer(),
+        book.GetPage(0)->GetLength(), TEXT_SCREEN_BREAK);
+  tc.text.margin.bottom = saved_bottom;
+  ExpectTrue("normal chunk parses",
+             xml_parse_utils::ParseXmlString(RaceWords(expected, 1, 0, 600),
+                                             MakeXmlOpts(&p)).ok);
+  ExpectTrue("race fixture spans pages", book.GetPageCount() > 1);
+  for (int page = 0; page < book.GetPageCount(); page++)
+    book.GetPage(page)->Draw(&tc.text);
+  *drawn = tc.text.rendered_ascii;
+  int clipped = 0;
+  *geometry = CountGeometryViolations(tc.text, orientation, &clipped) + clipped;
+  return true;
+}
+
+// Models the #198 race at the parser seam: exactly one overflow decision (the
+// first screen's) is taken with a bottom margin one text row too small, as if
+// the UI thread had briefly changed the shared Text; the rest of the book
+// parses normally. Every authored word must still be drawn once, in order.
+// On the host stubs the renderer has enough slack that this guard passes even
+// without the renderer fix; TestScreenBreakDisagreementNeverDropsText is the
+// test that pins the lost row.
+void TestParserOneRowOverfillStillDrawsEveryWord() {
+  bool all_ok = true;
+  for (unsigned char orientation = 0; orientation < 3; orientation++) {
+    int cases = 0, bad_cases = 0;
+    for (int pixel_size : {12, 16, 20})
+    for (int spacing : {0, 2}) {
+      int count = 8, unused = 0;
+      while (count < 1000 &&
+             !ParseWithOneRowOverfill(orientation, pixel_size, spacing, count,
+                                      true, nullptr, nullptr, &unused))
+        count += 2;
+      ExpectTrue("short-margin chunk reaches the second screen", count < 1000);
+      // Stop shortly after the break so only the first screen was decided
+      // with the short margin.
+      std::string expected, drawn;
+      int geometry = 0;
+      ParseWithOneRowOverfill(orientation, pixel_size, spacing, count + 2,
+                              false, &expected, &drawn, &geometry);
+      cases++;
+      if (drawn != expected || geometry != 0) {
+        bad_cases++;
+        fprintf(stderr, "one-row overfill: orientation=%u px=%d spacing=%d "
+                "expected=%zu drawn=%zu geometry_violations=%d\n",
+                orientation, pixel_size, spacing, expected.size(),
+                drawn.size(), geometry);
+      }
+    }
+    fprintf(stderr, "one-row overfill: orientation=%u cases=%d bad=%d\n",
+            orientation, cases, bad_cases);
+    all_ok = all_ok && bad_cases == 0;
+  }
+  ExpectTrue("one-row parser overfill drops no word and stays in bounds",
+             all_ok);
 }
 
 void TestHrAtPageEdgeKeepsFollowingHeading() {

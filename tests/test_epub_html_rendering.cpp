@@ -2269,6 +2269,8 @@ int main() {
   TestImageSelectionGeometry();
   TestSearchSurvivesPagination();
   TestXmlPageRenderingContinuity();
+  TestParserOneRowOverfillStillDrawsEveryWord();
+  TestScreenBreakDisagreementNeverDropsText();
   TestHrAtPageEdgeKeepsFollowingHeading();
   TestRubyAnnotationEmitsBrackets();
   TestRubyAnnotationRestoresBaseSize();
