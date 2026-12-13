@@ -485,6 +485,11 @@ void finish_after_error(void *data) {
   FlushInlineTailAndDeferredStyle(p, p->ts);
   if (p->buflen == 0)
     return;
+  // As in end("body"): when the content filled the previous page, only
+  // restored style markers remain, and appending them adds a blank page.
+  if (p->screen == 0 && IsCurrentReadingScreenVisuallyEmpty(p) &&
+      p->book->GetPageCount() > 0)
+    return;
   page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
   Page *page = p->book->AppendPage();
   page->SetBuffer(p->buf, p->buflen);

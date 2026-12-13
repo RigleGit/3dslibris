@@ -241,6 +241,36 @@ void TestRedundantForcedBreaksLeaveNoBlankPage() {
   delete book;
 }
 
+// Calibre/InDesign chapters often end with an unclosed centred <p> before
+// </body>. Expat stops before end("body"), and the recovery flush must not
+// turn the style markers left after a full cover page into a page.
+void TestUnclosedChapterTailLeavesNoBlankPage() {
+  InlineImageMetadata meta{750, 1000, true};
+  InlineImageLayoutPlan plan{};
+  plan.mode = INLINE_IMAGE_LAYOUT_PAGE;
+  plan.draw_width = 216;
+  plan.draw_height = 288;
+  plan.consume_rest_of_screen = true;
+  // The body margin keeps the pen off the screen start, so the real planner
+  // moves the cover to the bottom screen and the page is full afterwards.
+  plan.advance_before = true;
+  plan.page_breaks = 1;
+  plan.next_text_screen = 0;
+  ConfigureBookInlineImageStub(meta, plan, true);
+  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "unclosed-tail.epub");
+  ExpectFalse("unclosed tail EPUB opens", EpubOpen(book) != 0);
+  ResetBookInlineImageStubState();
+  ExpectGt("unclosed tail EPUB has pages", (int)book->GetPageCount(), 1);
+  const int blank = FirstInkFreePage(book, 0);
+  if (blank >= 0) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "page %d has no visible content", blank);
+    Fail("unclosed tail: no blank page", buf);
+  }
+  book->Close();
+  delete book;
+}
+
 // A full-page SVG cover with page-break-after, followed by another spine item,
 // must yield exactly the cover page and the text page, with no empty page
 // between them (the </body> flush used to append the empty remainder).
@@ -1215,6 +1245,7 @@ int main() {
   TestRealEpubOpenFromEnv();
   TestRedundantForcedBreaksLeaveNoBlankPage();
   TestCoverPageIsNotFollowedByBlankPage();
+  TestUnclosedChapterTailLeavesNoBlankPage();
   TestEpubIndexMetadata();
   TestEpubIndexMissingFile();
   TestEpubIndexThenOpen();
