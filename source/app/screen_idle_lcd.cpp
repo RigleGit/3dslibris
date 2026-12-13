@@ -16,9 +16,22 @@ static_assert(kScreenBottom == GSPLCD_SCREEN_BOTTOM, "screen id mismatch");
 namespace {
 
 Controller *g_controller = nullptr;
-bool g_lcd_ready = false;
+
+// Each call opens and closes its own gsp::Lcd session. Holding one for the
+// app's lifetime left the HOME Menu unable to take over (HOME hung the app).
+struct LcdSession {
+  bool ok;
+  LcdSession() : ok(R_SUCCEEDED(gspLcdInit())) {}
+  ~LcdSession() {
+    if (ok)
+      gspLcdExit();
+  }
+};
 
 bool GspGetBrightness(uint32_t screen, uint32_t *raw, void *) {
+  LcdSession session;
+  if (!session.ok)
+    return false;
   u32 value = 0;
   if (!R_SUCCEEDED(GSPLCD_GetBrightness(screen, &value)))
     return false;
@@ -27,12 +40,14 @@ bool GspGetBrightness(uint32_t screen, uint32_t *raw, void *) {
 }
 
 bool GspSetBrightness(uint32_t screen, uint32_t raw, void *) {
-  return R_SUCCEEDED(GSPLCD_SetBrightnessRaw(screen, raw));
+  LcdSession session;
+  return session.ok && R_SUCCEEDED(GSPLCD_SetBrightnessRaw(screen, raw));
 }
 
 bool GspSetBacklight(uint32_t screen, bool on, void *) {
-  return R_SUCCEEDED(on ? GSPLCD_PowerOnBacklight(screen)
-                        : GSPLCD_PowerOffBacklight(screen));
+  LcdSession session;
+  return session.ok && R_SUCCEEDED(on ? GSPLCD_PowerOnBacklight(screen)
+                                      : GSPLCD_PowerOffBacklight(screen));
 }
 
 } // namespace
@@ -49,9 +64,10 @@ LcdOps MakeGspLcdOps() {
 void InitPlatform() {
   if (g_controller)
     return;
+  // Probe once that the service is reachable; do not keep the session.
   if (!R_SUCCEEDED(gspLcdInit()))
     return;
-  g_lcd_ready = true;
+  gspLcdExit();
   static Controller controller(MakeGspLcdOps());
   g_controller = &controller;
 }
@@ -60,10 +76,6 @@ void ExitPlatform() {
   if (g_controller)
     g_controller->Restore();
   g_controller = nullptr;
-  if (g_lcd_ready) {
-    gspLcdExit();
-    g_lcd_ready = false;
-  }
 }
 
 Controller *Instance() { return g_controller; }
