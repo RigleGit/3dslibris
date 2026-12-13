@@ -2,7 +2,8 @@
 // Shown once per version in the library. Keep it to a few short lines.
 #define RELEASE_NOTES_SHORT                                                    \
   "What's new in " VERSION "\n"                                               \
-  "- Screens dim after 3 min without input and turn off after 10.\n"          \
-  "- Change it on the last GENERAL settings page.\n\n"                        \
+  "- Idle screens dim and turn off (GENERAL settings).\n"                       \
+  "- Justified text: fewer gaps.\n"                                            \
+  "- Fixed lost lines and blank pages.\n\n"                                     \
   "Full notes: GitHub releases page\n"                                         \
   "github.com/RigleGit/3dslibris/releases"
