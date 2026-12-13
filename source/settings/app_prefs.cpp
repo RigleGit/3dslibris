@@ -41,6 +41,8 @@
 #include "settings/cache_cleanup_utils.h"
 #include "settings/prefs_input_utils.h"
 #include "settings/prefs_style_value_utils.h"
+#include "settings/screen_idle_prefs_utils.h"
+#include "app/screen_idle_controller.h"
 #include "ui/text.h"
 #include "ui/screen_layout_constants.h"
 #include "ui/text_limits.h"
@@ -272,6 +274,31 @@ static void TogglePublisherHorizontalMarginsSetting(App *app, Book *book,
   }
   if (app->prefs)
     app->prefs->RequestWrite();
+}
+
+static void ApplyScreenIdleSettings(const Prefs *prefs) {
+  if (!prefs)
+    return;
+  if (screen_idle::Controller *idle = screen_idle::Instance())
+    idle->Configure(prefs->dim_screens_min, prefs->screens_off_min);
+}
+
+static void CycleDimScreensSetting(App *app) {
+  if (!app || !app->prefs)
+    return;
+  app->prefs->dim_screens_min =
+      settings::NextDimScreensMin(app->prefs->dim_screens_min);
+  ApplyScreenIdleSettings(app->prefs.get());
+  app->prefs->RequestWrite();
+}
+
+static void CycleScreensOffSetting(App *app) {
+  if (!app || !app->prefs)
+    return;
+  app->prefs->screens_off_min =
+      settings::NextScreensOffMin(app->prefs->screens_off_min);
+  ApplyScreenIdleSettings(app->prefs.get());
+  app->prefs->RequestWrite();
 }
 
 static void ToggleHyphenationSetting(App *app) {
@@ -939,10 +966,14 @@ void SettingsController::PrefsRefreshButton(int index) {
   Button &button = app_.prefsButtons[button_index];
   char msg[64];
   switch (index) {
+  // SEARCH and PRELOAD share their slots with DIM_SCREENS / SCREENS_OFF, so
+  // they must set their own names too.
   case PREFS_BUTTON_PRELOAD:
+    button.SetLabel1(std::string("preload book data"));
     button.SetLabel2("covers and metadata >");
     break;
   case PREFS_BUTTON_SEARCH:
+    button.SetLabel1(std::string("search"));
     button.SetLabel2(is_book_ctx ? "word or phrase >" : "name, title or author >");
     break;
   case PREFS_BUTTON_FONT_CONFIG:
@@ -1176,6 +1207,16 @@ void SettingsController::PrefsRefreshButton(int index) {
     button.SetLabel2(app_.reader_layout.hyphenation ? std::string("on")
                                                     : std::string("off"));
     break;
+  case PREFS_ACTION_DIM_SCREENS:
+    button.SetLabel1(std::string("dim screens"));
+    button.SetLabel2(settings::ScreenIdleMinutesLabel(
+        app_.prefs ? app_.prefs->dim_screens_min : 0));
+    break;
+  case PREFS_ACTION_SCREENS_OFF:
+    button.SetLabel1(std::string("screens off"));
+    button.SetLabel2(settings::ScreenIdleMinutesLabel(
+        app_.prefs ? app_.prefs->screens_off_min : 0));
+    break;
   case PREFS_BUTTON_PUBLISHER_HORIZONTAL_MARGINS:
     button.SetLabel1(
         std::string("publisher sides"));
@@ -1280,6 +1321,9 @@ void SettingsController::ResetToDefaults() {
   app_.prefs->control_scheme_portrait = CONTROL_SCHEME_DEFAULT;
   app_.prefs->control_scheme_landscape = CONTROL_SCHEME_DEFAULT;
   app_.prefs->show_time_remaining = false;
+  app_.prefs->dim_screens_min = 3;
+  app_.prefs->screens_off_min = 10;
+  ApplyScreenIdleSettings(app_.prefs.get());
   app_.reopen = true;
   app_.MarkBookLayoutDirty();
   app_.prefs->RequestWrite();
@@ -1470,6 +1514,20 @@ void SettingsController::PrefsHandlePress() {
   if (selected_button == PREFS_ACTION_HYPHENATION) {
     ToggleHyphenationSetting(&app_);
     PrefsRefreshButton(PREFS_ACTION_HYPHENATION);
+    app_.MarkPrefsDirty();
+    return;
+  }
+
+  if (selected_button == PREFS_ACTION_DIM_SCREENS) {
+    CycleDimScreensSetting(&app_);
+    PrefsRefreshButton(PREFS_ACTION_DIM_SCREENS);
+    app_.MarkPrefsDirty();
+    return;
+  }
+
+  if (selected_button == PREFS_ACTION_SCREENS_OFF) {
+    CycleScreensOffSetting(&app_);
+    PrefsRefreshButton(PREFS_ACTION_SCREENS_OFF);
     app_.MarkPrefsDirty();
     return;
   }

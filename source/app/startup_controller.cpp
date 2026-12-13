@@ -22,6 +22,7 @@
 
 #include "app/app.h"
 #include "app/library_controller.h"
+#include "app/screen_idle_controller.h"
 #include "book/book.h"
 #include "shared/boot_trace.h"
 #include "shared/debug_log.h"
@@ -32,6 +33,7 @@
 #include "settings/prefs.h"
 #include "shared/sd_space_query.h"
 #include "shared/sd_space_monitor.h"
+#include "ui/notice_queue.h"
 #include "library/browser_view_utils.h"
 #include "ui/text.h"
 #include "ui/ui_button_skin.h"
@@ -252,6 +254,10 @@ int StartupController::RunBootSequence()
   boot_trace::Boot("startup prefs read begin");
   const int prefs_read_err = app_.prefs->Read();
   boot_trace::Boot("startup prefs read done");
+  if (screen_idle::Controller *idle = screen_idle::Instance())
+    idle->Configure(app_.prefs->dim_screens_min, app_.prefs->screens_off_min);
+  notice_queue::SetReleaseNotesPending(notice_queue::ShouldShowReleaseNotes(
+      app_.prefs->last_seen_version, VERSION));
   app_.LoadReadingStats();
   if (prefs_read_err != 0)
   {
@@ -381,8 +387,8 @@ int StartupController::RunBootSequence()
                                                 current_book != nullptr))
   {
     app_.SetSelectedBook(current_book);
-    if (sd_space_monitor::PeekPending(NULL)) {
-      // The SD card notice comes first: the library shows it and the book
+    if (notice_queue::HasPending()) {
+      // A notice (SD card, release notes) comes first: the library shows it and the book
       // reopens once it is closed (see MainLoopController). Show the page
       // holding the selected book, so it is not treated as off-screen.
       const int page_size = browser_view_utils::PageSize(

@@ -1,6 +1,7 @@
 #include "reader/reader_layout_state.h"
 #include "reader/reader_controls.h"
 #include "app/frame_input.h"
+#include "app/screen_idle_controller.h"
 #include "app/status_layout_utils.h"
 #include "formats/common/pdf_view_utils.h"
 #include "shared/orientation_utils.h"
@@ -57,6 +58,10 @@ struct Text {
   int GetHeight() const { assert(style == TEXT_STYLE_BROWSER); return 12; }
   int LogicalHeightFor(bool) const { return 320; }
 };
+static screen_idle::Controller *idle_instance=nullptr;
+namespace screen_idle {
+Controller *Instance() { return idle_instance; }
+}
 static std::vector<bool> draw_interactions;
 static int pumps=0, pans=0, touch_moves=0;
 static float last_pan_x=0.0f, last_pan_y=0.0f;
@@ -200,8 +205,36 @@ static void TestPanPreservesUndamagedHud() {
     assert(!draw_interactions.back());
   }
 }
+static bool IdleGet(uint32_t, uint32_t *raw, void *) { *raw=0x40; return true; }
+static bool IdleSet(uint32_t, uint32_t, void *) { return true; }
+static bool IdleLight(uint32_t, bool, void *) { return true; }
+static void TestPadIgnoredWhileScreensIdle() {
+  screen_idle::LcdOps ops={IdleGet, IdleSet, IdleLight, nullptr};
+  screen_idle::Controller idle(ops);
+  idle.Filter(FrameInput(0, 0, false, 0, 0, 0));
+  idle.Filter(FrameInput(0, 0, false, 0, 0, 3 * 60000));
+  assert(idle.state() == screen_idle::kDimmed);
+  idle_instance=&idle;
+  App app; Book book; Text text;
+  pad={0, 0}; stick={0, 0}; Frame(app, book, text);
+  const int before=pans;
+  pad.dx=60; stick.dy=60;
+  Frame(app, book, text);
+  assert(pans == before && "dimmed screens must not pan from the sticks");
+  idle.Filter(FrameInput(1, 1, false, 0, 0, 3 * 60000 + 16)); // wake, swallowing
+  Frame(app, book, text);
+  assert(pans == before && "the wake input must not pan");
+  idle.Filter(FrameInput(0, 0, false, 0, 0, 3 * 60000 + 32)); // released
+  assert(idle.AcceptsInput());
+  Frame(app, book, text);
+  assert(pans == before + 1);
+  pad={0, 0}; stick={0, 0}; Frame(app, book, text);
+  idle_instance=nullptr;
+  draw_interactions.clear();
+}
 int main() {
   TestControlRouting();
+  TestPadIgnoredWhileScreensIdle();
   TestPadPanDirection();
   App app; Book book; Text text;
   assert(!Frame(app, book, text));

@@ -88,6 +88,10 @@ void App::OnReaderAppletSuspendRequested() {
   assert(lifecycle_state_.suspended && !lifecycle_state_.resume);
   reader->OnAppletSuspendRequested();
 }
+namespace screen_idle {
+struct Controller { void Restore() {} void ResetTimer(uint64_t) {} };
+Controller *Instance() { return nullptr; }
+}
 #include "home_suspend_under_test.inc"
 int main() {
   App app; Book b; app.current=&b;

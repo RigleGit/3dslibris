@@ -94,6 +94,10 @@ public:
 };
 void App::CloseBook() { reader_controller_->CloseBook(); }
 static void ResetOpeningState(App *) {}
+namespace screen_idle {
+struct Controller { void Restore() {} };
+Controller *Instance() { return nullptr; }
+}
 #include "shutdown_owner.inc"
 
 int main() {

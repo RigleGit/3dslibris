@@ -10,6 +10,8 @@
 #include "library/library_sort_mode.h"
 
 #include "library/library_job.h"
+#include "ui/notice_popup.h"
+#include "ui/notice_queue.h"
 
 class App;
 struct FrameInput;
@@ -35,7 +37,8 @@ public:
   int FindBooks();
   void PrepareLibrary();
   void SortBooks();
-  void DrawSdNotice(const std::string &text);
+  void DrawNotice(notice_queue::Kind kind, const std::string &text);
+  void EnsureNoticeWrapped(notice_queue::Kind kind, const std::string &text);
   void browser_draw();
   void browser_handleevent(const FrameInput &input);
   void browser_init();
@@ -76,6 +79,11 @@ private:
   LibrarySortMode root_sort_mode_;
   bool root_cached_;
   bool browser_assets_pending_;
+  notice_queue::Kind notice_kind_ = notice_queue::kNone;
+  std::string notice_text_;
+  std::vector<std::string> notice_lines_;
+  notice_popup::Scroll notice_scroll_;
+  notice_popup::TouchState notice_touch_;
   std::unique_ptr<LibrarySearchSession> search_;
   std::unique_ptr<LibraryPreloadSession> preload_;
   void DrawLibraryPreload();

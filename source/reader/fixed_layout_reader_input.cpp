@@ -14,6 +14,7 @@
 #include <3ds.h>
 
 #include "app/app.h"
+#include "app/screen_idle_controller.h"
 #include "app/status_layout_utils.h"
 #include "settings/prefs.h"
 #include "book/book.h"
@@ -231,6 +232,11 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
     hidCircleRead(&cpad);
     if (app.IsNew3dsDevice())
       hidCstickRead(&cstick);
+    if (!screen_idle::AcceptsAnalogInput()) {
+      // Sticks bypass the idle filter: ignore them while dimmed/off/waking.
+      cpad.dx = cpad.dy = 0;
+      cstick.dx = cstick.dy = 0;
+    }
 
     const float physical_x =
         BuildViewportStickAxis((int)cpad.dx, kViewportStickDeadZone,

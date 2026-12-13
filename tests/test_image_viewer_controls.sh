@@ -15,4 +15,5 @@ build_test test_image_viewer_controls -- -I"$TASK_TMP" -I"$ROOT/tests/stubs/imag
   "$ROOT/source/shared/text_unicode_utils.cpp" "$ROOT/source/shared/text_layout_utils.cpp" \
   "$ROOT/source/shared/text_wrap_utils.cpp" \
   "$ROOT/source/shared/text_bidi_utils.cpp" "$ROOT/source/shared/text_arabic_shaping.cpp" \
-  "$ROOT/tests/stubs/mupdf_bidi_stub.cpp"
+  "$ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
+  "$ROOT/tests/stubs/screen_idle_instance_stub.cpp"

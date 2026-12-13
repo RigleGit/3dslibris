@@ -21,6 +21,7 @@
 #include "shared/main.h"
 
 #include <3ds.h>
+
 #include <dirent.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -29,6 +30,7 @@
 #include <time.h>
 
 #include "app/app.h"
+#include "app/screen_idle_controller.h"
 #include "shared/boot_trace.h"
 #include "shared/debug_log.h"
 #include "shared/path_constants.h"
@@ -80,6 +82,8 @@ void EarlyAptHook(APT_HookType hook, void *) {
   case APTHOOK_ONSUSPEND:
   case APTHOOK_ONSLEEP:
     g_early_apt_suspended = true;
+    if (screen_idle::Controller *idle = screen_idle::Instance())
+      idle->Restore();
     break;
   case APTHOOK_ONRESTORE:
   case APTHOOK_ONWAKEUP:
@@ -87,6 +91,8 @@ void EarlyAptHook(APT_HookType hook, void *) {
     break;
   case APTHOOK_ONEXIT:
     g_early_apt_exiting = true;
+    if (screen_idle::Controller *idle = screen_idle::Instance())
+      idle->Restore();
     break;
   default:
     break;
@@ -151,6 +157,7 @@ int main(int argc, char **argv) {
   boot_trace::Boot("before gfxInitDefault");
   gfxInitDefault();
   boot_trace::Boot("after gfxInitDefault");
+  screen_idle::InitPlatform();
   aptHook(&g_early_apt_hook_cookie, EarlyAptHook, NULL);
   g_early_apt_hook_installed = true;
   boot_trace::Boot("early aptHook installed");
@@ -249,6 +256,7 @@ int main(int argc, char **argv) {
   }
 
   ShutdownTrace("SHUTDOWN gfxExit begin");
+  screen_idle::ExitPlatform();
   boot_trace::Boot("before gfxExit");
   gfxExit(); // Cleanly exit the graphics system and return to the 3DS home
              // menu.

@@ -1,4 +1,5 @@
 #include "shared/sd_space_monitor.h"
+#include "ui/notice_queue.h"
 #include "shared/fixed_layout_perf.h"
 /*
     3dslibris - main_loop_controller.cpp
@@ -20,6 +21,7 @@
 #include <string>
 
 #include "app/app.h"
+#include "app/screen_idle_controller.h"
 #include "book/book.h"
 #include "shared/boot_trace.h"
 #include "shared/debug_log.h"
@@ -176,9 +178,12 @@ int MainLoopController::RunMainLoop()
     mcp_input::SetUserValue(0, (u32)app_.GetMode());
     mcp_input::Apply(frame_keys_down, frame_keys_held, raw_touch);
 #endif
-    const FrameInput input(frame_keys_down, frame_keys_held,
-                           (frame_keys_held & KEY_TOUCH) != 0,
-                           (int)raw_touch.px, (int)raw_touch.py, osGetTime());
+    const FrameInput raw_input(frame_keys_down, frame_keys_held,
+                               (frame_keys_held & KEY_TOUCH) != 0,
+                               (int)raw_touch.px, (int)raw_touch.py,
+                               osGetTime());
+    screen_idle::Controller *idle = screen_idle::Instance();
+    const FrameInput input = idle ? idle->Filter(raw_input) : raw_input;
 #ifdef DSLIBRIS_DEBUG
     if (lifecycle_log_budget > 0)
     {
@@ -190,8 +195,8 @@ int MainLoopController::RunMainLoop()
     if (handle_lifecycle_pause())
       continue;
 
-    // A pending SD card notice holds the boot reopen until it is closed.
-    if (app_.HasPendingBootReopen() && !sd_space_monitor::PeekPending(NULL))
+    // A pending notice (SD card, release notes) holds the boot reopen until it is closed.
+    if (app_.HasPendingBootReopen() && !notice_queue::HasPending())
     {
       boot_trace::Boot("main pending boot reopen begin");
       app_.SetPendingBootReopen(false);
