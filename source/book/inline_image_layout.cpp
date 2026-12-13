@@ -133,9 +133,11 @@ InlineImageLayoutPlan PlanInlineImageLayout(const InlineImageLayoutRequest &req,
   // A large portrait image near the top of the screen is treated as a full-page
   // cover. We allow up to 3 line heights of vertical slack so that CSS top-margin
   // on a container element (introduced in v2.7.0 publisher parity) does not
-  // prevent the image from reaching page mode.
+  // prevent the image from reaching page mode. The same slack applies across:
+  // a body or container margin (Calibre's `margin: 0 5pt`) indents the pen.
   const bool near_screen_start =
-      !req.line_began && req.pen_x == req.margin_left &&
+      !req.line_began && req.pen_x >= req.margin_left &&
+      req.pen_x <= (req.margin_left + 3 * line_height) &&
       req.pen_y <= (req.margin_top + 3 * line_height);
   const bool page_like_image_at_screen_start =
       near_screen_start && eff_meta.height >= (eff_meta.width * 5) / 4 &&
