@@ -36,6 +36,7 @@
 #include "shared/app_flow_utils.h"
 #include "shared/debug_runtime_mode.h"
 #include "shared/orientation_utils.h"
+#include "shared/text_access_lock.h"
 #include "shared/string_utils.h"
 #include "reader/book_page_nav.h"
 #include "reader/book_switch_utils.h"
@@ -80,6 +81,9 @@ void DrawOpeningSplashWithProgress(unsigned done, unsigned total,
     return;
   }
   app->SetOpeningSpineProgress(done, total);
+  // Runs on the reflow worker between spine items: the only point where the
+  // parse hands the shared Text to the UI so the splash progress can redraw.
+  text_access::YieldToUi();
 }
 
 void ReaderController::ClearDeferredRelayoutState()

@@ -24,6 +24,7 @@
 #include "reader/book_switch_utils.h"
 #include "shared/debug_log.h"
 #include "shared/orientation_utils.h"
+#include "shared/text_access_lock.h"
 #include "shared/string_utils.h"
 #include "settings/prefs.h"
 #include "ui/text.h"
@@ -300,8 +301,12 @@ void MaybeDrawOpeningSplashProgress(App *app) {
   if (seq == 0 || seq == app->GetOpeningDrawnProgressSeq())
     return;
 
+  // The worker owns the shared Text while it parses; retry on a later frame.
+  if (!text_access::TryLockForUi())
+    return;
   DrawOpeningSplashImpl(app, app->GetOpeningSpineDone(),
                         app->GetOpeningSpineTotal());
+  text_access::UnlockForUi();
   app->SetOpeningDrawnProgressSeq(seq);
 }
 

@@ -7,6 +7,7 @@
 #include "reader/reflow_open_gate_utils.h"
 #include "shared/debug_runtime_mode.h"
 #include "shared/open_cancel_poll.h"
+#include "shared/text_access_lock.h"
 #include "ui/text.h"
 
 namespace {
@@ -84,7 +85,10 @@ void ReflowWorkerThreadFunc(void *arg) {
                (unsigned)w->session_id, (unsigned long long)queue_ms,
                book->GetFileName() ? book->GetFileName() : "");
     }
+    // The parse reads and changes the shared Text; keep the UI thread off it.
+    text_access::LockForParse();
     w->job_result = book_parser::OpenPrepared(book);
+    text_access::UnlockForParse();
     w->finished_at_ms = osGetTime();
     if (book->GetStatusReporter()) {
       const u64 worker_ms = (w->finished_at_ms >= w->started_at_ms)

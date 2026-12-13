@@ -12,6 +12,7 @@
 #include "app/status_layout_utils.h"
 #include "shared/app_flow_utils.h"
 #include "shared/orientation_utils.h"
+#include "shared/text_access_lock.h"
 #include "test_assert.h"
 
 static const int TEXT_STYLE_BROWSER = 1;
@@ -180,7 +181,31 @@ static void CheckBatteryRefreshBudget() {
   battery_available = false;
 }
 
+// Issue #198: while the async parse owns the shared Text, the HUD must not
+// touch it (the parser reads its margins and height) and must repaint later.
+static void CheckParseOwnsText() {
+  App app;
+  StatusController status(app);
+  text_access::LockForParse();
+  bool touched = false;
+  {
+    status.UpdateStatus();
+    touched = !app.ts->printed.empty() || !app.ts->cleared.empty() ||
+              app.ts->style != 7 || app.ts->margin.bottom != 36;
+  }
+  test::ExpectTrue("HUD leaves the Text alone while a parse owns it", !touched);
+  status.UpdateStatus();
+  test::ExpectTrue("HUD keeps retrying while a parse owns it", app.ts->printed.empty());
+  text_access::UnlockForParse();
+  status.UpdateStatus();
+  test::ExpectEq("HUD is drawn on the first frame after the parse releases",
+                 app.ts->cleared.size(), 1);
+  test::ExpectEq("HUD restores margin after the deferred draw",
+                 app.ts->margin.bottom, 36);
+}
+
 int main() {
+  CheckParseOwnsText();
   CheckOpening(orientation_utils::ORIENT_LANDSCAPE);
   CheckOpening(orientation_utils::ORIENT_TURNED_LEFT);
   CheckOpening(orientation_utils::ORIENT_TURNED_RIGHT);
