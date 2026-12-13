@@ -11,6 +11,7 @@ extern int g_main_loop_frames, g_main_loop_limit, g_frame_ms;
 extern bool g_cache_idle_scenario;
 inline bool aptMainLoop() { return g_main_loop_frames++ < g_main_loop_limit; }
 inline bool aptIsActive() { return true; }
+inline bool aptShouldJumpToHome() { return false; }
 inline void svcSleepThread(long long) {}
 inline void gspWaitForVBlank() {}
 inline void hidScanInput() {}

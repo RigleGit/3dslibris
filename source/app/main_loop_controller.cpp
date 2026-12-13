@@ -119,7 +119,16 @@ int MainLoopController::RunMainLoop()
     return false;
   };
 
-  while (aptMainLoop())
+  // Restore dimmed or switched-off screens on this thread before
+  // aptMainLoop jumps to HOME. Doing it from the APT hook hung the app.
+  auto run_apt_main_loop = []() {
+    if (aptShouldJumpToHome())
+      if (screen_idle::Controller *idle = screen_idle::Instance())
+        idle->Restore();
+    return aptMainLoop();
+  };
+
+  while (run_apt_main_loop())
   {
     if (app_.GetMode() != AppMode::Book)
       fixed_perf::ResetView();

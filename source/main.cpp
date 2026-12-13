@@ -82,8 +82,6 @@ void EarlyAptHook(APT_HookType hook, void *) {
   case APTHOOK_ONSUSPEND:
   case APTHOOK_ONSLEEP:
     g_early_apt_suspended = true;
-    if (screen_idle::Controller *idle = screen_idle::Instance())
-      idle->Restore();
     break;
   case APTHOOK_ONRESTORE:
   case APTHOOK_ONWAKEUP:
@@ -91,8 +89,6 @@ void EarlyAptHook(APT_HookType hook, void *) {
     break;
   case APTHOOK_ONEXIT:
     g_early_apt_exiting = true;
-    if (screen_idle::Controller *idle = screen_idle::Instance())
-      idle->Restore();
     break;
   default:
     break;

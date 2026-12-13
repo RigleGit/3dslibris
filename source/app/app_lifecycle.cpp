@@ -113,22 +113,17 @@ void App::HandleAppletHook(APT_HookType hook)
     EndReadingSession();
     OnReaderAppletSuspendRequested();
     lifecycle_state_.SetSuspendHandled(true);
-    // LCD calls only: no SD access or drawing in the hook.
-    if (screen_idle::Controller *idle = screen_idle::Instance())
-      idle->Restore();
+    // No LCD calls here: gsp::Lcd IPC inside the HOME transition left the
+    // app hung. The main loop restores brightness before aptMainLoop jumps
+    // to HOME, and again on resume.
     break;
   case APTHOOK_ONRESTORE:
   case APTHOOK_ONWAKEUP:
     lifecycle_state_.SetSuspended(false);
     lifecycle_state_.SetResumePending(true);
-    if (screen_idle::Controller *idle = screen_idle::Instance()) {
-      idle->Restore();
-      idle->ResetTimer(osGetTime());
-    }
     break;
   case APTHOOK_ONEXIT:
-    if (screen_idle::Controller *idle = screen_idle::Instance())
-      idle->Restore();
+    // screen_idle::ExitPlatform restores brightness after the main loop.
     // Persist preferences in PrepareForShutdown after aptMainLoop returns.
     lifecycle_state_.SetExitRequested(true);
     break;
@@ -155,6 +150,12 @@ void App::HandleAppletResume()
 #endif
   lifecycle_state_.SetResumePending(false);
   lifecycle_state_.SetSuspendHandled(false);
+  // Main thread, outside the APT hook: undo a dim or off that a sleep (lid
+  // closed) or a missed pre-HOME restore left behind.
+  if (screen_idle::Controller *idle = screen_idle::Instance()) {
+    idle->Restore();
+    idle->ResetTimer(osGetTime());
+  }
   nav_.browser.wait_input_release = true;
   nav_.browser.last_interaction_ms = osGetTime();
   nav_.browser.view_dirty = true;
