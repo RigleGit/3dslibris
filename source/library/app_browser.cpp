@@ -661,5 +661,9 @@ void LibraryController::browser_draw(void) {
 }
 
 void LibraryController::browser_tick_marquee() {
+  // The marquee repaints its strip from a background saved before the
+  // notice was drawn, so it would paint over the modal box.
+  if (notice_queue::HasPending())
+    return;
   browser_grid_view::TickMarquee(app_.ts.get(), g_marquee);
 }
