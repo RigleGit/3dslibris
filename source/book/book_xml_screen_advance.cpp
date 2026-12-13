@@ -189,8 +189,9 @@ void AdvanceParsedScreen(parsedata_t *p) {
 void ForcePageBreak(parsedata_t *p) {
   if (!p || !p->ts || !p->book)
     return;
-  // If nothing is buffered yet we are already at the top of a fresh screen.
-  if (p->buflen == 0)
+  // Already at the top of a fresh page: nothing buffered, or only the style
+  // markers restored after a page flush. A break here would emit a blank page.
+  if (p->buflen == 0 || (p->screen == 0 && IsCurrentReadingScreenVisuallyEmpty(p)))
     return;
   if (p->screen == 0) {
     // Emit a marker so page.cpp knows to switch to screen=1 at this position.
@@ -203,8 +204,14 @@ void ForceHardPageBreak(parsedata_t *p) {
   if (!p || !p->ts || !p->book)
     return;
 
-  if (p->buflen == 0 && p->screen == 0)
+  // A fresh page start (nothing buffered, or only restored style markers)
+  // already satisfies "break before". Stacked breaks (spine boundary,
+  // div.chapter, h2) must not each add a blank page.
+  if (p->screen == 0 &&
+      (p->buflen == 0 || IsCurrentReadingScreenVisuallyEmpty(p))) {
+    ClearPendingBlockSpacing(p);
     return;
+  }
 
   if (p->screen == 0)
     AdvanceParsedScreen(p);

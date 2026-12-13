@@ -137,6 +137,36 @@ void TestEmbeddedStylesFromReportedEpub() {
   book.Close();
 }
 
+
+// Per-screen count of drawable glyphs/images in a page token buffer. Argument
+// tokens of style markers live above the BMP-text range or below 0x21, so a
+// code point in (0x20, 0x110000) other than TEXT_LINE_PX's tag counts as ink.
+void CountVisibleByScreen(Page *page, int out[2]) {
+  out[0] = out[1] = 0;
+  int screen = 0;
+  const u32 *b = page->GetBuffer();
+  for (int i = 0; i < page->GetLength(); ++i) {
+    const u32 c = b[i];
+    if (c == TEXT_SCREEN_BREAK) { screen = 1; continue; }
+    if (c == TEXT_IMAGE || c == TEXT_IMAGE_LEADING_PARAGRAPH ||
+        c == TEXT_IMAGE_FIGURE_WITH_CAPTION || c == TEXT_HR) {
+      out[screen]++;
+      continue;
+    }
+    if (c > 0x20 && c < 0x110000 && c != TEXT_LINE_PX) out[screen]++;
+  }
+}
+
+// Index of the first page with no visible content on either screen, or -1.
+int FirstInkFreePage(Book *book, int from) {
+  for (int i = from; i < (int)book->GetPageCount(); ++i) {
+    int v[2];
+    CountVisibleByScreen(book->GetPage(i), v);
+    if (v[0] == 0 && v[1] == 0) return i;
+  }
+  return -1;
+}
+
 void TestRealEpubOpenFromEnv() {
   const char *real_epub = getenv("REAL_EPUB_PATH");
   if (!real_epub || real_epub[0] == '\0') {
@@ -161,7 +191,40 @@ void TestRealEpubOpenFromEnv() {
   ExpectGt("real epub open: pages > 0", (int)book->GetPageCount(), 0);
   ExpectTrue("real epub open: stops before unsafe 3DS page volume",
              book->GetPageCount() <= 5500);
+  // Forced breaks (spine boundary + page-break-before) must not leave pages
+  // without ink. A trailing marker-only page at the very end is a separate,
+  // pre-existing artifact and is ignored here.
+  const int blank = FirstInkFreePage(book, 0);
+  ExpectTrue("real epub open: no blank page before the last",
+             blank < 0 || blank >= (int)book->GetPageCount() - 1);
 
+  book->Close();
+  delete book;
+}
+
+// Gutenberg-style chapter openers stack a spine boundary, div.chapter
+// page-break-before and h2 page-break-before; they must collapse into one
+// page start instead of leaving pages with no visible content.
+void TestRedundantForcedBreaksLeaveNoBlankPage() {
+  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "chapter-breaks.epub");
+  ExpectFalse("chapter breaks EPUB opens", EpubOpen(book) != 0);
+  ExpectGt("chapter breaks EPUB has pages", (int)book->GetPageCount(), 2);
+  const int blank = FirstInkFreePage(book, 0);
+  if (blank >= 0) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "page %d has no visible content", blank);
+    Fail("chapter breaks: no blank page", buf);
+  }
+  // Each chapter still starts its own page.
+  int starts = 0;
+  for (int i = 0; i < (int)book->GetPageCount(); ++i) {
+    Page *pg = book->GetPage(i);
+    std::string t;
+    for (int j = 0; j < pg->GetLength(); ++j)
+      if (pg->GetBuffer()[j] < 0x80) t += (char)pg->GetBuffer()[j];
+    if (t.find("Chapter") != std::string::npos) ++starts;
+  }
+  ExpectTrue("chapter breaks: three chapter pages", starts == 3);
   book->Close();
   delete book;
 }
@@ -1109,6 +1172,7 @@ int main() {
   TestUnclosedTagsKeepTocAndTrailingContent();
   TestDeferredTocProxyTargets();
   TestRealEpubOpenFromEnv();
+  TestRedundantForcedBreaksLeaveNoBlankPage();
   TestEpubIndexMetadata();
   TestEpubIndexMissingFile();
   TestEpubIndexThenOpen();
