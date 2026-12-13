@@ -15,8 +15,23 @@ while IFS= read -r flag; do
   [ -n "$flag" ] && FT_FLAGS+=("$flag")
 done < <(split_flags "$(pkg-config --cflags --libs freetype2)")
 # Observe stdout at the SDK device boundary, without a production test seam.
+# Rename printf only after the standard headers are in: a command-line
+# -Dprintf breaks libstdc++'s <cstdio> (`using ::printf`).
+cat > "$TASK_TMP/printf_seam.h" <<'SEAM'
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <array>
+#include <map>
+#include <new>
+#include <string>
+#include <unordered_map>
+#include <vector>
+extern "C" int PlatformPrintf(const char *format, ...);
+#define printf PlatformPrintf
+SEAM
 "$CXX_BIN" -std=c++11 ${CXXFLAGS:-} -fno-exceptions -fno-rtti \
-  -Dprintf=PlatformPrintf -I"$TEST_ROOT/tests/stubs/resource_owner" \
+  -include "$TASK_TMP/printf_seam.h" -I"$TEST_ROOT/tests/stubs/resource_owner" \
   -I"$TEST_ROOT/include" "${FT_FLAGS[@]}" -c \
   "$TEST_ROOT/source/ui/font_manager.cpp" -o "$TASK_TMP/fonts.o"
 build_test test_stdio_framebuffer_handoff -- -fno-exceptions -fno-rtti \
