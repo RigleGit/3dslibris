@@ -679,17 +679,14 @@ void TestCssTopSpacingKeepsRenderableSlotsAtKnownPens() {
     char label[96];
     snprintf(label, sizeof(label), "css-top-known-pen-%d: stays on screen",
              pens[i]);
-    ExpectIntEq(label, p.screen, pens[i] == 346 ? 1 : 0);
+    const bool advances = pens[i] == 333 || pens[i] == 346;
+    ExpectIntEq(label, p.screen, advances ? 1 : 0);
     if (pens[i] == 291 || pens[i] == 320 || pens[i] == 322) {
       snprintf(label, sizeof(label), "css-top-known-pen-%d: emits spacing",
                pens[i]);
       ExpectIntEq(label, p.pen.y, pens[i] + tc.text.GetHeight() +
                                       tc.text.linespacing);
-    } else if (pens[i] == 333) {
-      snprintf(label, sizeof(label), "css-top-known-pen-%d: collapses spacing",
-               pens[i]);
-      ExpectIntEq(label, p.pen.y, pens[i]);
-    } else if (pens[i] == 346) {
+    } else if (advances) {
       snprintf(label, sizeof(label), "css-top-known-pen-%d: advances safely",
                pens[i]);
       ExpectIntEq(label, p.pen.y,
@@ -725,11 +722,11 @@ void TestCssTopSpacingPreservesVisualParagraphGapNearBottom() {
               p.pen.y, 316 + tc.text.GetHeight() + tc.text.linespacing);
 }
 
-void TestCssTopOneLineSpacingNearBottomKeepsTwoRenderableLines() {
-  // Regression: FlushPending used floor((limit - pen_y) / line_step), which
-  // under-counted the current baseline. At pen_y=333 with a 356px guarded
-  // bottom limit and a 13px step, the renderer can still draw at 333 and 346,
-  // so CSS paragraph-top spacing should collapse instead of advancing.
+void TestCssTopOneLineSpacingNearBottomKeepsGapAndAdvances() {
+  // Issue #198: with two renderable baselines left (333 and 346 under a 356px
+  // guarded limit), the paragraph gap used to be dropped so the paragraph
+  // could start on this screen. Every other paragraph keeps its gap, so the
+  // missing one stood out. Keep the gap: move the paragraph to the next screen.
   TestCtx tc;
   Book book(tc.ctx);
   parsedata_t p = MakeParseData(tc, book);
@@ -755,9 +752,45 @@ void TestCssTopOneLineSpacingNearBottomKeepsTwoRenderableLines() {
 
   book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(&p, "p");
 
-  ExpectTrue("css-top-one-line: stays on current screen", p.screen == 0);
-  ExpectTrue("css-top-one-line: preserves two baseline slots",
-             p.pen.y == metrics.max_height - metrics.bottom_margin - line_step);
+  ExpectIntEq("css-top-one-line: advances to next screen", p.screen, 1);
+  ExpectIntEq("css-top-one-line: starts at fresh baseline", p.pen.y,
+              tc.text.margin.top + tc.text.GetHeight());
+}
+
+void TestUserParagraphSpacingNearBottomKeepsGapAndAdvances() {
+  // Issue #198 (Wizard of Oz, paragraph spacing 1 line): the user's spacing
+  // is not CSS-sourced. With only two slots left it must not be collapsed.
+  TestCtx tc;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+
+  p.buflen = 1;
+  p.buf[0] = 'A';
+  p.linebegan = true;
+  p.current_screen_has_drawable_content = true;
+  p.pending_block_break = true;
+  p.pending_block_spacing_lf = 1;
+  p.pending_block_spacing_reason = "paragraph";
+  p.pending_block_spacing_from_css = false;
+  p.pending_block_spacing_advance_ok = false;
+  p.screen = 0;
+
+  const int line_step = tc.text.GetHeight() + tc.text.linespacing;
+  const text_render_layout_utils::ReadingScreenMetrics metrics =
+      text_render_layout_utils::ResolveReadingScreenMetricsForReadingScreen(
+          false, 0, tc.text.margin.bottom,
+          text_render_layout_utils::ResolveCompactReadingBottomMargin(
+              tc.text.margin.bottom));
+  // Last line of the previous paragraph sits two slots above the limit: the
+  // mandatory break leaves two slots, one short of gap + two lines.
+  p.pen.y = metrics.max_height - metrics.bottom_margin - 2 * line_step;
+
+  book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(&p, "text");
+
+  ExpectIntEq("user-spacing-near-bottom: advances to next screen", p.screen,
+              1);
+  ExpectIntEq("user-spacing-near-bottom: starts at fresh baseline", p.pen.y,
+              tc.text.margin.top + tc.text.GetHeight());
 }
 
 void TestInlineImageMarksScreenAsDrawableContent() {
@@ -934,16 +967,17 @@ void TestPostImageCssSpacingFlushesNearBottom() {
   ExpectTrue("post-image-spacing: image marks screen as drawable",
              p.current_screen_has_drawable_content);
 
-  const int pen_before_flush = p.pen.y;
   const int screen_before_flush = p.screen;
   book_xml_screen_advance::QueueBlockSpacingLines(
       &p, 2, "p", "paragraph-top-css", true);
   book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(&p, "text");
 
-  ExpectIntEq("post-image-spacing: flush stays on current screen",
-              p.screen, screen_before_flush);
-  ExpectIntEq("post-image-spacing: flush collapses optional CSS spacing",
-              p.pen.y, pen_before_flush);
+  // The gap and two lines no longer fit below the image: Phase 2 keeps the
+  // gap by advancing (#198). A skipped Phase 2 would stay on this screen.
+  ExpectIntEq("post-image-spacing: flush advances to keep the gap",
+              p.screen, screen_before_flush + 1);
+  ExpectIntEq("post-image-spacing: next block starts at fresh baseline",
+              p.pen.y, tc.text.margin.top + tc.text.GetHeight());
 
   ResetBookInlineImageStubState();
 }
@@ -2292,7 +2326,8 @@ int main() {
   TestTextOverflowMarksNextScreenAsDrawable();
   TestCssTopSpacingKeepsRenderableSlotsAtKnownPens();
   TestCssTopSpacingPreservesVisualParagraphGapNearBottom();
-  TestCssTopOneLineSpacingNearBottomKeepsTwoRenderableLines();
+  TestCssTopOneLineSpacingNearBottomKeepsGapAndAdvances();
+  TestUserParagraphSpacingNearBottomKeepsGapAndAdvances();
   TestInlineImageMarksScreenAsDrawableContent();
   TestStyledBandImageWithoutMarginTopDoesNotAddDefaultTopSpace();
   TestPostImageCssSpacingFlushesNearBottom();

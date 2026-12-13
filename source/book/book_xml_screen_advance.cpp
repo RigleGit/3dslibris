@@ -459,31 +459,27 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
   const int opt = p->pending_block_spacing_lf;
   const bool css_sourced = p->pending_block_spacing_from_css;
   const bool advance_ok = p->pending_block_spacing_advance_ok;
-  const bool css_top_spacing =
-      css_sourced && p->pending_block_spacing_reason &&
-      std::strstr(p->pending_block_spacing_reason, "paragraph-top") != NULL;
+  (void)css_sourced;
+  (void)advance_ok;
   int emit_opt = 0;
-  bool collapse_opt = false;
   bool advance_screen = false;
   bool empty_skip = false;
   if (opt > 0 && !IsCurrentReadingScreenVisuallyEmpty(p)) {
     const int required = 2;
     if (opt + required <= available) {
       emit_opt = opt;
-    } else if (required <= available) {
-      emit_opt = available - required;
-      if (emit_opt < 0) emit_opt = 0;
-      collapse_opt = true;
-    } else if (css_sourced && (advance_ok || css_top_spacing)) {
-      // CSS-mandated spacing can't coexist with a content line on this screen.
-      // Advance to the next screen; the screen break already separates blocks.
+    } else {
+      // The gap and two content lines do not fit. Dropping the gap to squeeze
+      // the block in left one paragraph without the spacing every other
+      // paragraph has (#198). Keep the rhythm: advance to the next screen;
+      // the screen break already separates the blocks.
 #if defined(DSLIBRIS_DEBUG)
       DBG_LOGF(p->book->GetStatusReporter(),
-        "FlushPending ADVANCE[->%s] reason=%s css_sourced=1 opt=%d slots=%d floor_avail=%d limit=%d usable=%d pen_y=%d scr=%d lb=%d vis=%d phase1_adv=%d phase1_emit=%d",
+        "FlushPending ADVANCE[->%s] reason=%s css_sourced=%d opt=%d slots=%d floor_avail=%d limit=%d usable=%d pen_y=%d scr=%d lb=%d vis=%d phase1_adv=%d phase1_emit=%d",
         next_tag ? next_tag : "?",
         p->pending_block_spacing_reason ? p->pending_block_spacing_reason : "-",
-        opt, available, floor_available, screen_limit, usable,
-        p->pen.y, p->screen, p->linebegan ? 1 : 0,
+        css_sourced ? 1 : 0, opt, available, floor_available, screen_limit,
+        usable, p->pen.y, p->screen, p->linebegan ? 1 : 0,
         p->current_screen_has_drawable_content ? 1 : 0,
         phase1_advanced ? 1 : 0, phase1_emitted ? 1 : 0);
 #endif
@@ -527,10 +523,10 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
   if (opt > 0) {
     DBG_LOGF_CAT(
         p->book->GetStatusReporter(), DBG_LEVEL_DEBUG, DBG_CAT_EPUB,
-        "SPTRACE FLUSH decision tag=%s reason=%s opt=%d emit_opt=%d collapse_opt=%d advance_screen=%d empty_skip=%d css=%d adv_ok=%d slots=%d floor_avail=%d limit=%d usable=%d pen_y=%d lb=%d scr=%d vis=%d empty=%d phase1_adv=%d phase1_emit=%d",
+        "SPTRACE FLUSH decision tag=%s reason=%s opt=%d emit_opt=%d advance_screen=%d empty_skip=%d css=%d adv_ok=%d slots=%d floor_avail=%d limit=%d usable=%d pen_y=%d lb=%d scr=%d vis=%d empty=%d phase1_adv=%d phase1_emit=%d",
         next_tag ? next_tag : "?",
         p->pending_block_spacing_reason ? p->pending_block_spacing_reason : "-",
-        opt, emit_opt, collapse_opt ? 1 : 0, advance_screen ? 1 : 0,
+        opt, emit_opt, advance_screen ? 1 : 0,
         empty_skip ? 1 : 0, css_sourced ? 1 : 0, advance_ok ? 1 : 0,
         available, floor_available, screen_limit, usable, p->pen.y,
         p->linebegan ? 1 : 0, p->screen,
@@ -541,9 +537,9 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
 #endif
 #if defined(DSLIBRIS_DEBUG) && FLUSHPENDING_TRACE
   DBG_LOGF(p->book->GetStatusReporter(),
-    "FlushPending EXIT[->%s] opt=%d slots=%d floor_avail=%d emit_opt=%d collapse_opt=%d advance_screen=%d pen_y=%d scr=%d lb=%d",
+    "FlushPending EXIT[->%s] opt=%d slots=%d floor_avail=%d emit_opt=%d advance_screen=%d pen_y=%d scr=%d lb=%d",
     next_tag ? next_tag : "?",
-    opt, available, floor_available, emit_opt, collapse_opt ? 1 : 0,
+    opt, available, floor_available, emit_opt,
     advance_screen ? 1 : 0, p->pen.y, p->screen, p->linebegan ? 1 : 0);
 #endif
 
