@@ -505,6 +505,14 @@ void end(void *data, const char *el) {
 
   if (!strcmp(el, "body")) {
     FlushInlineTailAndDeferredStyle(p, ts);
+    // A forced break right before </body> (cover with page-break-after,
+    // trailing page-break) already flushed the page; what remains is only
+    // restored style markers. Appending it would add a blank page.
+    if (p->screen == 0 && IsCurrentReadingScreenVisuallyEmpty(p) &&
+        p->book->GetPageCount() > 0) {
+      parse_pop(p);
+      return;
+    }
     page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
     // Save off our last page.
     Page *page = p->book->AppendPage();

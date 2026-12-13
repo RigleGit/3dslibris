@@ -12,6 +12,7 @@
 #include "shared/text_token_constants.h"
 #include "shared/app_flow_utils.h"
 #include "ui/text.h"
+#include "book_inline_image_stub_test_api.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -138,21 +139,34 @@ void TestEmbeddedStylesFromReportedEpub() {
 }
 
 
+// Number of argument words that follow a drawing/style token. They carry
+// sizes, ids or colours and must never be mistaken for glyphs.
+int TokenPayloadWords(u32 c) {
+  switch (c) {
+  case TEXT_HR_BOUNDS: return 2;
+  case TEXT_IMAGE: case TEXT_IMAGE_ALIGN: case TEXT_IMAGE_AUTHOR_WIDTH:
+  case TEXT_LINE_START_X: case TEXT_FONT_SIZE: case TEXT_RTL_LINE_PX:
+  case TEXT_LINK_START: case TEXT_UNDERLINE_STYLE:
+  case TEXT_COLOR: case TEXT_BG_COLOR: return 1;
+  default: return 0;
+  }
+}
+
 // Per-screen count of drawable glyphs/images in a page token buffer. Argument
-// tokens of style markers live above the BMP-text range or below 0x21, so a
-// code point in (0x20, 0x110000) other than TEXT_LINE_PX's tag counts as ink.
+// words are skipped; images and rules count as content.
 void CountVisibleByScreen(Page *page, int out[2]) {
   out[0] = out[1] = 0;
   int screen = 0;
   const u32 *b = page->GetBuffer();
-  for (int i = 0; i < page->GetLength(); ++i) {
+  const int len = page->GetLength();
+  for (int i = 0; i < len; ++i) {
     const u32 c = b[i];
     if (c == TEXT_SCREEN_BREAK) { screen = 1; continue; }
-    if (c == TEXT_IMAGE || c == TEXT_IMAGE_LEADING_PARAGRAPH ||
-        c == TEXT_IMAGE_FIGURE_WITH_CAPTION || c == TEXT_HR) {
-      out[screen]++;
-      continue;
-    }
+    if (c == TEXT_IMAGE || c == TEXT_HR) out[screen]++;
+    const int skip = TokenPayloadWords(c);
+    if (skip) { i += skip; continue; }
+    if (c == TEXT_IMAGE_LEADING_PARAGRAPH ||
+        c == TEXT_IMAGE_FIGURE_WITH_CAPTION) continue;
     if (c > 0x20 && c < 0x110000 && c != TEXT_LINE_PX) out[screen]++;
   }
 }
@@ -191,12 +205,10 @@ void TestRealEpubOpenFromEnv() {
   ExpectGt("real epub open: pages > 0", (int)book->GetPageCount(), 0);
   ExpectTrue("real epub open: stops before unsafe 3DS page volume",
              book->GetPageCount() <= 5500);
-  // Forced breaks (spine boundary + page-break-before) must not leave pages
-  // without ink. A trailing marker-only page at the very end is a separate,
-  // pre-existing artifact and is ignored here.
+  // Forced breaks (spine boundary, page-break-before/after, covers) must not
+  // leave pages without ink.
   const int blank = FirstInkFreePage(book, 0);
-  ExpectTrue("real epub open: no blank page before the last",
-             blank < 0 || blank >= (int)book->GetPageCount() - 1);
+  ExpectTrue("real epub open: no blank page", blank < 0);
 
   book->Close();
   delete book;
@@ -225,6 +237,35 @@ void TestRedundantForcedBreaksLeaveNoBlankPage() {
     if (t.find("Chapter") != std::string::npos) ++starts;
   }
   ExpectTrue("chapter breaks: three chapter pages", starts == 3);
+  book->Close();
+  delete book;
+}
+
+// A full-page SVG cover with page-break-after, followed by another spine item,
+// must yield exactly the cover page and the text page, with no empty page
+// between them (the </body> flush used to append the empty remainder).
+void TestCoverPageIsNotFollowedByBlankPage() {
+  InlineImageMetadata meta{750, 1000, true};
+  InlineImageLayoutPlan plan{};
+  plan.mode = INLINE_IMAGE_LAYOUT_PAGE;
+  plan.draw_width = 216;
+  plan.draw_height = 288;
+  plan.consume_rest_of_screen = true;
+  plan.next_text_screen = 1;
+  ConfigureBookInlineImageStub(meta, plan, true);
+  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "cover-page.epub");
+  ExpectFalse("cover page EPUB opens", EpubOpen(book) != 0);
+  ResetBookInlineImageStubState();
+  const int blank = FirstInkFreePage(book, 0);
+  if (blank >= 0) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "page %d has no visible content", blank);
+    Fail("cover page: no blank page", buf);
+  }
+  ExpectTrue("cover page: cover then text", book->GetPageCount() == 2);
+  int v[2];
+  CountVisibleByScreen(book->GetPage(0), v);
+  ExpectTrue("cover page: image on first screen", v[0] == 1 && v[1] == 0);
   book->Close();
   delete book;
 }
@@ -1173,6 +1214,7 @@ int main() {
   TestDeferredTocProxyTargets();
   TestRealEpubOpenFromEnv();
   TestRedundantForcedBreaksLeaveNoBlankPage();
+  TestCoverPageIsNotFollowedByBlankPage();
   TestEpubIndexMetadata();
   TestEpubIndexMissingFile();
   TestEpubIndexThenOpen();
