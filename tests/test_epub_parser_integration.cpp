@@ -374,6 +374,34 @@ void TestBandPlateAfterShortDocumentTakesFreeScreen() {
 // plate that opens it must not move onto the free screen of the page before.
 // Documents outside the table of contents keep merging, and anchors met while a
 // page is held resolve to the page their content really lands on.
+// A Calibre split opens with <span><br clear="all"/></span>. The blank line it
+// leaves on an otherwise empty screen must not push the opening plate to the
+// second screen.
+void TestLeadingBlankLineDoesNotPushPlate() {
+  InlineImageMetadata meta{700, 576, true};
+  InlineImageLayoutPlan plan{};
+  plan.mode = INLINE_IMAGE_LAYOUT_PAGE;
+  plan.draw_width = 216;
+  plan.draw_height = 288;
+  plan.consume_rest_of_screen = true;
+  plan.next_text_screen = 1;
+  ConfigureBookInlineImageStub(meta, plan, true);
+  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "leading-break.epub");
+  Text *ts = book->GetText();
+  ConfigureBookInlineImageStubAdvanceUnlessAtTop(
+      true, ts->margin.left, ts->margin.top + ts->GetHeight());
+  ExpectFalse("leading break EPUB opens", EpubOpen(book) != 0);
+  ResetBookInlineImageStubState();
+  int v[2];
+  CountVisibleByScreen(book->GetPage(0), v);
+  ExpectTrue("leading break: plate on the first screen", v[0] == 1);
+  ExpectTrue("leading break: text after the plate on the second screen",
+             v[1] > 0);
+  ExpectTrue("leading break: one page", book->GetPageCount() == 1);
+  book->Close();
+  delete book;
+}
+
 void TestTocChapterStartsOnNewPage() {
   InlineImageMetadata meta{600, 300, true};
   InlineImageLayoutPlan plan{};
@@ -1572,6 +1600,7 @@ int main() {
   TestPlateAfterShortDocumentTakesFreeScreen();
   TestBandPlateAfterShortDocumentTakesFreeScreen();
   TestTocChapterStartsOnNewPage();
+  TestLeadingBlankLineDoesNotPushPlate();
   TestEpubIndexMetadata();
   TestEpubIndexMissingFile();
   TestEpubIndexThenOpen();

@@ -100,6 +100,79 @@ bool IsCurrentReadingScreenVisuallyEmpty(const parsedata_t *p) {
   return p && !p->current_screen_has_drawable_content && !p->linebegan;
 }
 
+static bool IsParagraphAlignToken(u32 c) {
+  return c == TEXT_PARAGRAPH_LEFT || c == TEXT_PARAGRAPH_CENTER ||
+         c == TEXT_PARAGRAPH_RIGHT || c == TEXT_PARAGRAPH_JUSTIFY;
+}
+
+// Start of the current screen's tokens: the page start for the first screen,
+// just after the screen break for the second. -1 when it cannot be told.
+static int CurrentScreenStart(const parsedata_t *p) {
+  if (p->screen == 0)
+    return 0;
+  for (int i = p->buflen - 1; i >= 0; --i) {
+    if (p->buf[i] == TEXT_SCREEN_BREAK)
+      return i + 1;
+    if (p->buf[i] != '\n' && !IsParagraphAlignToken(p->buf[i]))
+      return -1;
+  }
+  return -1;
+}
+
+int BlankLinesOpeningScreen(const parsedata_t *p) {
+  if (!p || !p->ts || !IsCurrentReadingScreenVisuallyEmpty(p))
+    return 0;
+  const int start = CurrentScreenStart(p);
+  if (start < 0)
+    return 0;
+  int lines = 0;
+  for (int i = start; i < p->buflen; ++i) {
+    if (p->buf[i] == '\n')
+      ++lines;
+    else if (!IsParagraphAlignToken(p->buf[i]))
+      return 0;
+  }
+  // Only those line feeds may have moved the pen down.
+  const int top = p->ts->margin.top + p->ts->GetHeight();
+  const int step = p->ts->GetHeight() + p->ts->linespacing;
+  if (lines == 0 || p->pen.y != top + lines * step)
+    return 0;
+  return lines;
+}
+
+void DropBlankLinesOpeningScreen(parsedata_t *p, int lines) {
+  if (lines <= 0 || BlankLinesOpeningScreen(p) != lines)
+    return;
+  const int start = CurrentScreenStart(p);
+  // Search events point at token indexes: move the ones past a removed line
+  // feed back by the line feeds before them, merging any that now coincide.
+  page_search::Events shifted;
+  for (size_t e = 0; e < p->search_events.size(); ++e) {
+    const uint32_t ev = p->search_events[e];
+    int at = (int)(ev >> 5);
+    if (at > start) {
+      int removed = 0;
+      for (int i = start; i < at && i < p->buflen; ++i)
+        removed += p->buf[i] == '\n' ? 1 : 0;
+      at -= removed;
+    }
+    const uint32_t moved = ((uint32_t)at << 5) | (ev & 31);
+    if (!shifted.empty() && (shifted.back() >> 5) == (uint32_t)at)
+      shifted.back() |= (moved & 31);
+    else
+      shifted.push_back(moved);
+  }
+  p->search_events.swap(shifted);
+  int out = start;
+  for (int i = start; i < p->buflen; ++i) {
+    if (p->buf[i] != '\n')
+      p->buf[out++] = p->buf[i];
+  }
+  p->buflen = out;
+  p->pen.x = p->ts->margin.left;
+  p->pen.y -= lines * (p->ts->GetHeight() + p->ts->linespacing);
+}
+
 void ClearPendingBlockSpacing(parsedata_t *p) {
   if (!p)
     return;

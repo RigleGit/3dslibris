@@ -31,6 +31,12 @@ void ApplyClearBreak(parsedata_t *p);
 // True only when no drawable content has been placed on the current screen/page
 // since the last advance. Checking pen.y is not sufficient; use this instead.
 bool IsCurrentReadingScreenVisuallyEmpty(const parsedata_t *p);
+// Number of blank lines that are the only thing drawn so far on the current
+// screen (paragraph alignment markers aside), or 0 if anything else moved the
+// pen there.
+int BlankLinesOpeningScreen(const parsedata_t *p);
+// Removes those line feeds and moves the pen back up by as many lines.
+void DropBlankLinesOpeningScreen(parsedata_t *p, int lines);
 
 // Zero out all pending block-spacing state.
 void ClearPendingBlockSpacing(parsedata_t *p);

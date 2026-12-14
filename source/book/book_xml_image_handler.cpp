@@ -327,6 +327,30 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
       ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
                                     ts->linespacing);
 
+    // Leading blank lines (such as Calibre's <br clear="all"> at the top of a
+    // split file) can push a block image to the next screen and leave this
+    // one empty. When the image fits here without them, they are dropped.
+    if (image_plan.advance_before &&
+        image_plan.mode != INLINE_IMAGE_LAYOUT_INLINE &&
+        float_mode == book_xml_css_style_utils::FloatMode::None) {
+      const int blank_lines =
+          book_xml_screen_advance::BlankLinesOpeningScreen(p);
+      if (blank_lines > 0) {
+        InlineImageLayoutPlan here{};
+        const int top_y =
+            p->pen.y - blank_lines * (ts->GetHeight() + ts->linespacing);
+        if (p->book->PlanInlineImageLayout(ts, image_id, p->screen,
+                                           ts->margin.left, top_y, false,
+                                           image_context,
+                                           &here, author_max_w) &&
+            !here.advance_before) {
+          book_xml_screen_advance::DropBlankLinesOpeningScreen(p,
+                                                               blank_lines);
+          image_plan = here;
+        }
+      }
+    }
+
     const int plan_pen_x = p->pen.x;
     const int plan_pen_y = p->pen.y;
     const bool plan_paragraph_has_content = p->paragraph_has_content;

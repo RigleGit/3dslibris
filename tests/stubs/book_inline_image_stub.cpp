@@ -15,6 +15,9 @@ InlineImageLayoutPlan g_stub_plan{};
 bool g_stub_plan_result = false;
 InlineImageDrawBounds g_stub_bounds{};
 bool g_stub_draw = false;
+bool g_stub_advance_unless_top = false;
+int g_stub_top_left = 0;
+int g_stub_top_y = 0;
 
 } // namespace
 
@@ -23,6 +26,14 @@ void ResetBookInlineImageStubState() {
   g_stub_draw = false;
   g_stub_plan = InlineImageLayoutPlan{};
   g_stub_plan_result = false;
+  g_stub_advance_unless_top = false;
+}
+
+void ConfigureBookInlineImageStubAdvanceUnlessAtTop(bool enabled, int left,
+                                                    int top_y) {
+  g_stub_advance_unless_top = enabled;
+  g_stub_top_left = left;
+  g_stub_top_y = top_y;
 }
 
 void ConfigureBookInlineImageStub(const InlineImageMetadata &meta,
@@ -66,12 +77,16 @@ bool Book::GetInlineImageMetadata(u16, InlineImageMetadata *out) {
     *out = g_stub_meta;
   return g_stub_meta.ok;
 }
-bool Book::PlanInlineImageLayout(Text *, u16, int, int, int, bool,
-                                 InlineImageContext,
+bool Book::PlanInlineImageLayout(Text *, u16, int, int pen_x, int pen_y,
+                                 bool line_began, InlineImageContext,
                                  InlineImageLayoutPlan *plan,
                                  int) {
-  if (plan)
+  if (plan) {
     *plan = g_stub_plan;
+    if (g_stub_advance_unless_top)
+      plan->advance_before = line_began || pen_x != g_stub_top_left ||
+                             pen_y != g_stub_top_y;
+  }
   return g_stub_plan_result;
 }
 bool Book::DrawInlineImage(Text *, u16, const InlineImageLayoutPlan *, int,
