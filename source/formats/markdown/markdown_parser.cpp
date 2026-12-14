@@ -5,6 +5,7 @@
 #include "formats/common/file_read_utils.h"
 #include "formats/common/plain_parser.h"
 #include "formats/common/text_helpers.h"
+#include "formats/markdown/markdown_inline.h"
 #include "formats/mobi/mobi_heading_markers.h"
 #include "shared/debug_log.h"
 #include "shared/text_token_constants.h"
@@ -112,99 +113,6 @@ std::string StripOptionalClosingHashes(const std::string &s) {
 void AppendStyleToken(std::string *out, unsigned char token) {
   if (out)
     out->push_back((char)token);
-}
-
-bool CanOpenDelimiter(const std::string &s, size_t pos, size_t len) {
-  if (pos + len >= s.size())
-    return false;
-  return !isspace((unsigned char)s[pos + len]);
-}
-
-bool CanCloseDelimiter(const std::string &s, size_t pos) {
-  if (pos == 0)
-    return false;
-  return !isspace((unsigned char)s[pos - 1]);
-}
-
-std::string ConvertInlineMarkdown(const std::string &in) {
-  std::string out;
-  out.reserve(in.size());
-  bool bold = false;
-  bool italic = false;
-  bool mono = false;
-
-  for (size_t i = 0; i < in.size(); i++) {
-    char c = in[i];
-    if (c == '\\' && i + 1 < in.size()) {
-      out.push_back(in[++i]);
-      continue;
-    }
-    if (c == '`') {
-      AppendStyleToken(&out, mono ? TEXT_MONO_OFF : TEXT_MONO_ON);
-      mono = !mono;
-      continue;
-    }
-    if (!mono && i + 2 < in.size() && in.compare(i, 3, "***") == 0 &&
-        ((bold && italic && CanCloseDelimiter(in, i)) ||
-         (!bold && !italic && CanOpenDelimiter(in, i, 3)))) {
-      AppendStyleToken(&out, italic ? TEXT_ITALIC_OFF : TEXT_ITALIC_ON);
-      AppendStyleToken(&out, bold ? TEXT_BOLD_OFF : TEXT_BOLD_ON);
-      italic = !italic;
-      bold = !bold;
-      i += 2;
-      continue;
-    }
-    if (!mono && i + 1 < in.size() &&
-        ((in[i] == '*' && in[i + 1] == '*') ||
-         (in[i] == '_' && in[i + 1] == '_')) &&
-        ((bold && CanCloseDelimiter(in, i)) ||
-         (!bold && CanOpenDelimiter(in, i, 2)))) {
-      AppendStyleToken(&out, bold ? TEXT_BOLD_OFF : TEXT_BOLD_ON);
-      bold = !bold;
-      i++;
-      continue;
-    }
-    if (!mono && (c == '*' || c == '_') &&
-        ((italic && CanCloseDelimiter(in, i)) ||
-         (!italic && CanOpenDelimiter(in, i, 1)))) {
-      AppendStyleToken(&out, italic ? TEXT_ITALIC_OFF : TEXT_ITALIC_ON);
-      italic = !italic;
-      continue;
-    }
-    if (!mono && c == '[') {
-      size_t close = in.find(']', i + 1);
-      if (close != std::string::npos && close + 1 < in.size() &&
-          in[close + 1] == '(') {
-        size_t end = in.find(')', close + 2);
-        if (end != std::string::npos) {
-          out.append(ConvertInlineMarkdown(in.substr(i + 1, close - i - 1)));
-          i = end;
-          continue;
-        }
-      }
-    }
-    if (!mono && c == '!' && i + 1 < in.size() && in[i + 1] == '[') {
-      size_t close = in.find(']', i + 2);
-      if (close != std::string::npos && close + 1 < in.size() &&
-          in[close + 1] == '(') {
-        size_t end = in.find(')', close + 2);
-        if (end != std::string::npos) {
-          out.append(ConvertInlineMarkdown(in.substr(i + 2, close - i - 2)));
-          i = end;
-          continue;
-        }
-      }
-    }
-    out.push_back(c);
-  }
-
-  if (mono)
-    AppendStyleToken(&out, TEXT_MONO_OFF);
-  if (italic)
-    AppendStyleToken(&out, TEXT_ITALIC_OFF);
-  if (bold)
-    AppendStyleToken(&out, TEXT_BOLD_OFF);
-  return out;
 }
 
 void AppendMarkdownLine(const std::string &line, std::string *out) {
