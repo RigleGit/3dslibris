@@ -206,11 +206,20 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
         draw_viewport();
       }
     }
-  } else if (keys & ctrl.back_to_library) {
-    app.ShowLibraryView();
-  } else if (keys & ctrl.open_settings) {
-    app.ShowSettingsView(true);
-    app.prefs->Write();
+  } else if ((keys & ctrl.back_to_library) || (keys & ctrl.open_settings)) {
+    if (keys & ctrl.back_to_library) {
+      app.ShowLibraryView();
+    } else {
+      app.ShowSettingsView(true);
+      app.prefs->Write();
+    }
+    // The view changed: end the gesture and skip release/pan drawing.
+    book_renderer::SetFixedLayoutViewportInteraction(book, false);
+    app.SetPdfTouchDragActive(false);
+    app.SetPdfTouchLastX(-1);
+    app.SetPdfTouchLastY(-1);
+    app.SetPdfStickActiveFrames(0);
+    return status_dirty;
   }
 
   if (!(held & KEY_TOUCH)) {
@@ -225,7 +234,6 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
   }
 
   // Circle Pad / C-Stick smooth viewport pan.
-  static int s_viewport_stick_active_frames = 0;
   if (!app.IsPdfTouchDragActive()) {
     circlePosition cpad;
     circlePosition cstick = {0, 0};
@@ -249,14 +257,14 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
         BuildViewportStickAxis(-(int)cstick.dy, kViewportCStickDeadZone,
                                kViewportStickBaseScale);
     const bool stick_active = (physical_x != 0.0f || physical_y != 0.0f);
-    const bool stick_was_active = s_viewport_stick_active_frames > 0;
-    s_viewport_stick_active_frames = stick_active
-        ? std::min(s_viewport_stick_active_frames + 1, kViewportStickAccelFrames)
-        : 0;
+    const bool stick_was_active = app.GetPdfStickActiveFrames() > 0;
+    app.SetPdfStickActiveFrames(stick_active
+        ? std::min(app.GetPdfStickActiveFrames() + 1, kViewportStickAccelFrames)
+        : 0);
 
     float viewport_dx = 0.0f;
     float viewport_dy = 0.0f;
-    const float accel = BuildViewportStickAccel(s_viewport_stick_active_frames);
+    const float accel = BuildViewportStickAccel(app.GetPdfStickActiveFrames());
     MapViewportPanToReadingOrientation(
         app.reader_layout.orientation, physical_x * accel, physical_y * accel, &viewport_dx,
         &viewport_dy);
@@ -273,7 +281,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
     }
   } else {
     // Stylus release owns the final redraw if touch takes over a pad gesture.
-    s_viewport_stick_active_frames = 0;
+    app.SetPdfStickActiveFrames(0);
   }
 
   if (!status_dirty && !viewport_drawn &&

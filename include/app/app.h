@@ -264,6 +264,8 @@ public:
   void SetPdfTouchLastX(int x);
   int GetPdfTouchLastY() const;
   void SetPdfTouchLastY(int y);
+  int GetPdfStickActiveFrames() const;
+  void SetPdfStickActiveFrames(int frames);
   u64 GetPdfDeferredReadyAtMs() const;
   void SetPdfDeferredReadyAtMs(u64 ready_at_ms);
   bool IsInlineLinkFocusActive() const;
@@ -391,6 +393,7 @@ private:
     bool pdf_touch_drag_active;
     int pdf_touch_last_x;
     int pdf_touch_last_y;
+    int pdf_stick_active_frames;
     u64 pdf_deferred_ready_at_ms;
     bool inline_link_focus_active;
     bool inline_link_hold_armed;
@@ -403,7 +406,7 @@ private:
           current_book_session_id(0), next_book_session_id(1),
           layout_revision(0),
           pdf_touch_drag_active(false), pdf_touch_last_x(-1),
-          pdf_touch_last_y(-1), pdf_deferred_ready_at_ms(0),
+          pdf_touch_last_y(-1), pdf_stick_active_frames(0), pdf_deferred_ready_at_ms(0),
           inline_link_focus_active(false), inline_link_hold_armed(false),
           inline_link_hold_consumed(false),
           inline_link_hold_started_at_ms(0), page_repeat() {}

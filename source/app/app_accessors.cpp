@@ -36,7 +36,11 @@ void App::SetSelectedBook(Book *book) { nav_.browser.selected_book = book; }
 
 Book *App::GetCurrentBook() const { return reader_state_.bookcurrent; }
 
-void App::SetCurrentBook(Book *book) { reader_state_.bookcurrent = book; }
+void App::SetCurrentBook(Book *book)
+{
+  reader_state_.bookcurrent = book;
+  reader_state_.pdf_stick_active_frames = 0;
+}
 
 int App::BookCount() const { return (int)books.size(); }
 
@@ -320,6 +324,16 @@ void App::SetPdfTouchLastX(int x) { reader_state_.pdf_touch_last_x = x; }
 int App::GetPdfTouchLastY() const { return reader_state_.pdf_touch_last_y; }
 
 void App::SetPdfTouchLastY(int y) { reader_state_.pdf_touch_last_y = y; }
+
+int App::GetPdfStickActiveFrames() const
+{
+  return reader_state_.pdf_stick_active_frames;
+}
+
+void App::SetPdfStickActiveFrames(int frames)
+{
+  reader_state_.pdf_stick_active_frames = frames;
+}
 
 u64 App::GetPdfDeferredReadyAtMs() const
 {

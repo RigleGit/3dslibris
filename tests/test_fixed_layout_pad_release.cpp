@@ -38,8 +38,12 @@ struct App {
   void SetPdfDeferredReadyAtMs(uint64_t v) { ready_at=v; }
   uint64_t GetPdfDeferredReadyAtMs() const { return ready_at; }
   touchPosition MapTouch(const FrameInput &i) { return {(unsigned short)i.touch_raw_x, (unsigned short)i.touch_raw_y}; }
-  void ShowLibraryView() {}
-  void ShowSettingsView(bool) {}
+  int stick_frames=0;
+  int GetPdfStickActiveFrames() const { return stick_frames; }
+  void SetPdfStickActiveFrames(int v) { stick_frames=v; }
+  int library_views=0, settings_views=0;
+  void ShowLibraryView() { ++library_views; }
+  void ShowSettingsView(bool) { ++settings_views; }
 };
 struct Book {
   bool interaction=false, can_move=true, pending=false;
@@ -232,7 +236,43 @@ static void TestPadIgnoredWhileScreensIdle() {
   idle_instance=nullptr;
   draw_interactions.clear();
 }
+static void TestLeaveStopsFixedLayoutInput() {
+  ReaderControls ctrl={}; ctrl.back_to_library=1u<<5; ctrl.open_settings=1u<<6;
+  for (int target=0; target<2; ++target) {
+    const uint32_t leave=target==0 ? ctrl.back_to_library : ctrl.open_settings;
+    for (int mode=0; mode<1; ++mode) { // release and leave (a held touch keeps the drag branch)
+      App app; Book book; Text text;
+      pad={0,0}; stick={0,0};
+      Frame(app, book, text, KEY_TOUCH, KEY_TOUCH, 30, 40, &ctrl);
+      Frame(app, book, text, 0, KEY_TOUCH, 50, 60, &ctrl);
+      assert(app.touch);
+      draw_interactions.clear();
+      Frame(app, book, text, leave, mode==1 ? KEY_TOUCH : 0, 50, 60, &ctrl);
+      assert(app.library_views == (target==0) && app.settings_views == (target==1));
+      assert(draw_interactions.empty() && "no draw after leaving the reader");
+      assert(!app.touch && app.last_x == -1 && !book.interaction);
+    }
+    // Pad held while leaving: no pan/draw and the counter is cleared.
+    App app; Book book; Text text; pad={0,0}; stick={0,0};
+    pad.dx=60; Frame(app, book, text, 0, 0, 0, 0, &ctrl);
+    assert(app.stick_frames > 0);
+    draw_interactions.clear(); const int before=pans;
+    Frame(app, book, text, leave, 0, 0, 0, &ctrl);
+    assert(draw_interactions.empty() && pans == before && app.stick_frames == 0);
+    pad={0,0};
+  }
+  // Releasing without leaving still draws exactly one final frame.
+  App app; Book book; Text text; pad={0,0}; stick={0,0};
+  Frame(app, book, text, KEY_TOUCH, KEY_TOUCH, 30, 40, &ctrl);
+  draw_interactions.clear();
+  Frame(app, book, text, 0, 0, 0, 0, &ctrl);
+  assert(draw_interactions.size() == 1 && !draw_interactions[0]);
+  // The stick counter belongs to App, not to a function static.
+  App other; assert(other.stick_frames == 0);
+  draw_interactions.clear(); touch_moves=0;
+}
 int main() {
+  TestLeaveStopsFixedLayoutInput();
   TestControlRouting();
   TestPadIgnoredWhileScreensIdle();
   TestPadPanDirection();
