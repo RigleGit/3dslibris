@@ -97,27 +97,41 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
   std::string out;
   out.reserve(rtf.size());
 
-  std::vector<uint8_t> skip_stack;
-  skip_stack.push_back(0);
+  // Per-group state: skip hides destination groups, uc is the number of
+  // fallback units that follow each \uN (inherited, default 1).
+  struct Group {
+    bool skip;
+    int uc;
+  };
+  std::vector<Group> stack;
+  Group root = {false, 1};
+  stack.push_back(root);
+  // Fallback units still to drop after the last \uN.
+  int fallback_left = 0;
 
   for (size_t i = 0; i < rtf.size();) {
-    bool skip = skip_stack.back();
+    bool skip = stack.back().skip;
     char c = rtf[i];
 
     if (c == '{') {
-      skip_stack.push_back(skip);
+      stack.push_back(stack.back());
+      fallback_left = 0;
       i++;
       continue;
     }
     if (c == '}') {
-      if (skip_stack.size() > 1)
-        skip_stack.pop_back();
+      if (stack.size() > 1)
+        stack.pop_back();
+      fallback_left = 0;
       i++;
       continue;
     }
     if (c != '\\') {
-      if (!skip)
+      if (fallback_left > 0) {
+        fallback_left--;
+      } else if (!skip) {
         out.push_back(c);
+      }
       i++;
       continue;
     }
@@ -135,7 +149,7 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
       continue;
     }
     if (n == '*') {
-      skip_stack.back() = true;
+      stack.back().skip = true;
       i += 2;
       continue;
     }
@@ -143,7 +157,9 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
       if (i + 3 < rtf.size()) {
         int h1 = HexDigit(rtf[i + 2]);
         int h2 = HexDigit(rtf[i + 3]);
-        if (h1 >= 0 && h2 >= 0 && !skip) {
+        if (fallback_left > 0) {
+          fallback_left--;
+        } else if (h1 >= 0 && h2 >= 0 && !skip) {
           unsigned char b = (unsigned char)((h1 << 4) | h2);
           AppendCp1252Byte(&out, b);
         }
@@ -195,8 +211,7 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
       }
       if (p < rtf.size() && rtf[p] == ' ')
         p++;
-      if (p < rtf.size() && rtf[p] != '\\' && rtf[p] != '{' && rtf[p] != '}')
-        p++;
+      fallback_left = stack.back().uc;
       i = p;
       continue;
     }
@@ -206,14 +221,43 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
         p++;
       const char *word = rtf.data() + i + 1;
       const size_t word_len = p - (i + 1);
+      int param = 0;
+      bool has_param = false;
       if (p < rtf.size() &&
           (rtf[p] == '-' || rtf[p] == '+' || isdigit((unsigned char)rtf[p]))) {
-        p++;
-        while (p < rtf.size() && isdigit((unsigned char)rtf[p]))
+        if (!isdigit((unsigned char)rtf[p]))
           p++;
+        while (p < rtf.size() && isdigit((unsigned char)rtf[p])) {
+          if (param < 100000)
+            param = param * 10 + (rtf[p] - '0');
+          has_param = true;
+          p++;
+        }
       }
       if (p < rtf.size() && rtf[p] == ' ')
         p++;
+
+      fallback_left = 0;
+      if (rtf_control_word_utils::EqualsLiteral(word, word_len, "uc")) {
+        stack.back().uc = has_param && param < 16 ? param : 1;
+        i = p;
+        continue;
+      }
+      static const char *const kSkipDestinations[] = {
+          "fonttbl", "colortbl",  "stylesheet",        "info",      "pict",
+          "listtable", "listoverridetable", "rsidtbl", "generator"};
+      bool destination = false;
+      for (size_t d = 0;
+           d < sizeof(kSkipDestinations) / sizeof(kSkipDestinations[0]); d++) {
+        if (rtf_control_word_utils::EqualsLiteral(word, word_len,
+                                                  kSkipDestinations[d]))
+          destination = true;
+      }
+      if (destination) {
+        stack.back().skip = true;
+        i = p;
+        continue;
+      }
 
       if (!skip)
         rtf_control_word_utils::AppendReplacement(word, word_len, &out,

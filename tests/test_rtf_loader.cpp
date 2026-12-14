@@ -1,3 +1,4 @@
+#include "formats/common/text_helpers.h"
 #include "formats/rtf/rtf_loader.h"
 
 #include <cstdio>
@@ -134,6 +135,31 @@ void TestControlWordsEmitRealText() {
   remove(path.c_str());
 }
 
+void TestUnicodeFallbackCounts() {
+  const std::string n = "Espa\xc3\xb1ol";
+  ExpectEq("uc0 keeps the next char", DecodeRtfToUtf8("{\\rtf1\\uc0 Espa\\u241ol}"), n);
+  ExpectEq("uc1 skips hex fallback", DecodeRtfToUtf8("{\\rtf1\\uc1 Espa\\u241\\'f1ol}"), n);
+  ExpectEq("default uc skips ordinary fallback", DecodeRtfToUtf8("{\\rtf1 Espa\\u241?ol}"), n);
+  ExpectEq("delimiter space is not a fallback", DecodeRtfToUtf8("{\\rtf1 Espa\\u241 ?ol}"), n);
+  ExpectEq("uc2 skips two units", DecodeRtfToUtf8("{\\rtf1\\uc2 Espa\\u241\\'f1\\'f1ol}"), n);
+  ExpectEq("uc2 skips two plain chars", DecodeRtfToUtf8("{\\rtf1\\uc2 Espa\\u241??ol}"), n);
+  ExpectEq("uc is group scoped", DecodeRtfToUtf8("{\\rtf1{\\uc0 a\\u241b}c\\u241?d}"),
+           "a\xc3\xb1" "bc\xc3\xb1" "d");
+  ExpectEq("uc inherited by nested group", DecodeRtfToUtf8("{\\rtf1\\uc0{a\\u241b}}"),
+           "a\xc3\xb1" "b");
+}
+
+void TestDestinationGroupsSkipped() {
+  ExpectEq("fonttbl skipped", DecodeRtfToUtf8("{\\rtf1{\\fonttbl{\\f0 Arial;}}\\f0 Hola}"), "Hola");
+  ExpectEq("colortbl skipped", DecodeRtfToUtf8("{\\rtf1{\\colortbl;\\red0\\green0\\blue0;}Hola}"), "Hola");
+  ExpectEq("stylesheet skipped", DecodeRtfToUtf8("{\\rtf1{\\stylesheet{\\s0 Normal;}}Hola}"), "Hola");
+  ExpectEq("info skipped", DecodeRtfToUtf8("{\\rtf1{\\info{\\title Secret}}Hola}"), "Hola");
+  ExpectEq("generator skipped", DecodeRtfToUtf8("{\\rtf1{\\*\\generator Word;}Hola}"), "Hola");
+  ExpectEq("font change mid sentence still shows",
+           DecodeRtfToUtf8("{\\rtf1 one {\\f1 bold} two}"), "one bold two");
+  ExpectEq("header text is visible", DecodeRtfToUtf8("{\\rtf1{\\header Top}Body}"), "TopBody");
+}
+
 } // namespace
 
 int main() {
@@ -145,5 +171,7 @@ int main() {
   TestNonexistentFile();
   TestRtfOnlyControlWords();
   TestControlWordsEmitRealText();
+  TestUnicodeFallbackCounts();
+  TestDestinationGroupsSkipped();
   return 0;
 }
