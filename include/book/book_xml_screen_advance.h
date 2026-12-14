@@ -41,6 +41,22 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight);
 // Commit the current screen/page and reset pen to the top of the next screen.
 void AdvanceParsedScreen(parsedata_t *p);
 
+// Append the page held in p->spread_carry (if any) to the book. Every path
+// that appends a page of the current document calls this first, so the held
+// page keeps its place ahead of the document's own pages.
+void FlushSpreadCarry(parsedata_t *p);
+
+// Hold the current page, whose first screen has content, instead of appending
+// it, so a full-page image that comes next can take its free second screen.
+// Needs p->spread_carry and screen 0 with drawable content. Resets the page
+// buffer like a flush. Returns false (and does nothing) otherwise.
+bool HoldPageForSpreadBreak(parsedata_t *p, bool barrier);
+
+// Move the held page in front of the current (still empty) page buffer and
+// continue on its second screen. Returns false when the held page cannot be
+// combined with the buffer; the caller then flushes it.
+bool MergeSpreadCarryOntoSecondScreen(parsedata_t *p);
+
 // Force a page break unconditionally (used for CSS page-break-before/after).
 void ForcePageBreak(parsedata_t *p);
 

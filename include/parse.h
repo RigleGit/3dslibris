@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include "book/epub_css_class_map.h"
+#include "book/spread_carry.h"
 #include "shared/status_reporter.h"
 #include "shared/text_layout_utils.h"
 
@@ -272,6 +273,10 @@ struct parsedata_t {
 	bool        pending_block_spacing_advance_ok;  // CSS contributed new_opt > 0; cleared by user spacing
 	bool        pending_block_spacing_suppress_only; // set only by Suppress, not by queue
 	bool        current_screen_has_drawable_content; // false until text/img/hr drawn
+	//! When set, a page whose first screen has content may be held here instead
+	//! of appended, so a following full-page image can use its second screen.
+	//! NULL keeps every break immediate (non-EPUB callers).
+	SpreadCarry *spread_carry;
 };
 
 bool iswhitespace(u32 c);

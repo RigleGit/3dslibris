@@ -136,6 +136,7 @@ void parse_init(parsedata_t *data) {
   data->book = NULL;
   data->prefs = NULL;
   data->screen = 0;
+  data->spread_carry = NULL;
   data->pen.x = 0;
   data->pen.y = 0;
   data->linebegan = false;

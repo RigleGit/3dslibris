@@ -191,6 +191,40 @@ static std::string ResolveDocPathLocal(const std::string &base_doc_path,
   return NormalizeDocPathLocal(base + clean_href);
 }
 
+// True when the image would be a full-page plate at the top of the second
+// reading screen, which is where a held page leaves it.
+static bool PlateFillsSecondScreen(parsedata_t *p, Text *ts,
+                                   const std::string &resolved,
+                                   const char *img_width_attr,
+                                   const char *img_style) {
+  const int orientation = p->book->GetOrientation();
+  const u16 image_id = p->book->RegisterInlineImage(resolved);
+  const int screen_width =
+      orientation_utils::IsLandscape(orientation)
+          ? text_screen_geometry::ResolveReadingScreenGeometry(orientation, 1).width
+          : ts->display.width;
+  const int text_w = screen_width - ts->margin.left - ts->margin.right;
+  const int root_font_px = (p->base_font_size_px != 0)
+                               ? (int)p->base_font_size_px
+                               : ts->GetPixelSize();
+  const int author_max_w = book_xml_css_resolver::ParseImgWidthPx(
+      img_width_attr, img_style, text_w, ts->GetHeight(), root_font_px,
+      screen_width);
+  const bool leading_paragraph_image =
+      p->in_paragraph && !p->paragraph_has_content;
+  const InlineImageContext context =
+      parse_in(p, TAG_FIGURE)
+          ? INLINE_IMAGE_CONTEXT_FIGURE_WITH_CAPTION
+          : (leading_paragraph_image ? INLINE_IMAGE_CONTEXT_LEADING_PARAGRAPH
+                                     : INLINE_IMAGE_CONTEXT_DEFAULT);
+  InlineImageLayoutPlan plan{};
+  if (!p->book->PlanInlineImageLayout(ts, image_id, 1, ts->margin.left,
+                                      ts->margin.top + ts->GetHeight(), false,
+                                      context, &plan, author_max_w))
+    return false;
+  return plan.mode == INLINE_IMAGE_LAYOUT_PAGE;
+}
+
 } // namespace
 
 void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
@@ -212,6 +246,30 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
 
   const book_xml_css_style_utils::FloatMode float_mode =
       ParseElementFloatLocal(attr, elem_css);
+
+  std::string resolved;
+  if (src && *src) {
+    std::string raw_src(src);
+    if (!raw_src.empty() && raw_src[0] == '#') {
+      resolved = "fb2:" + raw_src.substr(1);
+    } else {
+      resolved = ResolveDocPathLocal(p->docpath, raw_src);
+    }
+  }
+
+  // A page held back at the end of the previous document (or before a forced
+  // break) has a free second screen. A full-page image takes it; anything
+  // else gets the page appended first, as an immediate break would have.
+  if (p->spread_carry && p->spread_carry->pending) {
+    bool merged = false;
+    if (!resolved.empty() && p->book &&
+        float_mode == book_xml_css_style_utils::FloatMode::None &&
+        PlateFillsSecondScreen(p, ts, resolved, img_width_attr, img_style))
+      merged = book_xml_screen_advance::MergeSpreadCarryOntoSecondScreen(p);
+    if (!merged)
+      book_xml_screen_advance::FlushSpreadCarry(p);
+  }
+
   if (ParseElementClearLocal(attr, elem_css) !=
       book_xml_css_style_utils::ClearMode::None) {
     if (!BlankLineLocal(p) && p->linebegan)
@@ -230,16 +288,6 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
                 p->book ? p->book->GetOrientation() : 0, p->screen).width);
     for (int i = 0; i < lf_count; i++)
       fns.linefeed(p);
-  }
-
-  std::string resolved;
-  if (src && *src) {
-    std::string raw_src(src);
-    if (!raw_src.empty() && raw_src[0] == '#') {
-      resolved = "fb2:" + raw_src.substr(1);
-    } else {
-      resolved = ResolveDocPathLocal(p->docpath, raw_src);
-    }
   }
 
   if (!resolved.empty() && p->book) {

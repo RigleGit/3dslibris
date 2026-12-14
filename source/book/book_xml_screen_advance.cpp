@@ -11,6 +11,8 @@
 #include "book/book_xml_inline_state.h"
 #include "book/book_xml_parser_style_utils.h"
 #include "book/page.h"
+#include "book/page_search_data.h"
+#include "shared/text_token_constants.h"
 #include "parse.h"
 #include "shared/debug_log.h"
 #include "shared/orientation_utils.h"
@@ -130,6 +132,7 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
 
   p->perf_page_overflows++;
   if (p->screen == 1) {
+    FlushSpreadCarry(p);
     Page *page = p->book->AppendPage();
     page->SetBuffer(p->buf, p->buflen);
     page->SetSearchEvents(p->search_events);
@@ -165,6 +168,7 @@ void AdvanceParsedScreen(parsedata_t *p) {
   Text *ts = p->ts;
 
   if (p->screen == 1) {
+    FlushSpreadCarry(p);
     Page *page = p->book->AppendPage();
     page->SetBuffer(p->buf, p->buflen);
     page->SetSearchEvents(p->search_events);
@@ -184,6 +188,90 @@ void AdvanceParsedScreen(parsedata_t *p) {
   p->pen.x = ts->margin.left;
   p->pen.y = ts->margin.top + ts->GetHeight();
   p->linebegan = false;
+}
+
+void FlushSpreadCarry(parsedata_t *p) {
+  if (!p || !p->book || !p->spread_carry || !p->spread_carry->pending)
+    return;
+  SpreadCarry &carry = *p->spread_carry;
+  Page *page = p->book->AppendPage();
+  page->SetBuffer(carry.buf.data(), (int)carry.buf.size());
+  page->SetSearchEvents(carry.events);
+  carry.pending = false;
+  carry.second_screen_open = false;
+  carry.flushed_in_doc = true;
+  carry.buf.clear();
+  carry.events.clear();
+}
+
+bool HoldPageForSpreadBreak(parsedata_t *p, bool barrier) {
+  if (!p || !p->ts || !p->book || !p->spread_carry)
+    return false;
+  // Either the first screen has content, or a plate filled it and the second
+  // screen is still untouched.
+  bool second_open = false;
+  if (p->screen == 1 && IsCurrentReadingScreenVisuallyEmpty(p)) {
+    for (int i = 0; i < p->buflen && !second_open; ++i)
+      second_open = p->buf[i] == TEXT_SCREEN_BREAK;
+    if (!second_open)
+      return false;
+  } else if (p->screen != 0 || IsCurrentReadingScreenVisuallyEmpty(p)) {
+    return false;
+  }
+  FlushSpreadCarry(p);
+  if (barrier)
+    page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
+  SpreadCarry &carry = *p->spread_carry;
+  carry.buf.assign(p->buf, p->buf + p->buflen);
+  carry.events = p->search_events;
+  carry.pending = true;
+  carry.second_screen_open = second_open;
+  parse_reset_page_buffer(p);
+  p->screen = 0;
+  book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);
+  book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
+  ClearPendingBlockSpacing(p);
+  p->pen.x = p->ts->margin.left;
+  p->pen.y = p->ts->margin.top + p->ts->GetHeight();
+  p->linebegan = false;
+  p->current_screen_has_drawable_content = false;
+  return true;
+}
+
+bool MergeSpreadCarryOntoSecondScreen(parsedata_t *p) {
+  if (!p || !p->ts || !p->spread_carry || !p->spread_carry->pending ||
+      p->screen != 0 || !IsCurrentReadingScreenVisuallyEmpty(p))
+    return false;
+  SpreadCarry &carry = *p->spread_carry;
+  const int held = (int)carry.buf.size();
+  const int head = held + (carry.second_screen_open ? 0 : 1);
+  if (head + p->buflen > PAGEBUFSIZE)
+    return false;
+  memmove(p->buf + head, p->buf, sizeof(u32) * (size_t)p->buflen);
+  memcpy(p->buf, carry.buf.data(), sizeof(u32) * (size_t)held);
+  if (!carry.second_screen_open)
+    p->buf[held] = TEXT_SCREEN_BREAK;
+  page_search::Events merged = carry.events;
+  for (size_t i = 0; i < p->search_events.size(); ++i) {
+    const uint32_t shifted = p->search_events[i] + ((uint32_t)head << 5);
+    if (!merged.empty() && (merged.back() >> 5) == (shifted >> 5))
+      merged.back() |= (shifted & 31);
+    else
+      merged.push_back(shifted);
+  }
+  p->search_events.swap(merged);
+  p->buflen += head;
+  carry.pending = false;
+  carry.second_screen_open = false;
+  carry.buf.clear();
+  carry.events.clear();
+  p->screen = 1;
+  ClearPendingBlockSpacing(p);
+  p->pen.x = p->ts->margin.left;
+  p->pen.y = p->ts->margin.top + p->ts->GetHeight();
+  p->linebegan = false;
+  p->current_screen_has_drawable_content = false;
+  return true;
 }
 
 void ForcePageBreak(parsedata_t *p) {
@@ -212,6 +300,11 @@ void ForceHardPageBreak(parsedata_t *p) {
     ClearPendingBlockSpacing(p);
     return;
   }
+
+  // The page ends here, but its second screen may still be wanted by a
+  // full-page image that comes next; decide when the next content shows.
+  if (p->spread_carry && HoldPageForSpreadBreak(p, false))
+    return;
 
   if (p->screen == 0)
     AdvanceParsedScreen(p);

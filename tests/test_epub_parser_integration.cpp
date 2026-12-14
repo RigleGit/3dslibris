@@ -271,6 +271,72 @@ void TestUnclosedChapterTailLeavesNoBlankPage() {
   delete book;
 }
 
+// #198: a document ending mid first screen followed by a plate used to leave
+// the second screen blank and put the plate on the next spread.
+std::string PageAscii(Page *pg) {
+  std::string t;
+  for (int j = 0; j < pg->GetLength(); ++j)
+    if (pg->GetBuffer()[j] < 0x80 && pg->GetBuffer()[j] > 0x20)
+      t += (char)pg->GetBuffer()[j];
+  return t;
+}
+
+void TestPlateAfterShortDocumentTakesFreeScreen() {
+  InlineImageMetadata meta{600, 900, true};
+  InlineImageLayoutPlan plan{};
+  plan.mode = INLINE_IMAGE_LAYOUT_PAGE;
+  plan.draw_width = 216;
+  plan.draw_height = 288;
+  plan.consume_rest_of_screen = true;
+  plan.next_text_screen = 0;
+  ConfigureBookInlineImageStub(meta, plan, true);
+  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "spread-break.epub");
+  ExpectFalse("spread break EPUB opens", EpubOpen(book) != 0);
+  ResetBookInlineImageStubState();
+  ExpectTrue("spread break: seven pages", book->GetPageCount() == 7);
+  const char *expect[7] = {"ONE", "TWO", "THREE", "FOURA", "FOURB", "FIVE", "SIX"};
+  int v[2];
+  // d1 + plate share page 0: text on screen 0, plate on screen 1.
+  CountVisibleByScreen(book->GetPage(0), v);
+  ExpectTrue("plate after short document: text above, plate below",
+             v[0] > 0 && v[1] == 1);
+  ExpectTrue("page 0 holds ONE", PageAscii(book->GetPage(0)).find("ONE") != std::string::npos);
+  // d2 text, d3 text: each opens its own page.
+  ExpectTrue("page 1 is TWO", PageAscii(book->GetPage(1)).find("TWO") != std::string::npos);
+  ExpectTrue("page 2 is THREE", PageAscii(book->GetPage(2)).find("THREE") != std::string::npos);
+  // page-break-before plate inside a document takes the free screen too.
+  CountVisibleByScreen(book->GetPage(3), v);
+  ExpectTrue("page-break-before plate: text above, plate below",
+             v[0] > 0 && v[1] == 1);
+  ExpectTrue("page 3 holds FOURA", PageAscii(book->GetPage(3)).find("FOURA") != std::string::npos);
+  // page-break-before before text still starts a new page.
+  ExpectTrue("page 5 is FIVE", PageAscii(book->GetPage(5)).find("FIVE") != std::string::npos);
+  ExpectTrue("page 5 does not hold SIX", PageAscii(book->GetPage(5)).find("SIX") == std::string::npos);
+  // The page pending at the end of the book is not lost.
+  ExpectTrue("last page SIX is flushed", PageAscii(book->GetPage(6)).find("SIX") != std::string::npos);
+  for (int i = 1; i < 7; ++i) {
+    if (i == 3) continue;
+    ExpectTrue(expect[i], PageAscii(book->GetPage(i)).find(expect[i]) != std::string::npos);
+  }
+  // Document start pages follow where each document's first content landed.
+  const auto &starts = book->GetChapterDocStartPages();
+  const char *keys[5] = {"OEBPS/d1.xhtml", "OEBPS/d2.xhtml", "OEBPS/d3.xhtml",
+                         "OEBPS/d4.xhtml", "OEBPS/d5.xhtml"};
+  const int want[5] = {0, 0, 2, 3, 5};
+  for (int i = 0; i < 5; ++i) {
+    auto it = starts.find(keys[i]);
+    ExpectTrue(keys[i], it != starts.end());
+    if (it != starts.end() && it->second != want[i]) {
+      char buf[96];
+      snprintf(buf, sizeof(buf), "doc start %d expected page %d, got %d", i + 1,
+               want[i], (int)it->second);
+      Fail("doc start pages", buf);
+    }
+  }
+  book->Close();
+  delete book;
+}
+
 // A full-page SVG cover with page-break-after, followed by another spine item,
 // must yield exactly the cover page and the text page, with no empty page
 // between them (the </body> flush used to append the empty remainder).
@@ -825,10 +891,13 @@ void TestEpubContentAllocationFailureAndRecovery() {
     epub_parser::Preparation prep;
     ExpectTrue("begin visible preparation after allocation failure",
                prep.Begin(&book, path));
+    // The first document's last page stays held for a following plate, so
+    // wait for the first document's cache step instead of for a page.
     while (prep.GetResult() == epub_parser::Preparation::Pending &&
-           !book.GetPageCount())
+           std::string(prep.Label()).find("saving") == std::string::npos)
       prep.Step();
-    ExpectTrue("visible preparation reaches content", book.GetPageCount() > 0);
+    ExpectTrue("preparation parsed the first document",
+               std::string(prep.Label()).find("saving") != std::string::npos);
     g_reject_nothrow_allocations = true;
     while (prep.Step() == epub_parser::Preparation::Pending) {
     }
@@ -1383,6 +1452,7 @@ int main() {
   TestRedundantForcedBreaksLeaveNoBlankPage();
   TestCoverPageIsNotFollowedByBlankPage();
   TestUnclosedChapterTailLeavesNoBlankPage();
+  TestPlateAfterShortDocumentTakesFreeScreen();
   TestEpubIndexMetadata();
   TestEpubIndexMissingFile();
   TestEpubIndexThenOpen();

@@ -14,6 +14,7 @@
 
 #include "book/epub_css_class_map.h"
 #include "book/book.h"
+#include "book/spread_carry.h"
 #include <map>
 #include <string>
 
@@ -58,6 +59,7 @@ typedef struct {
   std::map<std::string, std::vector<std::string>> css_sources_by_doc;
   std::map<std::string, epub_css_class_map::CssClassMap> css_class_map_by_path;
   bool metadata_parse_complete;
+  SpreadCarry spread_carry; //! page held between spine documents
 } epub_data_t;
 
 int epub(Book *book, std::string filepath, bool metadataonly);

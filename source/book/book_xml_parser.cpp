@@ -487,10 +487,14 @@ void finish_after_error(void *data) {
     return;
   // As in end("body"): when the content filled the previous page, only
   // restored style markers remain, and appending them adds a blank page.
-  if (p->screen == 0 && IsCurrentReadingScreenVisuallyEmpty(p) &&
-      p->book->GetPageCount() > 0)
+  const bool have_pages = p->book->GetPageCount() > 0 ||
+                          (p->spread_carry && p->spread_carry->pending);
+  if (p->screen == 0 && IsCurrentReadingScreenVisuallyEmpty(p) && have_pages)
+    return;
+  if (book_xml_screen_advance::HoldPageForSpreadBreak(p, true))
     return;
   page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
+  book_xml_screen_advance::FlushSpreadCarry(p);
   Page *page = p->book->AppendPage();
   page->SetBuffer(p->buf, p->buflen);
   page->SetSearchEvents(p->search_events);
@@ -513,12 +517,21 @@ void end(void *data, const char *el) {
     // A forced break right before </body> (cover with page-break-after,
     // trailing page-break) already flushed the page; what remains is only
     // restored style markers. Appending it would add a blank page.
+    const bool have_pages = p->book->GetPageCount() > 0 ||
+                            (p->spread_carry && p->spread_carry->pending);
     if (p->screen == 0 && IsCurrentReadingScreenVisuallyEmpty(p) &&
-        p->book->GetPageCount() > 0) {
+        have_pages) {
+      parse_pop(p);
+      return;
+    }
+    // A page that ends on its first screen is held back: the next document
+    // may open with a full-page image that belongs on the free screen.
+    if (book_xml_screen_advance::HoldPageForSpreadBreak(p, true)) {
       parse_pop(p);
       return;
     }
     page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
+    book_xml_screen_advance::FlushSpreadCarry(p);
     // Save off our last page.
     Page *page = p->book->AppendPage();
     page->SetBuffer(p->buf, p->buflen);

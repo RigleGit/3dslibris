@@ -274,6 +274,7 @@ static int ParseEpubSpineDocuments(
     book->ClearChapters();
     book->ClearChapterDocStartPages();
     book->ClearInlineImages();
+    parsedata->spread_carry.Clear();
     page_start_by_href->clear();
     {
 #ifdef DSLIBRIS_DEBUG
@@ -321,6 +322,7 @@ static int ParseEpubSpineDocuments(
     std::string path_key = NormalizePath(path);
     if (LocateZipEntrySafe(uf, path, reporter, "SPINE", &zip_index)) {
       u16 chapter_start_page = book->GetPageCount();
+      parsedata->spread_carry.flushed_in_doc = false;
       std::string chapter_label = BuildChapterLabel(path, chapter_num);
 #ifdef DSLIBRIS_DEBUG
       u64 t_doc_begin = osGetTime();
@@ -363,16 +365,19 @@ static int ParseEpubSpineDocuments(
         // Even on recoverable XML errors the parser may have produced pages
         // before hitting the error. Register those pages so that TOC resolution
         // can map NCX hrefs to page numbers.
-        if (book->GetPageCount() > chapter_start_page) {
+        const u16 doc_first_page =
+            chapter_start_page + (parsedata->spread_carry.flushed_in_doc ? 1 : 0);
+        if (book->GetPageCount() + (parsedata->spread_carry.pending ? 1 : 0) >
+            doc_first_page) {
           std::string parsed_title =
               BuildChapterLabelFromText(parsedata->parsed_doc_title, chapter_num);
           if (!parsed_title.empty())
             chapter_label = parsed_title;
           chapter_num++;
-          book->AddChapter(chapter_start_page, chapter_label);
-          book->SetChapterDocStartPage(path_key, chapter_start_page);
+          book->AddChapter(doc_first_page, chapter_label);
+          book->SetChapterDocStartPage(path_key, doc_first_page);
           if (page_start_by_href->find(path_key) == page_start_by_href->end())
-            (*page_start_by_href)[path_key] = chapter_start_page;
+            (*page_start_by_href)[path_key] = doc_first_page;
           if (stream_writer && stream_writer->IsOpen()) {
             if (!stream_writer->FlushPages(book, chapter_start_page)) {
               rc = BOOK_ERR_CANCELLED;
@@ -390,11 +395,15 @@ static int ParseEpubSpineDocuments(
       if (!parsed_title.empty())
         chapter_label = parsed_title;
       chapter_num++;
-      if (book->GetPageCount() > 0) {
-        book->AddChapter(chapter_start_page, chapter_label);
-        book->SetChapterDocStartPage(path_key, chapter_start_page);
+      if (book->GetPageCount() > 0 || parsedata->spread_carry.pending) {
+        // A page held from the previous document that this one appended
+        // belongs to the previous document; this one starts after it.
+        const u16 doc_first_page =
+            chapter_start_page + (parsedata->spread_carry.flushed_in_doc ? 1 : 0);
+        book->AddChapter(doc_first_page, chapter_label);
+        book->SetChapterDocStartPage(path_key, doc_first_page);
         if (page_start_by_href->find(path_key) == page_start_by_href->end())
-          (*page_start_by_href)[path_key] = chapter_start_page;
+          (*page_start_by_href)[path_key] = doc_first_page;
       }
       if (stream_writer && stream_writer->IsOpen()) {
         if (!stream_writer->FlushPages(book, chapter_start_page)) {
@@ -449,6 +458,19 @@ static int ParseEpubSpineDocuments(
   }
   }
 
+  // The last page may still be held back for a following plate; nothing
+  // follows now.
+  if (parsedata->spread_carry.pending) {
+    const u16 held_at = book->GetPageCount();
+    Page *page = book->AppendPage();
+    page->SetBuffer(parsedata->spread_carry.buf.data(),
+                    (int)parsedata->spread_carry.buf.size());
+    page->SetSearchEvents(parsedata->spread_carry.events);
+    parsedata->spread_carry.Clear();
+    if (stream_writer && stream_writer->IsOpen() &&
+        !stream_writer->FlushPages(book, held_at))
+      rc = BOOK_ERR_CANCELLED;
+  }
   work.done = true;
   book->SetInlineImageProbeZip(NULL);
   if (work.inline_zip) {

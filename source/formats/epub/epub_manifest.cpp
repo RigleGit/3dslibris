@@ -273,6 +273,7 @@ void epub_data_init(epub_data_t *d) {
   d->metadataonly = false;
   d->metadata_parse_complete = false;
   d->book = nullptr;
+  d->spread_carry.Clear();
 }
 
 void epub_data_delete(epub_data_t *d) {
@@ -565,6 +566,7 @@ int epub_parse_currentfile(unzFile uf, epub_data_t *epd, const EpubDeps &deps,
       return XML_ERROR_NO_MEMORY;
     parsedata_t &pd = *content_data;
     InitParsedataWithEpubDeps(&pd, epd->book, deps);
+    pd.spread_carry = &epd->spread_carry;
     pd.docpath = epd->docpath;
     if (!epd->archive_path.empty()) {
 #ifdef DSLIBRIS_DEBUG
