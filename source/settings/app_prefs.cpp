@@ -949,6 +949,10 @@ void SettingsController::PrefsToggleHandedness() {
                       ? orientation_utils::ORIENT_TURNED_LEFT
                       : orientation_utils::ORIENT_TURNED_RIGHT;
   app_.SetHandedness(next);
+  // Turned-left and turned-right put the first screen of a page on different
+  // physical screens, so portrait pages must be laid out again.
+  if (!app_.landscape)
+    app_.MarkBookLayoutDirty();
   PrefsRefreshButton(PREFS_BUTTON_HANDEDNESS);
   app_.prefs->RequestWrite();
   if (app_.GetMode() == AppMode::Prefs)
