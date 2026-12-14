@@ -13,8 +13,19 @@ struct Fake {
   uint32_t bright[3];
   bool get_ok;
   std::string log;
-  Fake() : get_ok(true) { bright[0] = 0; bright[1] = 0x40; bright[2] = 0x50; }
+  int light_fail[3];  // calls to fail per screen; <0 = always
+  int set_fail[3];
+  Fake() : get_ok(true) {
+    bright[0] = 0; bright[1] = 0x40; bright[2] = 0x50;
+    for (int i = 0; i < 3; i++) light_fail[i] = set_fail[i] = 0;
+  }
 };
+
+static bool ShouldFail(int *counter) {
+  if (*counter < 0) return true;
+  if (*counter > 0) { (*counter)--; return true; }
+  return false;
+}
 
 bool Get(uint32_t s, uint32_t *raw, void *c) {
   Fake *f = (Fake *)c;
@@ -27,14 +38,14 @@ bool Set(uint32_t s, uint32_t raw, void *c) {
   char b[48];
   snprintf(b, sizeof b, "B%u=%x;", s, raw);
   f->log += b;
-  return true;
+  return !ShouldFail(&f->set_fail[s]);
 }
 bool Light(uint32_t s, bool on, void *c) {
   Fake *f = (Fake *)c;
   char b[48];
   snprintf(b, sizeof b, "L%u=%d;", s, on ? 1 : 0);
   f->log += b;
-  return true;
+  return !ShouldFail(&f->light_fail[s]);
 }
 LcdOps Ops(Fake *f) {
   LcdOps o;
@@ -270,6 +281,82 @@ static void TestDimNeverBrightens() {
   test::ExpectStrEq("restore", f.log.c_str(), "B1=8;B2=40;");
 }
 
+
+static void TestTopBacklightFailureRetried() {
+  Fake f;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  c.Filter(At(10 * kMin));
+  f.light_fail[kScreenTop] = 1;
+  f.log.clear();
+  c.Restore();
+  test::ExpectEq("still off", c.state(), kOff);
+  test::ExpectTrue("input blocked", !c.AcceptsInput());
+  test::ExpectStrEq("first", f.log.c_str(), "L1=1;L2=1;B1=40;B2=50;");
+  f.log.clear();
+  c.Restore();
+  test::ExpectEq("active", c.state(), kActive);
+  test::ExpectStrEq("only the failed backlight", f.log.c_str(), "L1=1;");
+  f.log.clear();
+  c.Restore();
+  test::ExpectStrEq("noop", f.log.c_str(), "");
+}
+
+static void TestBrightnessFailureRetriedWithSavedValue() {
+  Fake f;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  f.set_fail[kScreenBottom] = 1;
+  f.log.clear();
+  c.Restore();
+  test::ExpectEq("still dimmed", c.state(), kDimmed);
+  f.log.clear();
+  c.Restore();
+  test::ExpectEq("active", c.state(), kActive);
+  test::ExpectStrEq("retry only bottom", f.log.c_str(), "B2=50;");
+}
+
+static void TestFilterRetriesWithoutActivity() {
+  Fake f;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  c.Filter(At(10 * kMin));
+  f.light_fail[kScreenBottom] = 1;
+  uint64_t t = 10 * kMin + 100;
+  test::ExpectTrue("wake swallowed", Empty(c.Filter(At(t, 1, 1))));
+  test::ExpectEq("pending", c.state(), kOff);
+  test::ExpectTrue("held swallowed", Empty(c.Filter(At(t + 16, 0, 1))));
+  test::ExpectEq("retried while held", c.state(), kActive);
+  test::ExpectTrue("release", Empty(c.Filter(At(t + 32))));
+  FrameInput r = c.Filter(At(t + 48, 2, 2));
+  test::ExpectEqU("passes", r.keys_down, 2u);
+}
+
+static void TestPermanentFailureGivesUp() {
+  Fake f;
+  f.light_fail[kScreenTop] = -1;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  c.Filter(At(10 * kMin));
+  uint64_t t = 10 * kMin + 100;
+  c.Filter(At(t, 1, 1));
+  int frames = 0;
+  while (c.state() != kActive && frames < 20) {
+    c.Filter(At(t + 16 * (frames + 1)));
+    frames++;
+  }
+  test::ExpectEq("gave up", c.state(), kActive);
+  test::ExpectTrue("bounded", frames <= 3);
+  test::ExpectTrue("input accepted eventually", c.Filter(At(t + 2000)).keys_down == 0);
+  FrameInput r = c.Filter(At(t + 2016, 4, 4));
+  test::ExpectEqU("passes", r.keys_down, 4u);
+  test::ExpectTrue("accepts", c.AcceptsInput());
+}
+
 int main() {
   TestDimsAfterThreeMinutes();
   TestOffAfterTenMinutes();
@@ -288,6 +375,10 @@ int main() {
   TestSwallowedFramesKeepTimestamp();
   TestAcceptsInput();
   TestDimNeverBrightens();
+  TestTopBacklightFailureRetried();
+  TestBrightnessFailureRetriedWithSavedValue();
+  TestFilterRetriesWithoutActivity();
+  TestPermanentFailureGivesUp();
   printf("test_screen_idle_controller: OK\n");
   return 0;
 }

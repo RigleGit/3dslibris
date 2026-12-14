@@ -4,13 +4,18 @@ namespace screen_idle {
 
 namespace {
 const uint64_t kMinuteMs = 60000;
+// Restore attempts (including the first) before accepting input anyway.
+const uint8_t kMaxRestoreAttempts = 3;
 }
 
 Controller::Controller(const LcdOps &ops)
     : ops_(ops), state_(kActive), dim_min_(3), off_min_(10),
       timer_started_(false), last_activity_ms_(0), swallowing_(false),
-      dim_tried_(false), saved_valid_(false) {
+      dim_tried_(false), saved_valid_(false), restoring_(false),
+      restore_attempts_(0) {
   saved_[0] = saved_[1] = 0;
+  for (int i = 0; i < 2; i++)
+    pending_backlight_[i] = pending_brightness_[i] = false;
 }
 
 void Controller::Configure(uint8_t dim_minutes, uint8_t off_minutes) {
@@ -50,14 +55,35 @@ void Controller::EnterOff() {
 
 void Controller::Restore() {
   if (state_ == kActive) return;
-  if (state_ == kOff) {
-    ops_.set_backlight(kScreenTop, true, ops_.ctx);
-    ops_.set_backlight(kScreenBottom, true, ops_.ctx);
+  if (!restoring_) {
+    restoring_ = true;
+    restore_attempts_ = 0;
+    for (int i = 0; i < 2; i++) {
+      pending_backlight_[i] = state_ == kOff;
+      pending_brightness_[i] = saved_valid_;
+    }
   }
-  if (saved_valid_) {
-    ops_.set_brightness(kScreenTop, saved_[0], ops_.ctx);
-    ops_.set_brightness(kScreenBottom, saved_[1], ops_.ctx);
+  restore_attempts_++;
+  // Only what is still pending is retried; saved_ stays until confirmed.
+  for (int i = 0; i < 2; i++) {
+    const uint32_t screen = i == 0 ? kScreenTop : kScreenBottom;
+    if (pending_backlight_[i] &&
+        ops_.set_backlight(screen, true, ops_.ctx))
+      pending_backlight_[i] = false;
   }
+  for (int i = 0; i < 2; i++) {
+    const uint32_t screen = i == 0 ? kScreenTop : kScreenBottom;
+    if (pending_brightness_[i] &&
+        ops_.set_brightness(screen, saved_[i], ops_.ctx))
+      pending_brightness_[i] = false;
+  }
+  const bool pending = pending_backlight_[0] || pending_backlight_[1] ||
+                       pending_brightness_[0] || pending_brightness_[1];
+  if (pending && restore_attempts_ < kMaxRestoreAttempts) return;
+  // Done, or out of attempts: never keep the UI blocked forever.
+  for (int i = 0; i < 2; i++)
+    pending_backlight_[i] = pending_brightness_[i] = false;
+  restoring_ = false;
   saved_valid_ = false;
   state_ = kActive;
   dim_tried_ = false;
@@ -70,6 +96,10 @@ FrameInput Controller::Filter(const FrameInput &in) {
   const FrameInput swallowed(0, 0, false, 0, 0, now);
   const bool activity = in.keys_down != 0 || in.keys_held != 0 || in.touch_active;
 
+  // Retry a failed restore from the main loop, never from the APT hook.
+  const bool was_inactive = state_ != kActive;
+  if (was_inactive && (activity || restoring_)) Restore();
+
   if (swallowing_) {
     if (activity) return swallowed;
     swallowing_ = false;
@@ -78,8 +108,7 @@ FrameInput Controller::Filter(const FrameInput &in) {
   }
 
   if (activity) {
-    if (state_ != kActive) {
-      Restore();
+    if (was_inactive) {
       swallowing_ = true;
       ResetTimer(now);
       return swallowed;
@@ -88,6 +117,7 @@ FrameInput Controller::Filter(const FrameInput &in) {
     return in;
   }
 
+  if (restoring_) return in;  // wait for the restore before idling again
   const uint64_t idle = now >= last_activity_ms_ ? now - last_activity_ms_ : 0;
   if (state_ != kOff && off_min_ > 0 && idle >= off_min_ * kMinuteMs) {
     EnterOff();

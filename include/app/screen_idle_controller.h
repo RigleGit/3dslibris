@@ -36,6 +36,8 @@ class Controller {
   FrameInput Filter(const FrameInput &in);
 
   // Back to Active with backlights on and saved brightness; no-op if Active.
+  // A failed LCD call leaves the state unchanged and is retried from Filter
+  // (or the next Restore); after a few attempts it gives up and goes Active.
   void Restore();
 
   void ResetTimer(uint64_t now_ms);
@@ -58,6 +60,12 @@ class Controller {
   bool dim_tried_;
   bool saved_valid_;
   uint32_t saved_[2];
+  // Restore progress: set while a power-on or brightness call still has to be
+  // confirmed; indexed 0 = top, 1 = bottom.
+  bool restoring_;
+  uint8_t restore_attempts_;
+  bool pending_backlight_[2];
+  bool pending_brightness_[2];
 };
 
 // ARM-only platform glue (source/app/screen_idle_lcd.cpp).
