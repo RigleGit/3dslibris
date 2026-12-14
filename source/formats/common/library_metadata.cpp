@@ -325,7 +325,7 @@ Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *cont
       cbz=HasExtCI(path.c_str(),".cbz"),xps=HasExtCI(path.c_str(),".xps") || HasExtCI(path.c_str(),".oxps"),
       docx=HasExtCI(path.c_str(),".docx"),
       pdf=HasExtCI(path.c_str(),".pdf") || xps;
-  if(!epub && !fb2 && !mobi && !cbz && !pdf && !docx) return Status::Unsupported;
+  if(!CanReadCachedMetadata(path.c_str())) return Status::Unsupported;
   struct stat st;if(!paths::StatWithMtime(path.c_str(),&st) || !S_ISREG(st.st_mode)) return Status::Error;
   const auto cache=book_meta_cache::BuildPath(path,st.st_size,st.st_mtime);
   bool prepared=false;

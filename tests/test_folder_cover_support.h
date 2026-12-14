@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <vector>
 #include "shared/app_flow_utils.h"
+#include "formats/common/library_metadata.h"
 #include "shared/string_utils.h"
 #include "shared/book_ext_utils.h"
 #include "shared/debug_runtime_mode.h"

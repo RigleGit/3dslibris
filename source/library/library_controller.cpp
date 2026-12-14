@@ -38,6 +38,7 @@ void DrawOpeningSplashWithProgress(unsigned done, unsigned total,
 
 #include "shared/path_constants.h"
 #include "shared/app_flow_utils.h"
+#include "formats/common/library_metadata.h"
 #include "shared/utf8_utils.h"
 
 #ifndef RECENT_BOOKS_TRACE
@@ -703,9 +704,9 @@ void LibraryController::SortBooks() {
   if (mode != LIBRARY_SORT_FILENAME && mode != LIBRARY_SORT_DATE_MODIFIED) {
     std::unique_ptr<book_meta_cache::Index> index;
     for (auto book : app_.books) {
-      if (!book->IsBrowserFolder() &&
-          app_flow_utils::SupportsMetadataIndexing(book->format) &&
-          !book->metadataIndexTried) {
+      if (!book->IsBrowserFolder() && !book->metadataIndexTried &&
+          book->GetFileName() &&
+          library_metadata::CanReadCachedMetadata(book->GetFileName())) {
         if (!index) index.reset(new (std::nothrow) book_meta_cache::Index());
         book->TryLoadMetadataFromCache(index.get());
       }

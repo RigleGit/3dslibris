@@ -2,6 +2,7 @@
 #include "library/library_sort_mode.h"
 #include "shared/app_flow_utils.h"
 #include "formats/common/book_meta_cache.h"
+#include "formats/common/library_metadata.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -22,7 +23,7 @@ struct Book {
   uint32_t last_opened = 0;
   format_t format = FORMAT_UNDEF;
   bool metadataIndexTried=false;
-  bool TryLoadMetadataFromCache(book_meta_cache::Index * = nullptr) { return false; }
+  bool TryLoadMetadataFromCache(book_meta_cache::Index * = nullptr);
   bool IsBrowserFolder() const { return is_folder; }
   const char *GetFolderName() const { return folder.c_str(); }
   const char *GetFileName() const { return missing_name ? nullptr : filename.c_str(); }
@@ -30,6 +31,17 @@ struct Book {
   const std::string &GetAuthor() const { return author; }
   uint32_t GetLastOpenedTime() const { return last_opened; }
 };
+// Simulated metadata cache: file name -> cached title; every probe is counted.
+static std::map<std::string, std::string> simulated_cache;
+static std::vector<std::string> cache_probes;
+bool Book::TryLoadMetadataFromCache(book_meta_cache::Index *) {
+  cache_probes.push_back(filename);
+  metadataIndexTried = true;
+  auto it = simulated_cache.find(filename);
+  if (it == simulated_cache.end()) return false;
+  title = it->second;
+  return true;
+}
 struct Prefs { LibrarySortMode library_sort_mode = LIBRARY_SORT_DATE_MODIFIED; };
 struct App { Prefs settings; Prefs *prefs = &settings; std::vector<Book *> books; };
 struct LibrarySearchSession {};
@@ -133,5 +145,27 @@ int main() {
   Expect(app.books.front() == &first && stats.empty(), "missing prefs still default to title");
   app.prefs = &app.settings; app.settings.library_sort_mode = LIBRARY_SORT_DATE_MODIFIED;
   app.books.clear(); controller.SortBooks(); Expect(stats.empty(), "empty library performs no I/O");
+  // Cached titles drive title sorting for every format the cache can hold.
+  app.settings.library_sort_mode = LIBRARY_SORT_TITLE;
+  const char *names[] = {"a.fb2", "b.mobi", "c.cbz", "d.docx", "e.xps", "f.txt"};
+  const char *cached[] = {"Delta", "Charlie", "Bravo", "Alpha", "Echo", "Zulu"};
+  Book fmt[6];
+  app.books.clear(); simulated_cache.clear(); cache_probes.clear();
+  for (int i = 0; i < 6; ++i) {
+    fmt[i].folder = root; fmt[i].filename = names[i]; fmt[i].title = names[i];
+    simulated_cache[names[i]] = cached[i];
+    app.books.push_back(&fmt[i]);
+  }
+  controller.SortBooks();
+  Expect(std::find(cache_probes.begin(), cache_probes.end(), "f.txt") == cache_probes.end(),
+         "TXT never consults the metadata cache");
+  Expect(cache_probes.size() == 5, "FB2/MOBI/CBZ/DOCX/XPS consult the cache once each");
+  Expect(app.books[0] == &fmt[3] && app.books[1] == &fmt[2] && app.books[2] == &fmt[1] &&
+         app.books[3] == &fmt[0] && app.books[4] == &fmt[4] && app.books[5] == &fmt[5],
+         "cached titles decide the order");
+  Expect(library_metadata::CanReadCachedMetadata("x.epub") && library_metadata::CanReadCachedMetadata("x.PDF") &&
+         library_metadata::CanReadCachedMetadata("x.oxps") && library_metadata::CanReadCachedMetadata("x.azw3") &&
+         library_metadata::CanReadCachedMetadata("x.fb2.zip") && !library_metadata::CanReadCachedMetadata("x.txt") &&
+         !library_metadata::CanReadCachedMetadata("x.rtf"), "predicate mirrors Prepare");
   puts("PASS: date snapshot I/O, order, ties, refresh and other sort modes");
 }

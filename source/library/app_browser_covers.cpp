@@ -22,6 +22,7 @@
 #include "library/cover_cache.h"
 #include "settings/prefs.h"
 #include "shared/app_flow_utils.h"
+#include "formats/common/library_metadata.h"
 
 namespace {
 
@@ -121,8 +122,8 @@ void LibraryController::LoadVisibleBrowserCoverCaches() {
             CurrentBrowserPageSize(app_));
     for (int i = metadata_visible.start; i < metadata_visible.end; ++i) {
       Book *book = app_.books[i];
-      if (book && !book->IsBrowserFolder() &&
-          app_flow_utils::SupportsMetadataIndexing(book->format))
+      if (book && !book->IsBrowserFolder() && book->GetFileName() &&
+          library_metadata::CanReadCachedMetadata(book->GetFileName()))
         book->TryLoadMetadataFromCache();
     }
   }

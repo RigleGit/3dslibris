@@ -9,6 +9,7 @@
 #include "library/library_job.h"
 #include "library/library_sort_mode.h"
 #include "shared/app_flow_utils.h"
+#include "formats/common/library_metadata.h"
 #include <algorithm>
 #include <deque>
 #include <cassert>
