@@ -370,6 +370,90 @@ void TestBandPlateAfterShortDocumentTakesFreeScreen() {
   delete book;
 }
 
+// A chapter listed in the table of contents always starts on a new page: the
+// plate that opens it must not move onto the free screen of the page before.
+// Documents outside the table of contents keep merging, and anchors met while a
+// page is held resolve to the page their content really lands on.
+void TestTocChapterStartsOnNewPage() {
+  InlineImageMetadata meta{600, 300, true};
+  InlineImageLayoutPlan plan{};
+  plan.mode = INLINE_IMAGE_LAYOUT_BAND;
+  plan.draw_width = 216;
+  plan.draw_height = 108;
+  plan.consume_rest_of_screen = false;
+  plan.next_text_screen = 1;
+  ConfigureBookInlineImageStub(meta, plan, true);
+  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "spread-toc.epub");
+  ExpectFalse("spread toc EPUB opens", EpubOpen(book) != 0);
+  ResetBookInlineImageStubState();
+  ExpectTrue("spread toc: seven pages", book->GetPageCount() == 7);
+  int v[2];
+  // t2 is not a chapter: its plate shares page 0 with ONE.
+  CountVisibleByScreen(book->GetPage(0), v);
+  ExpectTrue("toc: non-chapter plate merges below ONE", v[0] > 0 && v[1] >= 1);
+  ExpectTrue("toc: page 0 holds TWO",
+             PageAscii(book->GetPage(0)).find("TWO") != std::string::npos);
+  // t4 is a chapter: THREE keeps a free second screen, FOUR opens page 2.
+  CountVisibleByScreen(book->GetPage(1), v);
+  ExpectTrue("toc: THREE page has an empty second screen", v[0] > 0 && v[1] == 0);
+  ExpectTrue("toc: page 2 holds FOUR",
+             PageAscii(book->GetPage(2)).find("FOUR") != std::string::npos);
+  // t7#ch is a chapter: SIX keeps its second screen, the plate opens page 5.
+  CountVisibleByScreen(book->GetPage(4), v);
+  ExpectTrue("toc: SIX page has an empty second screen", v[0] > 0 && v[1] == 0);
+  ExpectTrue("toc: page 5 holds SEVEN",
+             PageAscii(book->GetPage(5)).find("SEVEN") != std::string::npos);
+  // t9 is not a chapter: its plate merges onto EIGHT's page.
+  CountVisibleByScreen(book->GetPage(6), v);
+  ExpectTrue("toc: non-chapter pbb plate merges below EIGHT", v[0] > 0 && v[1] >= 1);
+
+  const auto &starts = book->GetChapterDocStartPages();
+  const char *keys[4] = {"OEBPS/t3.xhtml", "OEBPS/t4.xhtml", "OEBPS/t6.xhtml",
+                         "OEBPS/t7.xhtml"};
+  const int want[4] = {1, 2, 4, 5};
+  for (int i = 0; i < 4; ++i) {
+    auto it = starts.find(keys[i]);
+    ExpectTrue(keys[i], it != starts.end());
+    if (it != starts.end() && it->second != want[i]) {
+      char buf[96];
+      snprintf(buf, sizeof(buf), "%s expected page %d, got %d", keys[i],
+               want[i], (int)it->second);
+      Fail("toc doc start pages", buf);
+    }
+  }
+  // Resolved table of contents: One 0, Three 1, Four 2, Seven (fragment) 5.
+  const int chapter_page[4] = {0, 1, 2, 5};
+  const auto &chapters = book->GetChapters();
+  ExpectTrue("toc: four chapters", chapters.size() == 4);
+  for (size_t i = 0; i < chapters.size() && i < 4; ++i) {
+    if (chapters[i].page != chapter_page[i]) {
+      char buf[96];
+      snprintf(buf, sizeof(buf), "chapter %d expected page %d, got %d", (int)i,
+               chapter_page[i], (int)chapters[i].page);
+      Fail("toc chapter pages", buf);
+    }
+  }
+  // Anchors: before a merged plate -> the held page; before text that follows
+  // a held page -> the page after it.
+  struct { const char *href; int page; } anchors[4] = {
+      {"OEBPS/t2.xhtml#merged", 0},
+      {"OEBPS/t6.xhtml#plain", 4},
+      {"OEBPS/t7.xhtml#ch", 5},
+      {"OEBPS/t9.xhtml#again", 6}};
+  for (int i = 0; i < 4; ++i) {
+    u16 page = 0;
+    ExpectTrue(anchors[i].href, book->FindChapterAnchorPage(anchors[i].href, &page));
+    if (page != anchors[i].page) {
+      char buf[96];
+      snprintf(buf, sizeof(buf), "%s expected page %d, got %d", anchors[i].href,
+               anchors[i].page, (int)page);
+      Fail("toc anchor pages", buf);
+    }
+  }
+  book->Close();
+  delete book;
+}
+
 // A full-page SVG cover with page-break-after, followed by another spine item,
 // must yield exactly the cover page and the text page, with no empty page
 // between them (the </body> flush used to append the empty remainder).
@@ -1487,6 +1571,7 @@ int main() {
   TestUnclosedChapterTailLeavesNoBlankPage();
   TestPlateAfterShortDocumentTakesFreeScreen();
   TestBandPlateAfterShortDocumentTakesFreeScreen();
+  TestTocChapterStartsOnNewPage();
   TestEpubIndexMetadata();
   TestEpubIndexMissingFile();
   TestEpubIndexThenOpen();

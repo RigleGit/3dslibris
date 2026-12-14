@@ -12,6 +12,7 @@
 #include "book/book_xml_parser_style_utils.h"
 #include "book/page.h"
 #include "book/page_search_data.h"
+#include "formats/common/href_normalization.h"
 #include "shared/text_token_constants.h"
 #include "parse.h"
 #include "shared/debug_log.h"
@@ -190,18 +191,51 @@ void AdvanceParsedScreen(parsedata_t *p) {
   p->linebegan = false;
 }
 
+static void RegisterCarryAnchors(Book *book, SpreadCarry &carry) {
+  for (size_t i = 0; i < carry.anchors.size(); ++i)
+    book->AddChapterAnchor(carry.anchors[i].first, carry.anchors[i].second);
+  carry.anchors.clear();
+}
+
+void FlushSpreadCarryToBook(Book *book, SpreadCarry *carry, bool last_page) {
+  if (!book || !carry || !carry->pending)
+    return;
+  if (last_page)
+    RegisterCarryAnchors(book, *carry);
+  Page *page = book->AppendPage();
+  page->SetBuffer(carry->buf.data(), (int)carry->buf.size());
+  page->SetSearchEvents(carry->events);
+  carry->pending = false;
+  carry->second_screen_open = false;
+  carry->flushed_in_doc = true;
+  carry->buf.clear();
+  carry->events.clear();
+  // What was met while the page was held belongs to the page after it.
+  RegisterCarryAnchors(book, *carry);
+}
+
 void FlushSpreadCarry(parsedata_t *p) {
   if (!p || !p->book || !p->spread_carry || !p->spread_carry->pending)
     return;
-  SpreadCarry &carry = *p->spread_carry;
-  Page *page = p->book->AppendPage();
-  page->SetBuffer(carry.buf.data(), (int)carry.buf.size());
-  page->SetSearchEvents(carry.events);
-  carry.pending = false;
-  carry.second_screen_open = false;
-  carry.flushed_in_doc = true;
-  carry.buf.clear();
-  carry.events.clear();
+  FlushSpreadCarryToBook(p->book, p->spread_carry, false);
+}
+
+void RegisterAnchor(parsedata_t *p, const char *anchor_id) {
+  if (!p || !p->book || p->docpath.empty() || !anchor_id || !anchor_id[0])
+    return;
+  SpreadCarry *carry = p->spread_carry;
+  if (carry && carry->pending) {
+    if (!carry->toc_anchor_keys.empty() &&
+        carry->toc_anchor_keys.count(
+            href_normalization::BuildAnchorKey(p->docpath, anchor_id)))
+      FlushSpreadCarry(p);
+    else if (carry->anchors.size() < 8192) {
+      carry->anchors.push_back(std::make_pair(p->docpath, std::string(anchor_id)));
+      return;
+    } else
+      return;
+  }
+  p->book->AddChapterAnchor(p->docpath, anchor_id);
 }
 
 bool HoldPageForSpreadBreak(parsedata_t *p, bool barrier) {
@@ -265,6 +299,8 @@ bool MergeSpreadCarryOntoSecondScreen(parsedata_t *p) {
   carry.second_screen_open = false;
   carry.buf.clear();
   carry.events.clear();
+  // The merged page takes the held page's place.
+  RegisterCarryAnchors(p->book, carry);
   p->screen = 1;
   ClearPendingBlockSpacing(p);
   p->pen.x = p->ts->margin.left;

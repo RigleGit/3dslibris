@@ -10,6 +10,8 @@
 #pragma once
 
 struct parsedata_t;
+struct SpreadCarry;
+class Book;
 
 namespace book_xml_css_style_utils {
 struct MarginTopResult;
@@ -45,6 +47,16 @@ void AdvanceParsedScreen(parsedata_t *p);
 // that appends a page of the current document calls this first, so the held
 // page keeps its place ahead of the document's own pages.
 void FlushSpreadCarry(parsedata_t *p);
+
+// Same for owners of the carry that have no parser state (end of a spine).
+// Anchors held with the page are registered on the page that follows it, or
+// on the held page itself when nothing follows (\a last_page).
+void FlushSpreadCarryToBook(Book *book, SpreadCarry *carry, bool last_page);
+
+// Record an anchor of the current document: registered at once, or held with
+// the carry when a page is pending so it resolves to where the content lands.
+// A TOC fragment target first flushes the carry so its chapter opens a page.
+void RegisterAnchor(parsedata_t *p, const char *anchor_id);
 
 // Hold the current page, whose first screen has content, instead of appending
 // it, so a full-page image that comes next can take its free second screen.

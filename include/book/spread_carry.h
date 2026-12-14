@@ -11,7 +11,10 @@
 
 #include "book/page_search_data.h"
 
+#include <set>
 #include <stdint.h>
+#include <string>
+#include <utility>
 #include <vector>
 
 struct SpreadCarry {
@@ -25,6 +28,15 @@ struct SpreadCarry {
   bool second_screen_open;
   std::vector<uint32_t> buf;
   page_search::Events events;
+  //! Anchors (docpath, id) met while the page was held. Their content lands
+  //! on the page that follows the flush, or on the held page's index after a
+  //! merge, so they are registered once that is known.
+  std::vector<std::pair<std::string, std::string> > anchors;
+  //! Table-of-contents targets, filled by the owner of the spine loop and kept
+  //! across Clear(): documents (no fragment) and anchors (with fragment). A
+  //! chapter always starts on a new page, so a held page never merges into one.
+  std::set<std::string> toc_doc_keys;
+  std::set<std::string> toc_anchor_keys;
   SpreadCarry()
       : pending(false), flushed_in_doc(false), second_screen_open(false) {}
   void Clear() {
@@ -33,5 +45,6 @@ struct SpreadCarry {
     second_screen_open = false;
     buf.clear();
     events.clear();
+    anchors.clear();
   }
 };

@@ -311,7 +311,7 @@ void start(void *data, const char *el, const char **attr) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
       if (XmlNameEquals(attr[i], "id") || XmlNameEquals(attr[i], "name")) {
-        p->book->AddChapterAnchor(p->docpath, attr[i + 1]);
+        book_xml_screen_advance::RegisterAnchor(p, attr[i + 1]);
       }
     }
   }

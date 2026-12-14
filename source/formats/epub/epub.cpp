@@ -44,6 +44,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "book/book.h"
 #include "book/book_parse_deps.h"
 #include "book/book_xml.h"
+#include "book/book_xml_screen_advance.h"
+#include "formats/common/href_normalization.h"
 #include "shared/debug_log.h"
 #include "formats/common/epub_image_utils.h"
 #include "formats/common/book_error.h"
@@ -240,12 +242,50 @@ struct SpineCursor {
 };
 } // namespace
 
+// Chapters listed in the table of contents always open a new page, so the
+// spine loop must know them before the first document is parsed.
+static void LoadTocChapterTargets(unzFile uf, epub_data_t *parsedata,
+                                  const std::string &folder,
+                                  IStatusReporter *reporter,
+                                  epub_relayout_memo::TocMemo *toc_memo) {
+  parsedata->spread_carry.toc_doc_keys.clear();
+  parsedata->spread_carry.toc_anchor_keys.clear();
+  if (!epub_limits::kEnableRealTocResolve)
+    return;
+  std::vector<toc_entry_t> loaded;
+  const std::vector<toc_entry_t> *entries = &loaded;
+  if (toc_memo && toc_memo->loaded) {
+    entries = &toc_memo->entries;
+  } else {
+    LoadTocEntriesFromPackage(uf, *parsedata, folder, &loaded, reporter);
+    if (toc_memo) {
+      toc_memo->entries.swap(loaded);
+      toc_memo->loaded = true;
+      entries = &toc_memo->entries;
+    }
+  }
+  for (size_t i = 0; i < entries->size(); ++i) {
+    const std::string &href = (*entries)[i].href;
+    const size_t hash = href.find('#');
+    if (hash == std::string::npos) {
+      const std::string key = NormalizePath(href);
+      if (!key.empty())
+        parsedata->spread_carry.toc_doc_keys.insert(key);
+    } else {
+      const std::string key = href_normalization::NormalizeAnchorHrefKey(href);
+      if (!key.empty())
+        parsedata->spread_carry.toc_anchor_keys.insert(key);
+    }
+  }
+}
+
 static int ParseEpubSpineDocuments(
     unzFile uf, Book *book, epub_data_t *parsedata,
     const std::string &archive_path, const std::string &folder,
     const std::vector<std::string> &hrefs, const EpubDeps &deps,
     std::map<std::string, u16> *page_start_by_href,
-    epub_page_cache::StreamWriter *stream_writer, SpineCursor *resume
+    epub_page_cache::StreamWriter *stream_writer, SpineCursor *resume,
+    epub_relayout_memo::TocMemo *toc_memo
 #ifdef DSLIBRIS_DEBUG
     ,
     u64 *t_after_content
@@ -275,6 +315,7 @@ static int ParseEpubSpineDocuments(
     book->ClearChapterDocStartPages();
     book->ClearInlineImages();
     parsedata->spread_carry.Clear();
+    LoadTocChapterTargets(uf, parsedata, folder, reporter, toc_memo);
     page_start_by_href->clear();
     {
 #ifdef DSLIBRIS_DEBUG
@@ -323,6 +364,13 @@ static int ParseEpubSpineDocuments(
     if (LocateZipEntrySafe(uf, path, reporter, "SPINE", &zip_index)) {
       u16 chapter_start_page = book->GetPageCount();
       parsedata->spread_carry.flushed_in_doc = false;
+      // A chapter of the table of contents starts on a new page: the page held
+      // from the previous document is closed instead of lending its free
+      // screen to this document's opening plate.
+      if (parsedata->spread_carry.pending &&
+          parsedata->spread_carry.toc_doc_keys.count(path_key))
+        book_xml_screen_advance::FlushSpreadCarryToBook(
+            book, &parsedata->spread_carry, false);
       std::string chapter_label = BuildChapterLabel(path, chapter_num);
 #ifdef DSLIBRIS_DEBUG
       u64 t_doc_begin = osGetTime();
@@ -462,16 +510,16 @@ static int ParseEpubSpineDocuments(
   // follows now.
   if (parsedata->spread_carry.pending) {
     const u16 held_at = book->GetPageCount();
-    Page *page = book->AppendPage();
-    page->SetBuffer(parsedata->spread_carry.buf.data(),
-                    (int)parsedata->spread_carry.buf.size());
-    page->SetSearchEvents(parsedata->spread_carry.events);
+    book_xml_screen_advance::FlushSpreadCarryToBook(
+        book, &parsedata->spread_carry, true);
     parsedata->spread_carry.Clear();
     if (stream_writer && stream_writer->IsOpen() &&
         !stream_writer->FlushPages(book, held_at))
       rc = BOOK_ERR_CANCELLED;
   }
   work.done = true;
+  parsedata->spread_carry.toc_doc_keys.clear();
+  parsedata->spread_carry.toc_anchor_keys.clear();
   book->SetInlineImageProbeZip(NULL);
   if (work.inline_zip) {
     unzClose(work.inline_zip);
@@ -673,6 +721,7 @@ int epub(Book *book, std::string name, bool metadataonly) {
     return FinalizeEpubParse(uf, &parsedata, book, name, deps,
                              BOOK_ERR_CANCELLED, false);
   std::map<std::string, u16> page_start_by_href;
+  epub_relayout_memo::TocMemo toc_memo;
 
   epub_page_cache::StreamWriter stream_writer;
   // Avoid SD cache writes on the critical first-open path. The pages remain
@@ -682,7 +731,8 @@ int epub(Book *book, std::string name, bool metadataonly) {
 
   rc = ParseEpubSpineDocuments(uf, book, &parsedata, name, folder, hrefs, deps,
                                &page_start_by_href,
-                               use_stream ? &stream_writer : NULL, NULL
+                               use_stream ? &stream_writer : NULL, NULL,
+                               &toc_memo
 #ifdef DSLIBRIS_DEBUG
                                ,
                                &t_after_content
@@ -728,7 +778,7 @@ int epub(Book *book, std::string name, bool metadataonly) {
 
 
   ResolveEpubTocFromPackageData(uf, book, parsedata, folder, page_start_by_href,
-                                reporter);
+                                reporter, &toc_memo);
   if (open_cancel_poll::Poll(book, reporter, "epub-toc-finalize")) {
     stream_writer.Abort();
     return FinalizeEpubParse(uf, &parsedata, book, name, deps,
@@ -1263,7 +1313,8 @@ Preparation::Result Preparation::Step() {
     const u64 begin = osGetTime();
     const int rc =
         ParseEpubSpineDocuments(s.zip, s.book, &s.data, s.source, s.folder,
-                                s.hrefs, s.deps, &s.page_starts, NULL, &s.spine
+                                s.hrefs, s.deps, &s.page_starts, NULL, &s.spine,
+                                &s.toc_memo
 #ifdef DSLIBRIS_DEBUG
                                 ,
                                 NULL
