@@ -43,6 +43,8 @@ std::string GetPrefsFile() { return prefs_path; }
 std::string GetPrefsTempFile() { return prefs_path + ".tmp"; }
 std::string GetPrefsSpareFile() { return prefs_path + ".old"; }
 std::string GetPrefsBackupFile() { return prefs_path + ".bak"; }
+std::string GetPrefsCorruptFile() { return prefs_path + ".corrupt"; }
+std::string GetPrefsBackupCorruptFile() { return prefs_path + ".bak.corrupt"; }
 }
 // Host collaborators only store values or record external requests. XML,
 // persistence, migration and restoration policy execute the actual Prefs code.
@@ -406,6 +408,7 @@ static void CleanPrefsFiles() {
   const std::string main=paths::GetPrefsFile();
   remove(main.c_str()); remove((main + ".tmp").c_str());
   remove((main + ".old").c_str()); remove((main + ".bak").c_str());
+  remove((main + ".corrupt").c_str()); remove((main + ".bak.corrupt").c_str());
 }
 static void WriteRaw(const std::string &path, const std::string &xml) {
   FILE *f=fopen(path.c_str(), "wb"); assert(f);
@@ -459,20 +462,48 @@ static void TestCorruptMainRecovery() {
   assert(ok_prefs.Write() == 0);
   assert(ReadFile(paths::GetPrefsBackupFile()) == main_xml);
 
-  // Both copies unreadable: refuse to overwrite them, and do not retry in a loop.
+  // Both copies unreadable: start from defaults, but move the damaged copies
+  // to their .corrupt names (replacing older ones) before writing.
   CleanPrefsFiles();
   const std::string bad_main="<dslibris><font></dslibris>", bad_bak="<dslibris><option";
   WriteXml(bad_main); WriteRaw(paths::GetPrefsBackupFile(), bad_bak);
-  App bad; bad.ts.reset(new Text()); Prefs blocked(&bad);
-  assert(blocked.Read() != 0);
-  assert(blocked.Write() != 0);
-  blocked.RequestWrite(); now=100000; assert(blocked.FlushPendingWrite());
-  assert(!blocked.FlushPendingWrite(true));
-  assert(ReadCurrent() == bad_main && ReadFile(paths::GetPrefsBackupFile()) == bad_bak);
-  assert(!Exists(paths::GetPrefsTempFile()) && !Exists(paths::GetPrefsSpareFile()));
-  // A later successful read lifts the block.
-  WriteXml(main_xml);
-  assert(blocked.Read() == 0 && blocked.Write() == 0);
+  WriteRaw(paths::GetPrefsCorruptFile(), "older");
+  App bad; bad.ts.reset(new Text()); Prefs damaged(&bad);
+  assert(damaged.Read() != 0);
+  assert(damaged.Write() == 0);
+  assert(ReadFile(paths::GetPrefsCorruptFile()) == bad_main);
+  assert(ReadFile(paths::GetPrefsBackupCorruptFile()) == bad_bak);
+  assert(!Exists(paths::GetPrefsBackupFile()));
+  App reread; reread.ts.reset(new Text()); Prefs after(&reread);
+  assert(after.Read() == 0);
+  // Saving keeps working afterwards and the set-aside copies stay put.
+  damaged.swapshoulder=true; assert(damaged.Write() == 0);
+  assert(ReadFile(paths::GetPrefsCorruptFile()) == bad_main);
+  assert(ReadFile(paths::GetPrefsBackupCorruptFile()) == bad_bak);
+
+  // Only the backup exists and it is damaged: it is moved aside as well.
+  CleanPrefsFiles();
+  WriteRaw(paths::GetPrefsBackupFile(), bad_bak);
+  App lone; lone.ts.reset(new Text()); Prefs lone_prefs(&lone);
+  assert(lone_prefs.Read() != 0);
+  assert(lone_prefs.Write() == 0);
+  assert(ReadFile(paths::GetPrefsBackupCorruptFile()) == bad_bak);
+  assert(!Exists(paths::GetPrefsCorruptFile()));
+
+  // If a damaged copy cannot be moved aside, nothing overwrites it and the
+  // write stays pending.
+  CleanPrefsFiles();
+  WriteXml(bad_main); WriteRaw(paths::GetPrefsBackupFile(), bad_bak);
+  const std::string stuck=paths::GetPrefsCorruptFile();
+  assert(mkdir(stuck.c_str(), 0700) == 0);
+  WriteRaw(stuck + "/keep", "x");
+  App jam; jam.ts.reset(new Text()); Prefs jammed(&jam);
+  assert(jammed.Read() != 0);
+  assert(jammed.Write() != 0);
+  assert(ReadCurrent() == bad_main);
+  remove((stuck + "/keep").c_str()); rmdir(stuck.c_str());
+  now=200000; assert(jammed.FlushPendingWrite());
+  assert(ReadFile(paths::GetPrefsCorruptFile()) == bad_main);
   CleanPrefsFiles();
   puts("PASS: corrupt main falls back to backup without losing it");
 }

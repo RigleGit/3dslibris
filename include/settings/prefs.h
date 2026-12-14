@@ -88,8 +88,10 @@ private:
   bool write_pending;
   // Main file was invalid and the backup was loaded instead.
   bool main_corrupt_;
-  // Neither copy was readable; saving would overwrite them.
-  bool write_blocked_;
+  // Neither copy was readable: the next write first moves the damaged
+  // copies to their .corrupt names instead of overwriting them.
+  bool main_quarantine_;
+  bool backup_quarantine_;
   // Bytes of the last successfully committed prefs file (identical writes skip).
   std::string last_committed;
   bool have_last_committed;

@@ -434,6 +434,14 @@ static std::string XmlEscapeAttr(const char *value) {
 
 } // namespace
 
+// Renames an unparseable prefs copy to its .corrupt name, replacing an older
+// one (rename does not overwrite on the SD card).
+static bool MoveAside(const std::string &path, const std::string &aside) {
+  if (remove(aside.c_str()) != 0 && errno != ENOENT)
+    return false;
+  return rename(path.c_str(), aside.c_str()) == 0 || errno == ENOENT;
+}
+
 Prefs::Prefs(App *_app) {
   app = _app ? _app : App::GetInstance();
   Init();
@@ -482,7 +490,8 @@ int Prefs::Read() {
   const int main_error = probe_error;
   const char *source_path = main_path.c_str();
   main_corrupt_ = false;
-  write_blocked_ = false;
+  main_quarantine_ = false;
+  backup_quarantine_ = false;
   font_dir_pref.clear();
   book_dir_pref.clear();
   if (main_state != kValid) {
@@ -493,8 +502,10 @@ int Prefs::Read() {
       // without rotating the good backup out of the way.
       main_corrupt_ = main_state == kUnreadable;
     } else {
-      // Fresh install: nothing on disk, nothing to protect.
-      write_blocked_ = !(main_state == kMissing && backup_state == kMissing);
+      // Nothing usable: start from defaults, but keep the damaged copies
+      // under their .corrupt names rather than overwrite them.
+      main_quarantine_ = main_state == kUnreadable;
+      backup_quarantine_ = backup_state == kUnreadable;
       return main_state == kMissing ? probe_error : main_error;
     }
   }
@@ -727,11 +738,6 @@ static void Appendf(std::string *out, const char *fmt, ...) {
 
 int Prefs::Write() {
   const uint64_t write_start = osGetTime();
-  if (write_blocked_) {
-    // Neither copy could be read; writing defaults would destroy them.
-    write_pending = false;
-    return 255;
-  }
   // Failed writes remain pending, but retries must not stall every frame.
   write_pending = true;
   write_due_ms = write_start + 5000;
@@ -976,9 +982,19 @@ int Prefs::Write() {
     skipped = true;
   } else {
     const uint64_t commit_begin = osGetTime();
-    // Dropping the invalid main file makes CommitBytes keep the good backup.
-    if (main_corrupt_ && remove(paths::GetPrefsFile().c_str()) != 0 &&
-        errno != ENOENT) {
+    // Damaged copies are moved aside before anything replaces them.
+    if (main_quarantine_ &&
+        MoveAside(paths::GetPrefsFile(), paths::GetPrefsCorruptFile()))
+      main_quarantine_ = false;
+    if (backup_quarantine_ &&
+        MoveAside(paths::GetPrefsBackupFile(),
+                  paths::GetPrefsBackupCorruptFile()))
+      backup_quarantine_ = false;
+    if (main_quarantine_ || backup_quarantine_) {
+      ok = false;
+    } else if (main_corrupt_ && remove(paths::GetPrefsFile().c_str()) != 0 &&
+               errno != ENOENT) {
+      // Dropping the invalid main file makes CommitBytes keep the good backup.
       ok = false;
     } else {
       ok = prefs_file_utils::CommitBytes(
@@ -1025,7 +1041,8 @@ void Prefs::Init() {
   font_dir_pref.clear();
   book_dir_pref.clear();
   main_corrupt_ = false;
-  write_blocked_ = false;
+  main_quarantine_ = false;
+  backup_quarantine_ = false;
   write_pending = false;
   have_last_committed = false;
   last_committed.clear();

@@ -208,6 +208,18 @@ inline const std::string &GetPrefsSpareFile() {
   return path;
 }
 
+// Unparseable prefs copies are moved aside here before a fresh file is
+// written, so a damaged file can still be inspected or recovered by hand.
+inline const std::string &GetPrefsCorruptFile() {
+  static const std::string path = GetPrefsFile() + ".corrupt";
+  return path;
+}
+
+inline const std::string &GetPrefsBackupCorruptFile() {
+  static const std::string path = GetPrefsBackupFile() + ".corrupt";
+  return path;
+}
+
 // Reading statistics (binary, see include/stats/reading_stats.h).
 inline const std::string &GetReadingStatsFile() {
   static const std::string path = GetSdmcBase() + "/reading_stats.bin";
