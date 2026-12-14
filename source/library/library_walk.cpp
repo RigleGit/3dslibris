@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <cerrno>
 #include <deque>
+#include <unordered_set>
 #include <new>
 #include <sys/stat.h>
 #include <vector>
@@ -80,53 +81,96 @@ struct Directory {
   }
 };
 struct Pending {std::string path,name;size_t depth;};
+const size_t kVetEntriesPerStep=16;
 }
-// Plain opendir/readdir: no SD archive is opened per folder, and names are
-// rejected by extension before any path is built or stat is spent.
-bool ContainsBook(const std::string &root,size_t depth) {
+// Resumable search for a supported book below one folder. Plain
+// opendir/readdir: no SD archive is opened per folder, and names are rejected
+// by extension before any path is built or stat is spent. Step() reads at most
+// `budget` entries, so a caller can interleave other work between calls.
+namespace {
+struct Vetter {
+  enum Result {More,Found,NotFound};
   struct Level {std::string path;size_t depth;};
   std::vector<Level> stack;
-  stack.push_back({root,depth});
-  while(!stack.empty()) {
-    const Level current=stack.back();stack.pop_back();
-    DIR *dp=opendir(current.path.c_str());
-    if(!dp) continue;
-    // Direct files first; subfolders are only visited once this one is closed.
-    std::vector<std::string> subfolders;
-    bool found=false;
-    while(dirent *ent=readdir(dp)) {
-      if(ent->d_name[0]=='.') continue;
-      bool directory=ent->d_type==DT_DIR;
-      if(!directory) {
-        if(!app_flow_utils::ShouldIndexBookFilename(ent->d_name) ||
-           app_flow_utils::DetectBookFormat(ent->d_name)==FORMAT_UNDEF) {
-          if(ent->d_type!=DT_UNKNOWN) continue;
-        } else if(ent->d_type==DT_REG) {found=true;break;}
-        if(ent->d_type!=DT_UNKNOWN && ent->d_type!=DT_LNK) continue;
-        struct stat st;
-        // lstat keeps links out, as in the cursor; no recursion through symlinks.
-        if(lstat((current.path+"/"+ent->d_name).c_str(),&st)) continue;
-        directory=S_ISDIR(st.st_mode);
-        if(!directory) {
-          if(S_ISREG(st.st_mode) && app_flow_utils::ShouldIndexBookFilename(ent->d_name) &&
-             app_flow_utils::DetectBookFormat(ent->d_name)!=FORMAT_UNDEF) {found=true;break;}
-          continue;
-        }
-      }
-      if(current.depth<kMaxFolderDepth) subfolders.push_back(ent->d_name);
-    }
-    closedir(dp);
-    if(found) return true;
-    for(size_t i=subfolders.size();i-->0;)
-      stack.push_back({current.path+"/"+subfolders[i],current.depth+1});
+  DIR *dp=nullptr;
+  Level current;
+  std::vector<std::string> subfolders;
+  std::string root,found_path;
+  ~Vetter() {Close();}
+  void Start(const std::string &path,size_t depth) {
+    Close();root=path;stack.push_back({path,depth});
   }
-  return false;
+  void Close() {
+    if(dp) {closedir(dp);dp=nullptr;}
+    stack.clear();subfolders.clear();
+  }
+  // budget==0 runs to completion. Unreadable folders are counted in errors.
+  Result Step(size_t budget,size_t *errors) {
+    size_t used=0;
+    while(true) {
+      if(!dp) {
+        if(stack.empty()) return NotFound;
+        current=stack.back();stack.pop_back();
+        dp=opendir(current.path.c_str());
+        if(!dp) {if(errors) ++*errors;continue;}
+        subfolders.clear();
+      }
+      // Direct files first; subfolders are only visited once this one is closed.
+      while(!budget || used<budget) {
+        ++used;
+        dirent *ent=readdir(dp);
+        if(!ent) {
+          closedir(dp);dp=nullptr;
+          for(size_t i=subfolders.size();i-->0;)
+            stack.push_back({current.path+"/"+subfolders[i],current.depth+1});
+          break;
+        }
+        if(ent->d_name[0]=='.') continue;
+        bool directory=ent->d_type==DT_DIR;
+        if(!directory) {
+          if(!app_flow_utils::ShouldIndexBookFilename(ent->d_name) ||
+             app_flow_utils::DetectBookFormat(ent->d_name)==FORMAT_UNDEF) {
+            if(ent->d_type!=DT_UNKNOWN) continue;
+          } else if(ent->d_type==DT_REG) return Hit();
+          if(ent->d_type!=DT_UNKNOWN && ent->d_type!=DT_LNK) continue;
+          struct stat st;
+          // lstat keeps links out, as in the cursor; no recursion through symlinks.
+          if(lstat((current.path+"/"+ent->d_name).c_str(),&st)) continue;
+          directory=S_ISDIR(st.st_mode);
+          if(!directory) {
+            if(S_ISREG(st.st_mode) && app_flow_utils::ShouldIndexBookFilename(ent->d_name) &&
+               app_flow_utils::DetectBookFormat(ent->d_name)!=FORMAT_UNDEF) return Hit();
+            continue;
+          }
+        }
+        if(current.depth<kMaxFolderDepth) subfolders.push_back(ent->d_name);
+      }
+      if(dp) return More;
+    }
+  }
+  Result Hit() {found_path=current.path;Close();return Found;}
+  // After Found: every folder from just below the start down to the book's
+  // folder holds a book, so vetting them later can be answered from memory.
+  void RecordChain(std::unordered_set<std::string> *known) const {
+    for(size_t at=root.size();at<found_path.size();) {
+      at=found_path.find('/',at+1);
+      known->insert(found_path.substr(0,at==std::string::npos ? found_path.size() : at));
+      if(at==std::string::npos) break;
+    }
+  }
+};
+} // namespace
+bool ContainsBook(const std::string &root,size_t depth) {
+  Vetter vet;vet.Start(root,depth);
+  return vet.Step(0,nullptr)==Vetter::Found;
 }
 struct Cursor::State {
   RootSource roots=nullptr;void *context=nullptr;
   size_t index=0,errors=0,depth=1;bool children=false;
   std::deque<Pending> pending;
   Directory directory;
+  Vetter vet;Pending target;bool vetting=false;
+  std::unordered_set<std::string> known; // Folders already proven to hold a book.
 };
 Cursor::Cursor():state_(new(std::nothrow) State) {}
 Cursor::~Cursor() {}
@@ -135,7 +179,11 @@ bool Cursor::Start(RootSource roots,void *context,bool children) {
   state_->roots=roots;state_->context=context;state_->children=children;
   state_->index=state_->errors=0;state_->depth=1;return true;
 }
-void Cursor::Close() {if(state_) {state_->directory.Close();state_->pending.clear();state_->roots=nullptr;}}
+void Cursor::Close() {
+  if(!state_) return;
+  state_->directory.Close();state_->pending.clear();state_->roots=nullptr;
+  state_->vet.Close();state_->vetting=false;state_->known.clear();
+}
 size_t Cursor::Errors() const {return state_ ? state_->errors : 0;}
 Step Cursor::Next(Entry *entry) {
   if(!state_ || !state_->roots || !entry) return Step::End;
@@ -149,10 +197,23 @@ Step Cursor::Next(Entry *entry) {
         s.pending.push_back({entry->path,entry->name,s.depth+1});
       return Step::Skip;
     }
-  } else if(!s.pending.empty()) {
+  } else if(s.vetting || !s.pending.empty()) {
     // Previous directory is closed: vet the next nested folder, then open it.
-    const Pending next=s.pending.front();s.pending.pop_front();
-    if(!ContainsBook(next.path,next.depth)) return Step::Skip;
+    // Vetting is resumable: a few entries per call, Skip until it is decided.
+    if(!s.vetting) {
+      s.target=s.pending.front();s.pending.pop_front();
+      if(s.known.erase(s.target.path)==0) {
+        s.vet.Start(s.target.path,s.target.depth);s.vetting=true;
+      }
+    }
+    if(s.vetting) {
+      const Vetter::Result result=s.vet.Step(kVetEntriesPerStep,&s.errors);
+      if(result==Vetter::More) return Step::Skip;
+      s.vetting=false;
+      if(result==Vetter::NotFound) return Step::Skip;
+      s.vet.RecordChain(&s.known);
+    }
+    const Pending next=s.target;
     entry->path=next.path;entry->name=next.name;entry->directory=true;s.depth=next.depth;
     if(!s.directory.Open(entry->path)) ++s.errors;
     return Step::Item;
