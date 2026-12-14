@@ -83,6 +83,10 @@ public:
 private:
   App *app;
   bool write_pending;
+  // Main file was invalid and the backup was loaded instead.
+  bool main_corrupt_;
+  // Neither copy was readable; saving would overwrite them.
+  bool write_blocked_;
   // Bytes of the last successfully committed prefs file (identical writes skip).
   std::string last_committed;
   bool have_last_committed;

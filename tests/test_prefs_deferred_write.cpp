@@ -236,6 +236,8 @@ static void TestReadContracts() {
   assert(!prefs.ApplyPendingCurrentBookRestore());
   app.restore_result=&book; assert(!prefs.ApplyPendingCurrentBookRestore());
   // Real stream parser rejects malformed input; absent main file uses backup.
+  // Without a usable backup the parse failure is reported.
+  remove(paths::GetPrefsBackupFile().c_str());
   WriteXml("<dslibris><font></dslibris>"); assert(prefs.Read() != 0);
   WriteXml("<dslibris><option time24h=\"0\"/></dslibris>");
   assert(rename(paths::GetPrefsFile().c_str(), paths::GetPrefsBackupFile().c_str()) == 0);
@@ -364,10 +366,11 @@ static void TestParagraphPreferenceContracts() {
   assert(prefs.Read() == 0 && app.reader_layout.paragraph_spacing == 4);
   assert(app.reader_layout.line_spacing == 16 && app.ts->linespacing == 16);
   assert(app.reader_layout.publisher_block_margins && app.reader_layout.publisher_horizontal_margins);
-  // Read has always applied completed tags even if a later XML tag is broken.
+  // A broken file is validated first: none of its completed tags are applied.
+  remove(paths::GetPrefsBackupFile().c_str());
   WriteXml("<dslibris><paragraph spacing=\"9\" lineSpacing=\"8\"/><broken></dslibris>");
-  assert(prefs.Read() != 0 && app.reader_layout.paragraph_spacing == 9);
-  assert(app.reader_layout.line_spacing == 8 && app.ts->linespacing == 8);
+  assert(prefs.Read() != 0 && app.reader_layout.paragraph_spacing == 4);
+  assert(app.reader_layout.line_spacing == 16 && app.ts->linespacing == 16);
   // Global alignment mode: 0 editorial, 1 left, 2 justify; junk means editorial.
   for (int mode = 0; mode < 3; ++mode) {
     WriteXml(std::string("<dslibris><paragraph textAlign=\"") + std::to_string(mode) + "\"/></dslibris>");
@@ -399,6 +402,80 @@ static void TestParagraphPreferenceContracts() {
   puts("PASS: paragraph defaults, byte conversion, limits, legacy migration and save/read");
 }
 
+static void CleanPrefsFiles() {
+  const std::string main=paths::GetPrefsFile();
+  remove(main.c_str()); remove((main + ".tmp").c_str());
+  remove((main + ".old").c_str()); remove((main + ".bak").c_str());
+}
+static void WriteRaw(const std::string &path, const std::string &xml) {
+  FILE *f=fopen(path.c_str(), "wb"); assert(f);
+  assert(fwrite(xml.data(), 1, xml.size(), f) == xml.size() && fclose(f) == 0);
+}
+static bool Exists(const std::string &path) { return access(path.c_str(), F_OK) == 0; }
+static void TestCorruptMainRecovery() {
+  CleanPrefsFiles();
+  // A good file produced by the real writer: book at page 83.
+  App source; source.ts.reset(new Text()); Prefs writer(&source);
+  Book saved; saved.folder="books"; saved.filename="novel.epub"; saved.position=82;
+  source.books={&saved}; source.current=&saved;
+  assert(writer.Write() == 0);
+  const std::string good=ReadCurrent();
+  CleanPrefsFiles();
+  WriteRaw(paths::GetPrefsBackupFile(), good);
+  const std::string truncated=
+      "<dslibris format=\"2\">\n<option swapshoulder=\"1\" time24h=\"0\" />\n<font size=\"20\"";
+  WriteXml(truncated);
+
+  App app; app.ts.reset(new Text()); Book book; book.folder="books"; book.filename="novel.epub";
+  app.books={&book}; Prefs prefs(&app);
+  assert(prefs.Read() == 0);
+  assert(prefs.time24h && !prefs.swapshoulder);  // partial main must not leak
+  assert(app.reader_layout.font_size == 12);
+  prefs.ApplySavedBookState(&book);
+  assert(book.position == 82);
+  assert(prefs.Write() == 0);
+  assert(ReadFile(paths::GetPrefsBackupFile()) == good);  // .bak survives the write
+  App again; again.ts.reset(new Text()); Prefs fresh(&again);
+  assert(fresh.Read() == 0);
+  Book later; later.folder="books"; later.filename="novel.epub";
+  fresh.ApplySavedBookState(&later);
+  assert(later.position == 82);
+  // A second write keeps the main file valid and does not touch .bak again.
+  prefs.swapshoulder=true; assert(prefs.Write() == 0);
+  assert(ReadFile(paths::GetPrefsBackupFile()) != truncated);
+
+  // First boot: nothing on disk, nothing to protect, writes normally.
+  CleanPrefsFiles();
+  App boot; boot.ts.reset(new Text()); Prefs first(&boot);
+  assert(first.Read() == 255);
+  assert(first.Write() == 0 && Exists(paths::GetPrefsFile()));
+
+  // Valid main plus valid backup keeps the ordinary rotation.
+  const std::string main_xml="<dslibris><option time24h=\"0\"/></dslibris>";
+  CleanPrefsFiles();
+  WriteXml(main_xml); WriteRaw(paths::GetPrefsBackupFile(), good);
+  App ok_app; ok_app.ts.reset(new Text()); Prefs ok_prefs(&ok_app);
+  assert(ok_prefs.Read() == 0 && !ok_prefs.time24h);
+  assert(ok_prefs.Write() == 0);
+  assert(ReadFile(paths::GetPrefsBackupFile()) == main_xml);
+
+  // Both copies unreadable: refuse to overwrite them, and do not retry in a loop.
+  CleanPrefsFiles();
+  const std::string bad_main="<dslibris><font></dslibris>", bad_bak="<dslibris><option";
+  WriteXml(bad_main); WriteRaw(paths::GetPrefsBackupFile(), bad_bak);
+  App bad; bad.ts.reset(new Text()); Prefs blocked(&bad);
+  assert(blocked.Read() != 0);
+  assert(blocked.Write() != 0);
+  blocked.RequestWrite(); now=100000; assert(blocked.FlushPendingWrite());
+  assert(!blocked.FlushPendingWrite(true));
+  assert(ReadCurrent() == bad_main && ReadFile(paths::GetPrefsBackupFile()) == bad_bak);
+  assert(!Exists(paths::GetPrefsTempFile()) && !Exists(paths::GetPrefsSpareFile()));
+  // A later successful read lifts the block.
+  WriteXml(main_xml);
+  assert(blocked.Read() == 0 && blocked.Write() == 0);
+  CleanPrefsFiles();
+  puts("PASS: corrupt main falls back to backup without losing it");
+}
 int main() {
   const char *dir=getenv("PREFS_TEST_DIR"); assert(dir);
   paths::prefs_path=std::string(dir) + "/prefs.xml";
@@ -535,5 +612,6 @@ int main() {
   TestControlSchemeOption();
   TestScreenIdleOptions();
   TestParagraphPreferenceContracts();
+  TestCorruptMainRecovery();
   puts("PASS: real preference save/read/restart, retry, migration and folder restoration");
 }

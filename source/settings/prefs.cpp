@@ -13,6 +13,7 @@
 
 #include "settings/prefs.h"
 #include "settings/prefs_file_utils.h"
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 
@@ -445,18 +446,57 @@ int Prefs::Read() {
   last_opened_by_book_key.clear();
   saved_state_by_book_key.clear();
 
-  FILE *fp = prefs_file_utils::OpenForRead(paths::GetPrefsFile(),
-                                          paths::GetPrefsBackupFile());
-  if (!fp) {
-    err = 255;
-    return err;
-  }
+  const std::string main_path = paths::GetPrefsFile();
+  const std::string backup_path = paths::GetPrefsBackupFile();
+  enum { kValid, kMissing, kUnreadable };
+  // Validate a whole file before any attribute reaches the application.
+  // A truncated main file must not leave partial state behind.
+  int probe_error = 0;
+  auto Probe = [&](const std::string &path) -> int {
+    FILE *probe = fopen(path.c_str(), "rb");
+    if (!probe) {
+      probe_error = 255;
+      return errno == ENOENT ? kMissing : kUnreadable;
+    }
+    xml_parse_utils::XmlParserOptions check;
+    check.unknown_encoding = xml::book::unknown;
+    xml_parse_utils::XmlParseResult checked =
+        xml_parse_utils::ParseXmlFileStream(probe, check, PARSEBUFSIZE);
+    const bool read_failed = ferror(probe) != 0;
+    fclose(probe);
+    if (!checked.ok || read_failed) {
+      probe_error = checked.ok ? 255 : (int)checked.error_code;
+      return kUnreadable;
+    }
+    return kValid;
+  };
 
   std::unique_ptr<parsedata_t> pdata_owner(new (std::nothrow) parsedata_t);
-  if (!pdata_owner) {
-    fclose(fp);
+  if (!pdata_owner)
     return XML_ERROR_NO_MEMORY;
+
+  const int main_state = Probe(main_path);
+  const int main_error = probe_error;
+  const char *source_path = main_path.c_str();
+  main_corrupt_ = false;
+  write_blocked_ = false;
+  if (main_state != kValid) {
+    const int backup_state = Probe(backup_path);
+    if (backup_state == kValid) {
+      source_path = backup_path.c_str();
+      // A readable but invalid main file is replaced on the next write
+      // without rotating the good backup out of the way.
+      main_corrupt_ = main_state == kUnreadable;
+    } else {
+      // Fresh install: nothing on disk, nothing to protect.
+      write_blocked_ = !(main_state == kMissing && backup_state == kMissing);
+      return main_state == kMissing ? probe_error : main_error;
+    }
   }
+  FILE *fp = fopen(source_path, "rb");
+  if (!fp)
+    return 255;
+
   parsedata_t &pdata = *pdata_owner;
   parse_init(&pdata);
   pdata.prefs = this;
@@ -682,6 +722,11 @@ static void Appendf(std::string *out, const char *fmt, ...) {
 
 int Prefs::Write() {
   const uint64_t write_start = osGetTime();
+  if (write_blocked_) {
+    // Neither copy could be read; writing defaults would destroy them.
+    write_pending = false;
+    return 255;
+  }
   // Failed writes remain pending, but retries must not stall every frame.
   write_pending = true;
   write_due_ms = write_start + 5000;
@@ -916,12 +961,19 @@ int Prefs::Write() {
     skipped = true;
   } else {
     const uint64_t commit_begin = osGetTime();
-    ok = prefs_file_utils::CommitBytes(
-        out.data(), out.size(), paths::GetPrefsFile(),
-        paths::GetPrefsTempFile(), paths::GetPrefsSpareFile(),
-        paths::GetPrefsBackupFile());
+    // Dropping the invalid main file makes CommitBytes keep the good backup.
+    if (main_corrupt_ && remove(paths::GetPrefsFile().c_str()) != 0 &&
+        errno != ENOENT) {
+      ok = false;
+    } else {
+      ok = prefs_file_utils::CommitBytes(
+          out.data(), out.size(), paths::GetPrefsFile(),
+          paths::GetPrefsTempFile(), paths::GetPrefsSpareFile(),
+          paths::GetPrefsBackupFile());
+    }
     sd_space_monitor::NoteWrite(osGetTime() - commit_begin);
     if (ok) {
+      main_corrupt_ = false;
       last_committed.swap(out);
       have_last_committed = true;
     }
@@ -955,6 +1007,8 @@ int Prefs::Write() {
 }
 
 void Prefs::Init() {
+  main_corrupt_ = false;
+  write_blocked_ = false;
   write_pending = false;
   have_last_committed = false;
   last_committed.clear();
