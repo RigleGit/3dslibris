@@ -558,7 +558,11 @@ int epub(Book *book, std::string name, bool metadataonly) {
     // The metadata cache supplies fields not stored in .epc (author, language,
     // etc.). A complete page/TOC hit needs no ZIP or package XML at all.
     const bool have_metadata = book->TryLoadMetadataFromCache();
-    cache_loaded = epub_page_cache::TryLoad(book, name.c_str(),
+    // Hyphenation on with no known language names the hyphenation-off entry;
+    // wait for the manifest language instead of reusing those pages.
+    const bool key_known = have_metadata || !book->GetHyphenationEnabled() ||
+                           !book->GetLanguage().empty();
+    cache_loaded = key_known && epub_page_cache::TryLoad(book, name.c_str(),
                                 deps.ts ? (int)deps.ts->GetPixelSize() : 0,
                                 deps.ts ? (int)deps.ts->linespacing : 0,
                                 deps.paragraph_spacing, deps.paragraph_indent,
@@ -799,6 +803,9 @@ struct Preparation::State {
   } phase;
   Result result;
   bool cached, metadata, legacy, persistence_failed, writer_open, migration;
+  // Hyphenation is on but the language is still unknown, so the cache key
+  // cannot be final until the package supplies it.
+  bool key_pending = false;
   unsigned before;
   std::vector<unsigned> ranges;
   size_t range, residency_budget;
@@ -945,6 +952,14 @@ struct Preparation::State {
     epub_relayout_memo::Slot() = m;
     epub_relayout_memo::SlotBytes() = bytes;
   }
+  void ComputePath() {
+    const auto &l = deps.layout;
+    const auto params = page_cache_utils::BuildLayoutParams(
+        source.c_str(), l.pixel_size, l.linespacing, deps.paragraph_spacing,
+        deps.paragraph_indent, deps.orientation, l.margin_left, l.margin_right,
+        l.margin_top, l.margin_bottom, l.regular_font_path.c_str());
+    path = epub_page_cache::CachePath(book, source.c_str(), params);
+  }
   bool StartWriter() {
     writer_open = writer.Begin(book, path);
     if (!writer_open) {
@@ -1007,18 +1022,20 @@ bool Preparation::Begin(Book *book, const std::string &source,
     }
   }
   s.deps = BuildEpubDeps(book);
-  const auto &l = s.deps.layout;
-  const auto params = page_cache_utils::BuildLayoutParams(
-      source.c_str(), l.pixel_size, l.linespacing, s.deps.paragraph_spacing,
-      s.deps.paragraph_indent, s.deps.orientation, l.margin_left,
-      l.margin_right, l.margin_top, l.margin_bottom,
-      l.regular_font_path.c_str());
-  s.path = epub_page_cache::CachePath(book, source.c_str(), params);
+  // The language decides the hyphenation part of the key: load the metadata
+  // first, and without a language do not look up (or name) a final entry.
+  s.metadata = book->TryLoadMetadataFromCache();
+  s.key_pending = !s.metadata && book->GetHyphenationEnabled() &&
+                  book->GetLanguage().empty();
+  s.ComputePath();
   mkdir(paths::GetCacheBaseDir().c_str(), 0777);
   const size_t slash = s.path.find_last_of('/');
   if (slash != std::string::npos)
     mkdir(s.path.substr(0, slash).c_str(), 0777);
-  s.metadata = book->TryLoadMetadataFromCache();
+  if (s.key_pending) {
+    s.phase = State::Package;
+    return true;
+  }
   FILE *fp = fopen(s.path.c_str(), "rb");
   bool indexed = false;
   if (fp) {
@@ -1214,6 +1231,8 @@ Preparation::Result Preparation::Step() {
       s.hrefs = BuildEpubSpineDocumentList(s.data);
       if (s.identity.Valid())
         epub_relayout_memo::ActiveImages() = &s.images;
+      if (s.key_pending)
+        s.ComputePath(); // the manifest language is known now
       s.StartWriter();
       s.phase = State::Spine;
     }

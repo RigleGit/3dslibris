@@ -289,4 +289,27 @@ with zipfile.ZipFile(sys.argv[1], 'w', compression=zipfile.ZIP_DEFLATED) as out:
         out.writestr('OEBPS/%s.xhtml' % n, docs[n])
 PYUNCLOSED
 
+# English paragraph for hyphenation-cache-key checks, plus a cwd where the
+# project's en-us dictionary resolves through the SD-relative hyph path.
+export TEST_EPUB_HYPHEN_PATH="$TEST_OUTDIR/hyphen-key.epub"
+export TEST_HYPH_CWD="$TEST_OUTDIR/hyph-cwd"
+mkdir -p "$TEST_HYPH_CWD/sdmc:/3ds/3dslibris"
+ln -sfn "$TEST_ROOT/sdmc/3ds/3dslibris/hyph" "$TEST_HYPH_CWD/sdmc:/3ds/3dslibris/hyph"
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_HYPHEN_PATH" <<'PYHYPH'
+import sys
+import zipfile
+words = ('Understanding international communication requires considerable '
+         'organizational responsibility and extraordinary professional '
+         'determination throughout every administrative environment. ')
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as out:
+    for info in src.infolist():
+        data = src.read(info.filename)
+        if info.filename == 'OEBPS/chapter1.xhtml':
+            text = data.decode('utf-8')
+            assert '</body>' in text
+            text = text.replace('</body>', '<p>' + words * 6 + '</p></body>')
+            data = text.encode('utf-8')
+        out.writestr(info, data)
+PYHYPH
+
 "$TEST_OUTDIR/test_epub_parser_integration"

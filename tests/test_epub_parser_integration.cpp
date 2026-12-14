@@ -1230,8 +1230,145 @@ void TestTocReadLocatesOnce() {
   unzClose(file);
 }
 
+// Count visible hyphen tokens in every page; also flatten all tokens so two
+// runs can be compared token for token, not only by page count.
+static unsigned HyphenTokens(Book &book, std::vector<u32> *all) {
+  unsigned dashes = 0;
+  for (unsigned i = 0; i < book.GetPageCount(); ++i) {
+    Page *page = book.GetPage(i);
+    for (u32 j = 0; j < (u32)page->GetLength(); ++j) {
+      const u32 token = (u32)page->GetBuffer()[j];
+      if (token == (u32)'-') ++dashes;
+      if (all) all->push_back(token);
+    }
+  }
+  return dashes;
+}
+static unsigned CountEpcFiles(const char *dir) {
+  unsigned count = 0;
+  DIR *d = opendir(dir);
+  if (!d) return 0;
+  while (dirent *entry = readdir(d)) {
+    const std::string name(entry->d_name);
+    if (name.size() >= 4 && name.substr(name.size() - 4) == ".epc") ++count;
+  }
+  closedir(d);
+  return count;
+}
+static void ClearEpcFiles(const char *dir) {
+  DIR *d = opendir(dir);
+  if (!d) return;
+  std::vector<std::string> names;
+  while (dirent *entry = readdir(d)) {
+    const std::string name(entry->d_name);
+    if (name != "." && name != "..") names.push_back(std::string(dir) + "/" + name);
+  }
+  closedir(d);
+  for (const auto &n : names) remove(n.c_str());
+}
+// One stepwise open of the English fixture. `language` pre-loads the book
+// language (as a metadata cache hit would); pages are returned as tokens.
+static unsigned OpenHyphenFixture(const char *dir, bool hyphenation,
+                                  const char *language,
+                                  std::vector<u32> *tokens) {
+  epub_page_cache::SetCacheDirForTest(dir);
+  bool hyphenation_flag = hyphenation;
+  int align = 2;
+  TestCtx ctx;
+  ctx.ctx.hyphenation = &hyphenation_flag;
+  ctx.ctx.text_align_mode = &align;
+  Book book(ctx.ctx);
+  book.format = FORMAT_EPUB;
+  const std::string source = getenv("TEST_EPUB_HYPHEN_PATH");
+  const size_t slash = source.find_last_of('/');
+  book.SetFolderName(source.substr(0, slash).c_str());
+  book.SetFileName(source.substr(slash + 1).c_str());
+  if (language) book.SetLanguage(language);
+  epub_parser::Preparation prep;
+  ExpectTrue("hyphen fixture begins", prep.Begin(&book, source));
+  while (prep.Step() == epub_parser::Preparation::Pending) {
+  }
+  ExpectTrue("hyphen fixture prepared",
+             prep.GetResult() == epub_parser::Preparation::Complete);
+  const unsigned dashes = HyphenTokens(book, tokens);
+  book.Close();
+  epub_page_cache::SetCacheDirForTest(nullptr);
+  return dashes;
+}
+void TestHyphenationCacheKeyUsesManifestLanguage() {
+  ExpectTrue("hyphen fixture and dictionary configured",
+             getenv("TEST_EPUB_HYPHEN_PATH") && getenv("TEST_HYPH_CWD"));
+  char old_cwd[4096];
+  ExpectTrue("cwd saved", getcwd(old_cwd, sizeof(old_cwd)) != nullptr);
+  ExpectTrue("dictionary cwd", chdir(getenv("TEST_HYPH_CWD")) == 0);
+  char dir[] = "/tmp/3dslibris-hyph-key-XXXXXX";
+  ExpectTrue("hyphen cache dir", mkdtemp(dir) != nullptr);
+  char control_dir[] = "/tmp/3dslibris-hyph-ctl-XXXXXX";
+  ExpectTrue("control cache dir", mkdtemp(control_dir) != nullptr);
+
+  // Order A/B/C/D from the review.
+  std::vector<u32> a, b, c, d;
+  const unsigned dash_a = OpenHyphenFixture(dir, true, nullptr, &a);
+  ExpectGt("A: hyphenation inserts hyphens", (int)dash_a, 0);
+  ExpectTrue("A: one cache entry", CountEpcFiles(dir) == 1);
+  const unsigned dash_b = OpenHyphenFixture(dir, true, "en", &b);
+  ExpectTrue("B: same hyphens as A", dash_b == dash_a && a == b);
+  ExpectTrue("B: shares A's cache entry", CountEpcFiles(dir) == 1);
+  const unsigned dash_c = OpenHyphenFixture(dir, false, nullptr, &c);
+  ExpectTrue("C: hyphenation off hits no hyphenated pages", dash_c == 0);
+  const unsigned dash_d = OpenHyphenFixture(control_dir, false, nullptr, &d);
+  ExpectTrue("D: clean control has no hyphens", dash_d == 0);
+  ExpectTrue("C and D have the same tokens", c == d);
+  ExpectTrue("hyphenation on and off use two entries", CountEpcFiles(dir) == 2);
+
+  // Reverse order: language-preloaded run first, unknown-language run second.
+  ClearEpcFiles(dir);
+  std::vector<u32> b2, a2;
+  OpenHyphenFixture(dir, true, "en", &b2);
+  OpenHyphenFixture(dir, true, nullptr, &a2);
+  ExpectTrue("reverse order: same tokens, one entry",
+             a2 == b2 && b2 == a && CountEpcFiles(dir) == 1);
+
+  // Warm hit with unknown language on a dictionary book still renders hyphens.
+  std::vector<u32> warm;
+  ExpectTrue("warm reopen keeps hyphens",
+             OpenHyphenFixture(dir, true, nullptr, &warm) == dash_a && warm == a);
+
+  // Synchronous open: a hyphenation-off entry must not satisfy a hyphenated
+  // open whose language is not known yet.
+  ClearEpcFiles(dir);
+  OpenHyphenFixture(dir, false, nullptr, nullptr);
+  {
+    epub_page_cache::SetCacheDirForTest(dir);
+    bool on = true;
+    int align = 2;
+    TestCtx ctx;
+    ctx.ctx.hyphenation = &on;
+    ctx.ctx.text_align_mode = &align;
+    Book book(ctx.ctx);
+    book.format = FORMAT_EPUB;
+    const std::string source = getenv("TEST_EPUB_HYPHEN_PATH");
+    const size_t slash = source.find_last_of('/');
+    book.SetFolderName(source.substr(0, slash).c_str());
+    book.SetFileName(source.substr(slash + 1).c_str());
+    ExpectFalse("sync open succeeds", EpubOpen(&book) != 0);
+    std::vector<u32> sync_tokens;
+    ExpectTrue("sync open does not reuse the hyphenation-off pages",
+               HyphenTokens(book, &sync_tokens) == dash_a && sync_tokens == a);
+    book.Close();
+    epub_page_cache::SetCacheDirForTest(nullptr);
+  }
+
+  ClearEpcFiles(dir);
+  ClearEpcFiles(control_dir);
+  rmdir(dir);
+  rmdir(control_dir);
+  ExpectTrue("cwd restored", chdir(old_cwd) == 0);
+}
+
 int main() {
   TestTocReadLocatesOnce();
+  TestHyphenationCacheKeyUsesManifestLanguage();
   TestRealPreparationFromEnv();
   TestCooperativePreparation();
   TestCancelledRelayoutKeepsMemo();
