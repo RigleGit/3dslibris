@@ -191,8 +191,9 @@ static std::string ResolveDocPathLocal(const std::string &base_doc_path,
   return NormalizeDocPathLocal(base + clean_href);
 }
 
-// True when the image would be a full-page plate at the top of the second
-// reading screen, which is where a held page leaves it.
+// True when the image would be laid out as a block plate (full page or band)
+// at the top of the second reading screen, which is where a held page leaves
+// it. Inline images and floats still start a new page.
 static bool PlateFillsSecondScreen(parsedata_t *p, Text *ts,
                                    const std::string &resolved,
                                    const char *img_width_attr,
@@ -222,7 +223,8 @@ static bool PlateFillsSecondScreen(parsedata_t *p, Text *ts,
                                       ts->margin.top + ts->GetHeight(), false,
                                       context, &plan, author_max_w))
     return false;
-  return plan.mode == INLINE_IMAGE_LAYOUT_PAGE;
+  return plan.mode == INLINE_IMAGE_LAYOUT_PAGE ||
+         plan.mode == INLINE_IMAGE_LAYOUT_BAND;
 }
 
 } // namespace
@@ -258,7 +260,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
   }
 
   // A page held back at the end of the previous document (or before a forced
-  // break) has a free second screen. A full-page image takes it; anything
+  // break) has a free second screen. A block plate takes it; anything
   // else gets the page appended first, as an immediate break would have.
   if (p->spread_carry && p->spread_carry->pending) {
     bool merged = false;

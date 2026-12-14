@@ -337,6 +337,39 @@ void TestPlateAfterShortDocumentTakesFreeScreen() {
   delete book;
 }
 
+// A band-sized plate (narrower than a page) after a document that ends on the
+// first screen also takes the free second screen; the text after it follows
+// on that screen.
+void TestBandPlateAfterShortDocumentTakesFreeScreen() {
+  InlineImageMetadata meta{600, 300, true};
+  InlineImageLayoutPlan plan{};
+  plan.mode = INLINE_IMAGE_LAYOUT_BAND;
+  plan.draw_width = 216;
+  plan.draw_height = 108;
+  plan.consume_rest_of_screen = false;
+  plan.next_text_screen = 1;
+  ConfigureBookInlineImageStub(meta, plan, true);
+  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "spread-break.epub");
+  ExpectFalse("band spread break EPUB opens", EpubOpen(book) != 0);
+  ResetBookInlineImageStubState();
+  int v[2];
+  CountVisibleByScreen(book->GetPage(0), v);
+  ExpectTrue("band plate: text above, plate below", v[0] > 0 && v[1] >= 1);
+  ExpectTrue("band page 0 holds ONE",
+             PageAscii(book->GetPage(0)).find("ONE") != std::string::npos);
+  ExpectTrue("band page 0 holds TWO after the plate",
+             PageAscii(book->GetPage(0)).find("TWO") != std::string::npos);
+  ExpectTrue("band: five pages", book->GetPageCount() == 5);
+  ExpectTrue("band page 1 is THREE",
+             PageAscii(book->GetPage(1)).find("THREE") != std::string::npos);
+  const auto &starts = book->GetChapterDocStartPages();
+  auto it = starts.find("OEBPS/d2.xhtml");
+  ExpectTrue("band: d2 starts on the carried page",
+             it != starts.end() && it->second == 0);
+  book->Close();
+  delete book;
+}
+
 // A full-page SVG cover with page-break-after, followed by another spine item,
 // must yield exactly the cover page and the text page, with no empty page
 // between them (the </body> flush used to append the empty remainder).
@@ -1453,6 +1486,7 @@ int main() {
   TestCoverPageIsNotFollowedByBlankPage();
   TestUnclosedChapterTailLeavesNoBlankPage();
   TestPlateAfterShortDocumentTakesFreeScreen();
+  TestBandPlateAfterShortDocumentTakesFreeScreen();
   TestEpubIndexMetadata();
   TestEpubIndexMissingFile();
   TestEpubIndexThenOpen();
