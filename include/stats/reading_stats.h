@@ -173,6 +173,7 @@ class SessionTracker {
  private:
   void Start(const BookView &v, uint64_t now_ms);
   void Credit(uint64_t ms, uint32_t wall);
+  void UpdateProgress(int position, int page_count);
 
   Store *store_;
   BookStats *book_;

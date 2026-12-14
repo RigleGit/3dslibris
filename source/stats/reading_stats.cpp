@@ -542,6 +542,13 @@ void SessionTracker::Credit(uint64_t ms, uint32_t wall) {
   store_->AddSeconds(DayOf(wall), whole);
 }
 
+void SessionTracker::UpdateProgress(int position, int page_count) {
+  const uint16_t pm = ProgressPermille(position, page_count);
+  book_->progress_permille = pm;
+  if (pm > book_->furthest_permille)
+    book_->furthest_permille = pm;
+}
+
 void SessionTracker::EndSession(uint64_t now_ms, uint32_t wall) {
   if (!active_)
     return;
@@ -585,10 +592,7 @@ void SessionTracker::Tick(uint64_t now_ms, uint32_t wall, const BookView *view,
     if (book_->first_read == 0)
       book_->first_read = wall;
     book_->last_read = wall;
-    const uint16_t pm = ProgressPermille(view->position, view->page_count);
-    book_->progress_permille = pm;
-    if (pm > book_->furthest_permille)
-      book_->furthest_permille = pm;
+    UpdateProgress(view->position, view->page_count);
     store_->MarkDirty();
     return;
   }
@@ -603,6 +607,9 @@ void SessionTracker::Tick(uint64_t now_ms, uint32_t wall, const BookView *view,
     last_count_ = view->page_count;
     last_pos_ = view->position;
     last_page_ms_ = now_ms;
+    // Progress follows the new pagination; no page counted, nothing finished.
+    UpdateProgress(view->position, view->page_count);
+    store_->MarkDirty();
   } else if (view->position != last_pos_) {
     if (view->position == last_pos_ + 1 &&
         now_ms - last_page_ms_ >= kMinPageDwellMs) {
@@ -612,10 +619,7 @@ void SessionTracker::Tick(uint64_t now_ms, uint32_t wall, const BookView *view,
     }
     last_pos_ = view->position;
     last_page_ms_ = now_ms;
-    const uint16_t pm = ProgressPermille(view->position, view->page_count);
-    book_->progress_permille = pm;
-    if (pm > book_->furthest_permille)
-      book_->furthest_permille = pm;
+    UpdateProgress(view->position, view->page_count);
     if (!book_->finished &&
         IsFinishedPosition(view->position, view->page_count)) {
       book_->finished = 1;

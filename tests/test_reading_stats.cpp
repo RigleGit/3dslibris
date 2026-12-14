@@ -430,6 +430,44 @@ static void TestFailedSaveRetriesWithoutSession() {
   test::ExpectFalse("no retry flag after success", t.ShouldFlush(c.ms + 10 * kPeriodicFlushMs));
 }
 
+static void TestRepaginationRefreshesProgress() {
+  for (int forward = 0; forward < 2; ++forward) {
+    Store s;
+    SessionTracker t(&s);
+    Clock c(kBase + 100);
+    BookView v = {"k", 49, forward ? 100 : 200};
+    t.Tick(c.ms, c.wall, &v, true);
+    Run(t, c, v, 5, true);
+    const BookStats *b = s.Find("k");
+    const uint32_t pages = b->pages_read;
+    v.page_count = forward ? 200 : 100;  // repagination, no navigation
+    Run(t, c, v, 1, true);
+    test::ExpectEqU("progress follows page count", b->progress_permille,
+                    ProgressPermille(49, v.page_count));
+    test::ExpectEqU("pages unchanged", b->pages_read, pages);
+    test::ExpectFalse("not finished", b->finished != 0);
+    // Repagination with a changed index (relayout remaps the page).
+    v.position = 24;
+    v.page_count = 100;
+    Run(t, c, v, 1, true);
+    test::ExpectEqU("progress after remap", b->progress_permille, ProgressPermille(24, 100));
+    test::ExpectEqU("pages unchanged after remap", b->pages_read, pages);
+    test::ExpectFalse("not finished after remap", b->finished != 0);
+  }
+  // Furthest keeps its historical maximum when repagination lowers progress.
+  Store s;
+  SessionTracker t(&s);
+  Clock c(kBase + 100);
+  BookView v = {"k", 99, 100};
+  t.Tick(c.ms, c.wall, &v, true);
+  const BookStats *b = s.Find("k");
+  v.page_count = 400;
+  Run(t, c, v, 1, true);
+  test::ExpectEqU("progress lowered", b->progress_permille, ProgressPermille(99, 400));
+  test::ExpectEqU("furthest kept", b->furthest_permille, 1000);
+  test::ExpectFalse("repagination never finishes", b->finished != 0);
+}
+
 int main() {
   TestFinishedRule();
   TestIdleGap();
@@ -444,6 +482,7 @@ int main() {
   TestRoundtripAndCorruption();
   TestBookSwitchAndPeriodicFlush();
   TestFailedSaveRetriesWithoutSession();
+  TestRepaginationRefreshesProgress();
   printf("test_reading_stats: all tests passed\n");
   return 0;
 }
