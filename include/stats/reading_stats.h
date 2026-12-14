@@ -161,6 +161,9 @@ class SessionTracker {
   // safety interval elapsed on an active session).
   bool ShouldFlush(uint64_t now_ms) const;
   void FlushDone(uint64_t now_ms);
+  // The save failed: keep the data dirty and retry after the periodic
+  // interval, even without an active session.
+  void FlushFailed(uint64_t now_ms);
   void RequestFlush() { flush_requested_ = true; }
 
   bool active() const { return active_; }
@@ -177,6 +180,8 @@ class SessionTracker {
   bool active_;
   bool paused_for_idle_;
   bool flush_requested_;
+  bool retry_pending_;
+  uint64_t retry_at_ms_;
   uint64_t last_input_ms_;
   uint64_t last_tick_ms_;
   uint64_t last_page_ms_;

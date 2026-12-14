@@ -400,6 +400,36 @@ static void TestBookSwitchAndPeriodicFlush() {
   test::ExpectTrue("flush after close", t.ShouldFlush(c.ms));
 }
 
+static void TestFailedSaveRetriesWithoutSession() {
+  Store s;
+  SessionTracker t(&s);
+  Clock c(kBase + 100);
+  BookView a = {"a", 0, 50};
+  t.Tick(c.ms, c.wall, &a, true);
+  Run(t, c, a, 40, true);
+  t.Tick(c.ms, c.wall, NULL, false);  // library: session ended, flush requested
+  test::ExpectFalse("ended", t.active());
+  test::ExpectTrue("flush due", t.ShouldFlush(c.ms));
+  t.FlushFailed(c.ms);  // the save failed
+  test::ExpectTrue("still dirty", s.dirty());
+  test::ExpectFalse("no immediate retry", t.ShouldFlush(c.ms));
+  c.ms += kPeriodicFlushMs - 1;
+  test::ExpectFalse("no retry before deadline", t.ShouldFlush(c.ms));
+  c.ms += 1;
+  test::ExpectTrue("one retry at deadline", t.ShouldFlush(c.ms));
+  t.FlushFailed(c.ms);  // fails again: next deadline, not every frame
+  test::ExpectFalse("backs off again", t.ShouldFlush(c.ms + 1));
+  c.ms += kPeriodicFlushMs;
+  test::ExpectTrue("second retry", t.ShouldFlush(c.ms));
+  const std::string dir = TempDir();
+  test::ExpectTrue("save", s.Save(dir + "/s", dir + "/s.tmp", dir + "/s.bak"));
+  t.FlushDone(c.ms);
+  test::ExpectFalse("none after success", t.ShouldFlush(c.ms + kPeriodicFlushMs));
+  // Still dirty with a stale flag must not retry after success either.
+  s.MarkDirty();
+  test::ExpectFalse("no retry flag after success", t.ShouldFlush(c.ms + 10 * kPeriodicFlushMs));
+}
+
 int main() {
   TestFinishedRule();
   TestIdleGap();
@@ -413,6 +443,7 @@ int main() {
   TestFormatting();
   TestRoundtripAndCorruption();
   TestBookSwitchAndPeriodicFlush();
+  TestFailedSaveRetriesWithoutSession();
   printf("test_reading_stats: all tests passed\n");
   return 0;
 }

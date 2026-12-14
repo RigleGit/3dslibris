@@ -157,7 +157,10 @@ void StatsController::Flush(bool force) {
                               paths::GetReadingStatsTempFile(),
                               paths::GetReadingStatsBackupFile());
   // A failed write retries after the periodic interval, not every frame.
-  tracker_.FlushDone(now_ms);
+  if (ok)
+    tracker_.FlushDone(now_ms);
+  else
+    tracker_.FlushFailed(now_ms);
 #ifdef DSLIBRIS_DEBUG
   DBG_LOGF(&app_, "STATS flush ok=%d books=%u total_s=%u forced=%d", ok ? 1 : 0,
            (unsigned)store_.BookCount(), (unsigned)store_.total_seconds(),

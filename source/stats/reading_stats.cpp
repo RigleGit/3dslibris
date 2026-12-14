@@ -510,7 +510,8 @@ ProgressKind ProgressLabel(const Store *store, const char *folder,
 
 SessionTracker::SessionTracker(Store *store)
     : store_(store), book_(NULL), active_(false), paused_for_idle_(false),
-      flush_requested_(false), last_input_ms_(0), last_tick_ms_(0),
+      flush_requested_(false), retry_pending_(false), retry_at_ms_(0),
+      last_input_ms_(0), last_tick_ms_(0),
       last_page_ms_(0), last_flush_ms_(0), pending_ms_(0),
       session_seconds_(0), session_pages_(0), last_pos_(-1), last_count_(0) {}
 
@@ -627,6 +628,8 @@ void SessionTracker::Tick(uint64_t now_ms, uint32_t wall, const BookView *view,
 bool SessionTracker::ShouldFlush(uint64_t now_ms) const {
   if (!store_->dirty())
     return false;
+  if (retry_pending_)
+    return now_ms >= retry_at_ms_;
   if (flush_requested_)
     return true;
   return active_ && now_ms - last_flush_ms_ >= kPeriodicFlushMs;
@@ -634,6 +637,14 @@ bool SessionTracker::ShouldFlush(uint64_t now_ms) const {
 
 void SessionTracker::FlushDone(uint64_t now_ms) {
   flush_requested_ = false;
+  retry_pending_ = false;
+  last_flush_ms_ = now_ms;
+}
+
+void SessionTracker::FlushFailed(uint64_t now_ms) {
+  flush_requested_ = false;
+  retry_pending_ = true;
+  retry_at_ms_ = now_ms + kPeriodicFlushMs;
   last_flush_ms_ = now_ms;
 }
 
