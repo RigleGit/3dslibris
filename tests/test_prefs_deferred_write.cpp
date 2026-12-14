@@ -476,6 +476,31 @@ static void TestCorruptMainRecovery() {
   CleanPrefsFiles();
   puts("PASS: corrupt main falls back to backup without losing it");
 }
+static void TestConfiguredPaths() {
+  CleanPrefsFiles();
+  const std::string fonts="/sd/My Fonts & more/";
+  const std::string books="/sd/Books <x>/";
+  WriteXml("<dslibris><font size=\"14\" path=\"/sd/My Fonts &amp; more/\"/>"
+           "<books reopen=\"1\" path=\"/sd/Books &lt;x&gt;/\"></books></dslibris>");
+  for (int cycle=0; cycle<2; ++cycle) {
+    App app; app.ts.reset(new Text()); Prefs prefs(&app);
+    assert(prefs.Read() == 0);
+    assert(app.fontdir == fonts && app.ts->fontdir == fonts && app.bookdir == books);
+    assert(prefs.Write() == 0);
+  }
+  const std::string written=ReadCurrent();
+  assert(written.find("path=\"/sd/My Fonts &amp; more/\"") != std::string::npos);
+  assert(written.find("path=\"/sd/Books &lt;x&gt;/\"") != std::string::npos);
+  // Defaults chosen at startup are never persisted.
+  CleanPrefsFiles();
+  App plain; plain.ts.reset(new Text()); Prefs prefs(&plain);
+  plain.fontdir="/3ds/dslibris/fonts"; plain.bookdir="/3ds/dslibris/books";
+  assert(prefs.Write() == 0);
+  assert(ReadCurrent().find("path=") == std::string::npos);
+  CleanPrefsFiles();
+  puts("PASS: configured font and book folders survive save/read");
+}
+
 int main() {
   const char *dir=getenv("PREFS_TEST_DIR"); assert(dir);
   paths::prefs_path=std::string(dir) + "/prefs.xml";
@@ -613,5 +638,6 @@ int main() {
   TestScreenIdleOptions();
   TestParagraphPreferenceContracts();
   TestCorruptMainRecovery();
+  TestConfiguredPaths();
   puts("PASS: real preference save/read/restart, retry, migration and folder restoration");
 }

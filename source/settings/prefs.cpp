@@ -166,6 +166,7 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
         ts->SetFallbackFontFile(3, attr[i + 1]);
       else if (!strcmp(attr[i], "path")) {
         if (strlen(attr[i + 1])) {
+          p->prefs->font_dir_pref = std::string(attr[i + 1]);
           app->fontdir = std::string(attr[i + 1]);
           ts->SetFontDir(app->fontdir);
         }
@@ -184,8 +185,10 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
         // reopen will get turned off.
         app->reopen = atoi(attr[i + 1]);
       else if (!strcmp(attr[i], "path")) {
-        if (strlen(attr[i + 1]))
+        if (strlen(attr[i + 1])) {
+          p->prefs->book_dir_pref = std::string(attr[i + 1]);
           app->bookdir = std::string(attr[i + 1]);
+        }
       }
     }
   } else if (!strcmp(name, "book")) {
@@ -480,6 +483,8 @@ int Prefs::Read() {
   const char *source_path = main_path.c_str();
   main_corrupt_ = false;
   write_blocked_ = false;
+  font_dir_pref.clear();
+  book_dir_pref.clear();
   if (main_state != kValid) {
     const int backup_state = Probe(backup_path);
     if (backup_state == kValid) {
@@ -801,11 +806,20 @@ int Prefs::Write() {
   prepare_ms += osGetTime() - prepare_begin;
 #endif
 
+  // Only folders the user configured are persisted, never auto-chosen ones.
+  const std::string font_path_attr =
+      font_dir_pref.empty()
+          ? std::string()
+          : " path=\"" + XmlEscapeAttr(font_dir_pref.c_str()) + "\"";
+  const std::string book_path_attr =
+      book_dir_pref.empty()
+          ? std::string()
+          : " path=\"" + XmlEscapeAttr(book_dir_pref.c_str()) + "\"";
   Appendf(&out,
           "\t<font size=\"%d\" %s=\"%s\" %s=\"%s\" %s=\"%s\" "
           "%s=\"%s\" %s=\"%s\" %s=\"%s\" %s=\"%s\" %s=\"%s\" "
           "%s=\"%s\" fallback1=\"%s\" "
-          "fallback2=\"%s\" fallback3=\"%s\" fallback4=\"%s\" />\n",
+          "fallback2=\"%s\" fallback3=\"%s\" fallback4=\"%s\"%s />\n",
           app ? app->reader_layout.font_size : (ts ? ts->GetPixelSize() : 12),
           font_config_utils::FontPrefAttrForStyle(TEXT_STYLE_REGULAR),
           font_regular.c_str(),
@@ -825,7 +839,7 @@ int Prefs::Write() {
           font_mono_italic.c_str(),
           font_config_utils::FontPrefAttrForStyle(TEXT_STYLE_MONO_BOLDITALIC),
           font_mono_bolditalic.c_str(), fallback1.c_str(), fallback2.c_str(),
-          fallback3.c_str(), fallback4.c_str());
+          fallback3.c_str(), fallback4.c_str(), font_path_attr.c_str());
   Appendf(&out,
           "\t<paragraph indent=\"%d\" spacing=\"%d\" lineSpacing=\"%d\" publisherTextIndent=\"%d\" publisherBlockMargins=\"%d\" publisherHorizontalMargins=\"%d\" textAlign=\"%d\" hyphenation=\"%d\" />\n",
           app->reader_layout.paragraph_indent, app->reader_layout.paragraph_spacing, app->reader_layout.line_spacing,
@@ -834,7 +848,8 @@ int Prefs::Write() {
           app->reader_layout.publisher_horizontal_margins ? 1 : 0,
           app->reader_layout.text_align_mode,
           app->reader_layout.hyphenation ? 1 : 0);
-  Appendf(&out, "\t<books reopen=\"%d\">\n", app->reopen);
+  Appendf(&out, "\t<books reopen=\"%d\"%s>\n", app->reopen,
+          book_path_attr.c_str());
 
   // Merge the visible folder into the complete state loaded from disk. Browser
   // navigation replaces app->books, so serializing that vector directly would
@@ -1007,6 +1022,8 @@ int Prefs::Write() {
 }
 
 void Prefs::Init() {
+  font_dir_pref.clear();
+  book_dir_pref.clear();
   main_corrupt_ = false;
   write_blocked_ = false;
   write_pending = false;

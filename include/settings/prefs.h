@@ -79,6 +79,9 @@ public:
   uint8_t screens_off_min;
   std::string last_seen_version; // release notes shown once per version
   LibrarySortMode library_sort_mode;
+  // Folders the user configured in the prefs file; empty means automatic.
+  std::string font_dir_pref;
+  std::string book_dir_pref;
 
 private:
   App *app;
