@@ -54,6 +54,7 @@ class Controller {
 
  private:
   void EnterDim();
+  void EnterFilter();
   void EnterOff();
 
   LcdOps ops_;

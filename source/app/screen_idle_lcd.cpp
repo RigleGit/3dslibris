@@ -29,18 +29,36 @@ struct LcdSession {
   }
 };
 
+// The service does not report the brightness on an Old 3DS, so there it is read
+// from the LCD register. It has to be written there too: the service scales
+// what it is given, and the brightness would creep up with every dim.
+bool g_use_registers = false;
+
+u32 BrightnessReg(uint32_t screen) {
+  return screen == kScreenTop ? 0x202240 : 0x202A40;
+}
+
 bool GspGetBrightness(uint32_t screen, uint32_t *raw, void *) {
-  LcdSession session;
-  if (!session.ok)
-    return false;
   u32 value = 0;
-  if (!R_SUCCEEDED(GSPLCD_GetBrightness(screen, &value)))
+  if (!g_use_registers) {
+    LcdSession session;
+    if (!session.ok)
+      return false;
+    if (R_FAILED(GSPLCD_GetBrightness(screen, &value)) || value == 0)
+      g_use_registers = true;
+  }
+  if (g_use_registers &&
+      R_FAILED(GSPGPU_ReadHWRegs(BrightnessReg(screen), &value, 4)))
     return false;
   *raw = value;
-  return true;
+  return value != 0;
 }
 
 bool GspSetBrightness(uint32_t screen, uint32_t raw, void *) {
+  if (g_use_registers) {
+    const u32 value = raw;
+    return R_SUCCEEDED(GSPGPU_WriteHWRegs(BrightnessReg(screen), &value, 4));
+  }
   LcdSession session;
   return session.ok && R_SUCCEEDED(GSPLCD_SetBrightnessRaw(screen, raw));
 }

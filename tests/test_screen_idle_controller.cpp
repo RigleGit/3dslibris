@@ -198,7 +198,9 @@ static void TestDimOnlyWhenOffDisabled() {
 static void TestGetBrightnessZeroSkipsDim() {
   Fake f;
   f.bright[1] = 0;
-  Controller c(Ops(&f));
+  LcdOps ops = Ops(&f);
+  ops.set_filter = nullptr;
+  Controller c(ops);
   c.Filter(At(0));
   c.Filter(At(3 * kMin));
   test::ExpectEq("active", c.state(), kActive);
@@ -214,7 +216,9 @@ static void TestGetBrightnessZeroSkipsDim() {
 static void TestGetBrightnessFailureSkipsDim() {
   Fake f;
   f.get_ok = false;
-  Controller c(Ops(&f));
+  LcdOps ops = Ops(&f);
+  ops.set_filter = nullptr;
+  Controller c(ops);
   c.Filter(At(0));
   c.Filter(At(3 * kMin));
   test::ExpectEq("active", c.state(), kActive);
@@ -440,6 +444,27 @@ static void TestFilterRemovalRetried() {
   test::ExpectStrEq("retry only bottom", f.log.c_str(), "F2=0;");
 }
 
+static void TestUnknownBrightnessUsesFilterOnly() {
+  Fake f;
+  f.get_ok = false;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  test::ExpectEq("dimmed", c.state(), kDimmed);
+  test::ExpectStrEq("dim", f.log.c_str(), "F1=1;F2=1;");
+  f.log.clear();
+  c.Filter(At(3 * kMin + 10, 1, 1));
+  test::ExpectEq("active", c.state(), kActive);
+  test::ExpectStrEq("backlight untouched", f.log.c_str(), "F1=0;F2=0;");
+  Fake g;
+  g.get_ok = false;
+  g.filter_fail[kScreenTop] = g.filter_fail[kScreenBottom] = 1;
+  Controller d(Ops(&g));
+  d.Filter(At(0));
+  d.Filter(At(3 * kMin));
+  test::ExpectEq("nothing to dim with", d.state(), kActive);
+}
+
 int main() {
   TestDimsAfterThreeMinutes();
   TestOffAfterTenMinutes();
@@ -466,6 +491,7 @@ int main() {
   TestFilterThreshold();
   TestFilterNotAppliedIsNotRemoved();
   TestFilterRemovalRetried();
+  TestUnknownBrightnessUsesFilterOnly();
   printf("test_screen_idle_controller: OK\n");
   return 0;
 }

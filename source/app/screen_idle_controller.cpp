@@ -36,8 +36,12 @@ void Controller::EnterDim() {
   dim_tried_ = true;
   uint32_t top = 0, bottom = 0;
   if (!ops_.get_brightness(kScreenTop, &top, ops_.ctx) || top == 0 ||
-      !ops_.get_brightness(kScreenBottom, &bottom, ops_.ctx) || bottom == 0)
-    return;  // unknown brightness: do not dim
+      !ops_.get_brightness(kScreenBottom, &bottom, ops_.ctx) || bottom == 0) {
+    // Unknown brightness could not be put back: only the picture can dim.
+    EnterFilter();
+    if (filtered_[0] || filtered_[1]) state_ = kDimmed;
+    return;
+  }
   saved_[0] = top;
   saved_[1] = bottom;
   saved_valid_ = true;
@@ -46,11 +50,14 @@ void Controller::EnterDim() {
   ops_.set_brightness(kScreenBottom, bottom < kDimRaw ? bottom : kDimRaw,
                       ops_.ctx);
   // Both or neither: the two screens must keep matching.
-  if (ops_.set_filter && (top < kFilterBelowRaw || bottom < kFilterBelowRaw)) {
-    filtered_[0] = ops_.set_filter(kScreenTop, true, ops_.ctx);
-    filtered_[1] = ops_.set_filter(kScreenBottom, true, ops_.ctx);
-  }
+  if (top < kFilterBelowRaw || bottom < kFilterBelowRaw) EnterFilter();
   state_ = kDimmed;
+}
+
+void Controller::EnterFilter() {
+  if (!ops_.set_filter) return;
+  filtered_[0] = ops_.set_filter(kScreenTop, true, ops_.ctx);
+  filtered_[1] = ops_.set_filter(kScreenBottom, true, ops_.ctx);
 }
 
 void Controller::EnterOff() {
