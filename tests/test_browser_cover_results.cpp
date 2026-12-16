@@ -91,8 +91,9 @@ struct App : IStatusReporter {
 };
 static u64 now_ms = 2000, free_bytes = 32u * 1024u * 1024u;
 static u64 osGetTime() { return now_ms; }
-static const int MEMREGION_ALL = 0;
-static u64 osGetMemRegionFree(int) { return free_bytes; }
+namespace heap_budget {
+static u64 FreeBytes() { return free_bytes; }
+}
 static const uint8_t kCoverMaxAttempts = cover_cache::kMaxAttempts;
 static void DrawBottomGradientFromApp(void *) {}
 static void DrawTopGradientFromApp(void *) {}

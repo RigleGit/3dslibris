@@ -8,6 +8,7 @@
 #include "formats/mobi/mobi_parser.h"
 #include "formats/pdf/pdf_parser.h"
 #include "formats/cbz/cbz_parser.h"
+#include "shared/heap_budget.h"
 #include "shared/home_button_guard.h"
 #include "shared/string_utils.h"
 #include <3ds.h>
@@ -36,7 +37,7 @@ Result Prepare(Book *book,const std::string &path,bool is_new,bool selected,bool
       return {Status::Unsupported,0,false};
     }
   }
-  if(!browser_warmup_utils::HasCoverExtractionHeadroom(is_new,selected,osGetMemRegionFree(MEMREGION_ALL)))
+  if(!browser_warmup_utils::HasCoverExtractionHeadroom(is_new,selected,heap_budget::FreeBytes()))
     return {Status::LowMemory,4,false};
   if(cache_only) return {Status::NeedsPreparation,0,false};
   bool loaded=false;int rc=0;bool supported=true;

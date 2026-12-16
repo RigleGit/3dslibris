@@ -114,7 +114,9 @@ static void TestPureReads() {
 static void TestPolicy() {
   using namespace font_memory;
   const uint32_t MB = 1024u * 1024u;
-  test::ExpectEq("old", (int)FallbackChunkCapacity(false, 4500 * 1024, 64 * MB), 4);
+  test::ExpectEq("old 4.5M", (int)FallbackChunkCapacity(false, 4500 * 1024, 64 * MB), 71);
+  test::ExpectEq("old low ram", (int)FallbackChunkCapacity(false, 4500 * 1024, 20 * MB), 4);
+  test::ExpectEq("old too big", (int)FallbackChunkCapacity(false, 9 * MB, 64 * MB), 4);
   test::ExpectEq("empty", (int)FallbackChunkCapacity(true, 0, 64 * MB), 0);
   test::ExpectEq("new 305k", (int)FallbackChunkCapacity(true, 305 * 1024, 64 * MB), 5);
   test::ExpectEq("new 4.5M", (int)FallbackChunkCapacity(true, 4500 * 1024, 64 * MB), 71);

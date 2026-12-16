@@ -16,13 +16,13 @@ namespace font_memory {
 
 // Total font bytes kept resident for primary faces.
 static const size_t kMaxTotalBytes = 2u * 1024u * 1024u;
-// Free RAM (osGetMemRegionFree) that must remain after the copy.
+// Free heap (heap_budget::FreeBytes) that must remain after the copy.
 static const uint32_t kMinFreeAfterBytes = 16u * 1024u * 1024u;
 
-// New 3DS only. resident_bytes excludes the face being replaced.
-inline bool ShouldLoadIntoMemory(bool is_new_3ds, size_t file_bytes,
-                                 size_t resident_bytes, uint32_t free_bytes) {
-  if (!is_new_3ds || file_bytes == 0)
+// resident_bytes excludes the face being replaced.
+inline bool ShouldLoadIntoMemory(size_t file_bytes, size_t resident_bytes,
+                                 uint32_t free_bytes) {
+  if (file_bytes == 0)
     return false;
   if (resident_bytes > kMaxTotalBytes ||
       file_bytes > kMaxTotalBytes - resident_bytes)
@@ -38,18 +38,16 @@ static const size_t kMaxWholeFileCacheBytes = 8u * 1024u * 1024u;
 static const size_t kOldDeviceCacheChunks = 4; // 256 KiB LRU
 
 // Chunk capacity for a fallback face; 0 means keep the plain stdio face.
-// New 3DS: the whole file when it is small enough and free RAM still leaves
+// The whole file when it is small enough and the free heap still leaves
 // kMinFreeAfterBytes after reserving it (chunks fill lazily, but the budget is
-// taken against the full size). Old 3DS: a small LRU window.
+// taken against the full size). Otherwise the Old 3DS keeps a small LRU window.
 inline size_t FallbackChunkCapacity(bool is_new_3ds, size_t file_bytes,
                                     uint32_t free_bytes) {
   if (file_bytes == 0)
     return 0;
-  if (!is_new_3ds)
-    return kOldDeviceCacheChunks;
   if (file_bytes > kMaxWholeFileCacheBytes || free_bytes < kMinFreeAfterBytes ||
       (size_t)(free_bytes - kMinFreeAfterBytes) < file_bytes)
-    return 0;
+    return is_new_3ds ? 0 : kOldDeviceCacheChunks;
   return (file_bytes + kChunkBytes - 1) / kChunkBytes;
 }
 

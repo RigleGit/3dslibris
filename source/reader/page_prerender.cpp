@@ -1,6 +1,6 @@
 /*
     3dslibris - page_prerender.cpp
-    New 3DS reader module by Rigle.
+    Reader module by Rigle.
 */
 
 #include "reader/page_prerender.h"
@@ -17,6 +17,7 @@
 #include "reader/page_prerender_policy.h"
 #include "shared/app_flow_utils.h"
 #include "shared/debug_log.h"
+#include "shared/heap_budget.h"
 #include "shared/perf_turn.h"
 #include "shared/text_token_constants.h"
 #include "ui/framebuffer_blit_utils.h"
@@ -40,7 +41,6 @@ struct State {
   Role end_screen = kRoleLeft;
   u16 end_pen_x = 0, end_pen_y = 0;
   bool end_linebegan = false, end_bold = false, end_italic = false;
-  int new3ds = -1;
   // Converted caches of the two spare surfaces (0 = top/left, 1 = bottom/
   // right), installed in place of the screens' caches on a hit.
   std::vector<u8> phys[2];
@@ -53,15 +53,6 @@ struct State {
 };
 
 State g;
-
-bool IsNew3DS() {
-  if (g.new3ds < 0) {
-    bool n = false;
-    APT_CheckNew3DS(&n);
-    g.new3ds = n ? 1 : 0;
-  }
-  return g.new3ds == 1;
-}
 
 size_t SurfacePixels() { return (size_t)PAGE_HEIGHT * (size_t)PAGE_HEIGHT; }
 
@@ -176,8 +167,8 @@ void Release() {
 bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
   if (!book || !ts || target < 0)
     return false;
-  if (!Enabled(IsNew3DS(), (uint32_t)osGetMemRegionFree(MEMREGION_ALL))) {
-    Release(); // low memory (or Old 3DS): give the surfaces back
+  if (!Enabled((uint32_t)heap_budget::FreeBytes())) {
+    Release(); // low memory : give the surfaces back
     return false;
   }
   Invalidate();
@@ -256,9 +247,8 @@ bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
 void ConvertStep(IStatusReporter *reporter, Text *ts) {
   if (!g.valid || !ts || !g.buf_left || !g.buf_right)
     return;
-  // Runs on every idle frame, so it must not ask the kernel for free memory:
-  // Render already did, and the probe below covers the allocation. One such
-  // query ended in a kernel panic on a New 3DS left idle (issue #200).
+  // Runs on every idle frame: Render already checked the free memory, and the
+  // probe below covers the allocation.
   if (ts->IsWideTopScreenActive())
     return;
   for (int i = 0; i < 2; ++i) {

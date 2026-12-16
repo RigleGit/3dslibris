@@ -1,6 +1,6 @@
 /*
     3dslibris - page_prerender_policy.h
-    New 3DS reader module by Rigle.
+    Reader module by Rigle.
 
     Summary:
     - Pure key and decisions for the idle page pre-render (host-testable).
@@ -15,15 +15,13 @@
 
 namespace page_prerender {
 
-// Free RAM (osGetMemRegionFree) required to allocate or keep the two spare
+// Free heap (heap_budget::FreeBytes) required to allocate or keep the two spare
 // 400x400 RGB565 surfaces (640 KiB). Anything lower releases them.
 static const uint32_t kMinFreeBytes = 16u * 1024u * 1024u;
 
-// New 3DS only: the Old 3DS has no headroom to spare for two extra surfaces
-// (reflow page budget there is 512 KiB), and the emulator cannot model it.
-inline bool Enabled(bool is_new_3ds, uint32_t free_bytes) {
-  return is_new_3ds && free_bytes >= kMinFreeBytes;
-}
+// Decided by memory, not by model: an Old 3DS running the CIA has about 38 MB
+// of heap to spare with a large book open, and gains the most from this.
+inline bool Enabled(uint32_t free_bytes) { return free_bytes >= kMinFreeBytes; }
 
 struct Key {
   const void *book;

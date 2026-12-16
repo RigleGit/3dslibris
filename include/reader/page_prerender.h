@@ -22,7 +22,7 @@ class Text;
 namespace page_prerender {
 
 // Draws `target` into the spare surfaces. Returns true when stored. Skips
-// (false) on image pages, link focus, wide top, low memory, Old 3DS.
+// (false) on image pages, link focus, wide top, low memory.
 bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target);
 // Idle step after Render: converts one stored surface to the physical
 // framebuffer layout (the blit's own conversion) so a hit skips it.

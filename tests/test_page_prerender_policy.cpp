@@ -41,10 +41,9 @@ static Key Base() {
 }
 
 int main() {
-  // Memory policy: New 3DS with headroom only.
-  EXPECT(Enabled(true, kMinFreeBytes));
-  EXPECT(!Enabled(true, kMinFreeBytes - 1));
-  EXPECT(!Enabled(false, 0xFFFFFFFFu));
+  // Memory policy: only the free heap decides.
+  EXPECT(Enabled(kMinFreeBytes));
+  EXPECT(!Enabled(kMinFreeBytes - 1));
 
   const Key a = Base();
   EXPECT(Equal(a, Base()));

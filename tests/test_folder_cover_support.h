@@ -47,8 +47,7 @@
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;
 extern u64 test_now, test_free_bytes;
 inline u64 osGetTime() { return test_now; }
-static const int MEMREGION_ALL=0;
-inline u64 osGetMemRegionFree(int) { return test_free_bytes; }
+namespace heap_budget { inline u64 FreeBytes() { return test_free_bytes; } }
 struct Text { void *screenright=nullptr; void MarkScreenDirty(void *) {} };
 struct Prefs {
   bool disable_ebook_images=false;

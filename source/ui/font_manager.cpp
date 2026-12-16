@@ -13,6 +13,7 @@
 
 #include "shared/bugfix_utils.h"
 #include "shared/debug_log.h"
+#include "shared/heap_budget.h"
 #include "shared/main.h"
 #include "ui/font_constants.h"
 #include "ui/font_chunk_stream.h"
@@ -285,7 +286,7 @@ FT_Error FontManager::OpenFallbackFace(int index, const std::string &path,
   }
   const size_t cap = len > 0 ? font_memory::FallbackChunkCapacity(
                                    new3ds == 1, (size_t)len,
-                                   (uint32_t)osGetMemRegionFree(MEMREGION_ALL))
+                                   (uint32_t)heap_budget::FreeBytes())
                              : 0;
   if (cap > 0) {
     FallbackStream *fs = new (std::nothrow) FallbackStream();
@@ -331,13 +332,7 @@ FT_Error FontManager::OpenPrimaryFace(int style, const std::string &path,
   *mem = nullptr;
   *mem_size = 0;
 #ifdef __3DS__
-  static int new3ds = -1;
-  if (new3ds < 0) {
-    bool n = false;
-    APT_CheckNew3DS(&n);
-    new3ds = n ? 1 : 0;
-  }
-  if (new3ds == 1) {
+  {
     FILE *f = fopen(path.c_str(), "rb");
     if (f) {
       long len = -1;
@@ -349,8 +344,8 @@ FT_Error FontManager::OpenPrimaryFace(int style, const std::string &path,
           resident += face_mem_size_[i];
       if (len > 0 && fseek(f, 0, SEEK_SET) == 0 &&
           font_memory::ShouldLoadIntoMemory(
-              true, (size_t)len, resident,
-              (uint32_t)osGetMemRegionFree(MEMREGION_ALL))) {
+              (size_t)len, resident,
+              (uint32_t)heap_budget::FreeBytes())) {
         unsigned char *buf = (unsigned char *)malloc((size_t)len);
         if (buf && fread(buf, 1, (size_t)len, f) == (size_t)len) {
           if (FT_New_Memory_Face(library, buf, (FT_Long)len, 0, out) == 0) {
