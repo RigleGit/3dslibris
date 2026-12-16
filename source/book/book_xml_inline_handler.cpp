@@ -204,8 +204,16 @@ void HandleCssInlineStylingStart(
         p->style_font_size_restore_stack[current] != 0;
     const bool is_heading_el =
         (el[0] == 'h' && el[1] >= '1' && el[1] <= '6' && !el[2]);
+    // Scripts are already drawn smaller than the text around them. A publisher
+    // size on the same element is that same reduction, not a second one, and
+    // would also shorten the line if it wraps there.
+    const bool is_script_el =
+        p->stack[current] == TAG_SUPERSCRIPT ||
+        p->stack[current] == TAG_SUBSCRIPT ||
+        ((style_superscript || style_subscript) &&
+         !book_xml_parser_support::IsBlockLevelElement(el));
     u8 new_font_px = 0;
-    if (!is_heading_el &&
+    if (!is_heading_el && !is_script_el &&
         book_xml_parser_style_utils::ShouldApplyPublisherFontSizeToElement(el)) {
       book_xml_css_style_utils::FontSizeSpec spec;
       bool has_spec = false;

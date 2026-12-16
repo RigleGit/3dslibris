@@ -1891,6 +1891,21 @@ void TestForcedJustifyHeadingsAndBr() {
   ExpectTrue("a <br> linefeed is hard: no soft wrap before it", para.find('~') == std::string::npos);
 }
 
+std::vector<u32> RawTokens(const char *css, const char *body_html) {
+  TestCtx tc;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+  const std::string html = std::string("<html><body>") + body_html + "</body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  std::vector<u32> out;
+  for (int pi = 0; pi < book.GetPageCount(); ++pi) {
+    const u32 *b = book.GetPage(pi)->GetBuffer();
+    out.insert(out.end(), b, b + book.GetPage(pi)->GetLength());
+  }
+  return out;
+}
+
 // Regression (#189): CSS like `.noteref{vertical-align:super;font-size:smaller}`
 // makes the parser emit FONT_SIZE(small), SCRIPT_ON, text, FONT_SIZE(base),
 // SCRIPT_OFF. Text after the script span must be drawn at the base size.
@@ -1924,6 +1939,31 @@ void TestScriptSpanWithFontSizeRestoresBaseSize() {
     snprintf(label, sizeof(label), "script-span-%s: size restored after draw", cs.name);
     ExpectIntEq(label, (int)tc.text.GetPixelSize(), 16);
   }
+}
+
+// Publisher sheets often carry "sub, sup { font-size: 75% }". The renderer
+// already shrinks scripts, so that size replaces ours instead of shrinking the
+// text twice, and a line that wraps at the script keeps its full height.
+void TestPublisherFontSizeDoesNotShrinkScriptsTwice() {
+  const char *css = "sub,sup{font-size:75%}"
+                    ".ref{vertical-align:super;font-size:75%}"
+                    ".note{font-size:75%}";
+  const struct { const char *name, *markup, *plain; } cases[] = {
+      {"sub element", "log<sub>a</sub>b", "log<sub>a</sub>b"},
+      {"sup element", "log<sup>a</sup>b", "log<sup>a</sup>b"},
+      {"inline style", "log<sub style=\"font-size:60%\">a</sub>b",
+       "log<sub>a</sub>b"},
+      {"superscript class", "log<span class=\"ref\">a</span>b",
+       "log<span style=\"vertical-align:super\">a</span>b"}};
+  for (const auto &c : cases) {
+    const std::string html = std::string("<p>") + c.markup + "</p>";
+    const std::string plain = std::string("<p>") + c.plain + "</p>";
+    ExpectTrue(c.name, RawTokens(css, html.c_str()) ==
+                           RawTokens("", plain.c_str()));
+  }
+  ExpectTrue("plain small text keeps the publisher size",
+             RawTokens(css, "<p>a<span class=\"note\">b</span></p>") !=
+                 RawTokens("", "<p>a<span>b</span></p>"));
 }
 
 // Regression (#195): in a narrow column a soft-wrapped justified line can
@@ -2281,6 +2321,7 @@ int main() {
   TestParagraphsNeverLeaveWidowsOrOrphans();
   TestFootnoteSuperscriptClassRestoresSize();
   TestScriptSpanWithFontSizeRestoresBaseSize();
+  TestPublisherFontSizeDoesNotShrinkScriptsTwice();
   TestScriptTokensStayBalanced();
   TestJustifyMarkersAndSoftWraps();
   TestForcedModesKeepAuthorCenterAndRight();
