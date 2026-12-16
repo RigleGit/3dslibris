@@ -13,6 +13,7 @@
 
 #include "book/book.h"
 #include "book/page.h"
+#include "formats/common/cache_memory_utils.h"
 #include "reader/page_prerender_policy.h"
 #include "shared/app_flow_utils.h"
 #include "shared/debug_log.h"
@@ -255,8 +256,10 @@ bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
 void ConvertStep(IStatusReporter *reporter, Text *ts) {
   if (!g.valid || !ts || !g.buf_left || !g.buf_right)
     return;
-  if (!Enabled(IsNew3DS(), (uint32_t)osGetMemRegionFree(MEMREGION_ALL)) ||
-      ts->IsWideTopScreenActive())
+  // Runs on every idle frame, so it must not ask the kernel for free memory:
+  // Render already did, and the probe below covers the allocation. One such
+  // query ended in a kernel panic on a New 3DS left idle (issue #200).
+  if (ts->IsWideTopScreenActive())
     return;
   for (int i = 0; i < 2; ++i) {
     if (g.phys_state[i] != kPhysPending)
@@ -264,13 +267,9 @@ void ConvertStep(IStatusReporter *reporter, Text *ts) {
     const bool left = i == 0;
     // Vector allocation cannot fail gracefully without exceptions: probe first.
     const size_t need = (size_t)240 * 400 * 3;
-    if (g.phys[i].size() < need) {
-      void *probe = malloc(need + 4096);
-      if (!probe) {
-        g.phys_state[i] = kPhysFailed;
-        return;
-      }
-      free(probe);
+    if (g.phys[i].size() < need && !cache_memory::ProbeAlloc(need + 4096)) {
+      g.phys_state[i] = kPhysFailed;
+      return;
     }
     const uint64_t begin = osGetTime();
     (void)begin; // only read by the debug log
