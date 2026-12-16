@@ -31,7 +31,7 @@ Nintendo 3DS homebrew ebook and manga reader based on the original Nintendo DS p
 - Footnotes open in a popup on the other screen. After following a link or jumping to a chapter, `X` returns to where you were (the status bar shows `X:back`).
 - Reading statistics: the library shows progress and a check on finished books, `X` in book information toggles finished, and the statistics screen is on the last `GENERAL` settings page.
 - Faster page turns: the next page is prepared while you read.
-- Saves battery when left alone: both screens dim after 3 minutes without input and turn off after 10. The first press only wakes them. Change or disable both on the last `GENERAL` settings page.
+- Saves battery when left alone: both screens dim after 3 minutes without input and turn off after 10. If the brightness is already at its lowest, the picture is darkened instead. The first press only wakes them. Change or disable both on the last `GENERAL` settings page.
 - After an update, a short summary of what changed appears once in the library.
 - Word and phrase search in reflowable books, with whole-word matching and next/previous results.
 - Zoom and pan illustrations in EPUB, MOBI and FB2, with pad and touch controls.

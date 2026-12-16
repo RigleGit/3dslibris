@@ -15,7 +15,8 @@ Controller::Controller(const LcdOps &ops)
       restore_attempts_(0) {
   saved_[0] = saved_[1] = 0;
   for (int i = 0; i < 2; i++)
-    pending_backlight_[i] = pending_brightness_[i] = false;
+    filtered_[i] = pending_backlight_[i] = pending_brightness_[i] =
+        pending_filter_[i] = false;
 }
 
 void Controller::Configure(uint8_t dim_minutes, uint8_t off_minutes) {
@@ -44,6 +45,11 @@ void Controller::EnterDim() {
   ops_.set_brightness(kScreenTop, top < kDimRaw ? top : kDimRaw, ops_.ctx);
   ops_.set_brightness(kScreenBottom, bottom < kDimRaw ? bottom : kDimRaw,
                       ops_.ctx);
+  // Both or neither: the two screens must keep matching.
+  if (ops_.set_filter && (top < kFilterBelowRaw || bottom < kFilterBelowRaw)) {
+    filtered_[0] = ops_.set_filter(kScreenTop, true, ops_.ctx);
+    filtered_[1] = ops_.set_filter(kScreenBottom, true, ops_.ctx);
+  }
   state_ = kDimmed;
 }
 
@@ -61,10 +67,17 @@ void Controller::Restore() {
     for (int i = 0; i < 2; i++) {
       pending_backlight_[i] = state_ == kOff;
       pending_brightness_[i] = saved_valid_;
+      pending_filter_[i] = filtered_[i];
     }
   }
   restore_attempts_++;
   // Only what is still pending is retried; saved_ stays until confirmed.
+  // The filter goes first, so the backlight never shows a darkened picture.
+  for (int i = 0; i < 2; i++) {
+    const uint32_t screen = i == 0 ? kScreenTop : kScreenBottom;
+    if (pending_filter_[i] && ops_.set_filter(screen, false, ops_.ctx))
+      pending_filter_[i] = false;
+  }
   for (int i = 0; i < 2; i++) {
     const uint32_t screen = i == 0 ? kScreenTop : kScreenBottom;
     if (pending_backlight_[i] &&
@@ -78,11 +91,13 @@ void Controller::Restore() {
       pending_brightness_[i] = false;
   }
   const bool pending = pending_backlight_[0] || pending_backlight_[1] ||
-                       pending_brightness_[0] || pending_brightness_[1];
+                       pending_brightness_[0] || pending_brightness_[1] ||
+                       pending_filter_[0] || pending_filter_[1];
   if (pending && restore_attempts_ < kMaxRestoreAttempts) return;
   // Done, or out of attempts: never keep the UI blocked forever.
   for (int i = 0; i < 2; i++)
-    pending_backlight_[i] = pending_brightness_[i] = false;
+    filtered_[i] = pending_backlight_[i] = pending_brightness_[i] =
+        pending_filter_[i] = false;
   restoring_ = false;
   saved_valid_ = false;
   state_ = kActive;

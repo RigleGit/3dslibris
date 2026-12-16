@@ -15,9 +15,10 @@ struct Fake {
   std::string log;
   int light_fail[3];  // calls to fail per screen; <0 = always
   int set_fail[3];
+  int filter_fail[3];
   Fake() : get_ok(true) {
     bright[0] = 0; bright[1] = 0x40; bright[2] = 0x50;
-    for (int i = 0; i < 3; i++) light_fail[i] = set_fail[i] = 0;
+    for (int i = 0; i < 3; i++) light_fail[i] = set_fail[i] = filter_fail[i] = 0;
   }
 };
 
@@ -47,11 +48,19 @@ bool Light(uint32_t s, bool on, void *c) {
   f->log += b;
   return !ShouldFail(&f->light_fail[s]);
 }
+bool Filter(uint32_t s, bool on, void *c) {
+  Fake *f = (Fake *)c;
+  char b[48];
+  snprintf(b, sizeof b, "F%u=%d;", s, on ? 1 : 0);
+  f->log += b;
+  return !ShouldFail(&f->filter_fail[s]);
+}
 LcdOps Ops(Fake *f) {
   LcdOps o;
   o.get_brightness = Get;
   o.set_brightness = Set;
   o.set_backlight = Light;
+  o.set_filter = Filter;
   o.ctx = f;
   return o;
 }
@@ -275,10 +284,10 @@ static void TestDimNeverBrightens() {
   c.Filter(At(0));
   c.Filter(At(3 * kMin));
   test::ExpectEq("dimmed", c.state(), kDimmed);
-  test::ExpectStrEq("log", f.log.c_str(), "B1=8;B2=10;");
+  test::ExpectStrEq("log", f.log.c_str(), "B1=8;B2=10;F1=1;F2=1;");
   f.log.clear();
   c.Restore();
-  test::ExpectStrEq("restore", f.log.c_str(), "B1=8;B2=40;");
+  test::ExpectStrEq("restore", f.log.c_str(), "F1=0;F2=0;B1=8;B2=40;");
 }
 
 
@@ -357,6 +366,80 @@ static void TestPermanentFailureGivesUp() {
   test::ExpectTrue("accepts", c.AcceptsInput());
 }
 
+// #196: at the lowest brightness the backlight has nowhere to go, so the
+// picture itself is darkened.
+static void TestLowBrightnessAddsFilter() {
+  Fake f;
+  f.bright[1] = f.bright[2] = kDimRaw;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  test::ExpectEq("dimmed", c.state(), kDimmed);
+  test::ExpectStrEq("dim", f.log.c_str(), "B1=10;B2=10;F1=1;F2=1;");
+  f.log.clear();
+  c.Filter(At(10 * kMin));
+  test::ExpectStrEq("off", f.log.c_str(), "L1=0;L2=0;");
+  f.log.clear();
+  c.Filter(At(10 * kMin + 10, 1, 1));
+  test::ExpectEq("active", c.state(), kActive);
+  // The picture is right again before the backlight shows it.
+  test::ExpectStrEq("wake", f.log.c_str(),
+                    "F1=0;F2=0;L1=1;L2=1;B1=10;B2=10;");
+}
+
+static void TestFilterThreshold() {
+  Fake f;
+  f.bright[1] = f.bright[2] = kFilterBelowRaw;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  test::ExpectStrEq("backlight is enough", f.log.c_str(), "B1=10;B2=10;");
+  Fake g;
+  g.bright[1] = kFilterBelowRaw - 1;  // both screens, so they keep matching
+  g.bright[2] = kFilterBelowRaw;
+  Controller d(Ops(&g));
+  d.Filter(At(0));
+  d.Filter(At(3 * kMin));
+  test::ExpectStrEq("both filtered", g.log.c_str(), "B1=10;B2=10;F1=1;F2=1;");
+}
+
+static void TestFilterNotAppliedIsNotRemoved() {
+  Fake f;
+  f.bright[1] = f.bright[2] = kDimRaw;
+  f.filter_fail[kScreenTop] = 1;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  test::ExpectEq("still dimmed", c.state(), kDimmed);
+  f.log.clear();
+  c.Restore();
+  test::ExpectStrEq("only bottom", f.log.c_str(), "F2=0;B1=10;B2=10;");
+  LcdOps none = Ops(&f);
+  none.set_filter = nullptr;
+  Controller d(none);
+  d.Filter(At(0));
+  f.log.clear();
+  d.Filter(At(3 * kMin));
+  d.Restore();
+  test::ExpectStrEq("no filter support", f.log.c_str(),
+                    "B1=10;B2=10;B1=10;B2=10;");
+}
+
+static void TestFilterRemovalRetried() {
+  Fake f;
+  f.bright[1] = f.bright[2] = kDimRaw;
+  Controller c(Ops(&f));
+  c.Filter(At(0));
+  c.Filter(At(3 * kMin));
+  f.filter_fail[kScreenBottom] = 1;
+  c.Restore();
+  test::ExpectEq("still dimmed", c.state(), kDimmed);
+  f.log.clear();
+  c.Restore();
+  test::ExpectEq("active", c.state(), kActive);
+  test::ExpectStrEq("retry only bottom", f.log.c_str(), "F2=0;");
+}
+
 int main() {
   TestDimsAfterThreeMinutes();
   TestOffAfterTenMinutes();
@@ -379,6 +462,10 @@ int main() {
   TestBrightnessFailureRetriedWithSavedValue();
   TestFilterRetriesWithoutActivity();
   TestPermanentFailureGivesUp();
+  TestLowBrightnessAddsFilter();
+  TestFilterThreshold();
+  TestFilterNotAppliedIsNotRemoved();
+  TestFilterRemovalRetried();
   printf("test_screen_idle_controller: OK\n");
   return 0;
 }

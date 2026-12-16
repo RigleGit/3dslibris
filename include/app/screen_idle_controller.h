@@ -12,6 +12,9 @@ struct LcdOps {
   bool (*get_brightness)(uint32_t screen, uint32_t *raw, void *ctx);
   bool (*set_brightness)(uint32_t screen, uint32_t raw, void *ctx);
   bool (*set_backlight)(uint32_t screen, bool on, void *ctx);
+  // Darkens the picture itself, for when the backlight is already low. May be
+  // null. False from switching it on means the screen was left untouched.
+  bool (*set_filter)(uint32_t screen, bool on, void *ctx);
   void *ctx;
 };
 
@@ -23,6 +26,9 @@ const uint32_t kScreenBottom = 2;
 
 // Raw brightness used while dimmed (capped: a dimmer saved level is kept). Task 5's console check may adjust it.
 const uint32_t kDimRaw = 0x10;
+// Below this kDimRaw cannot even halve the backlight, so dimming would go
+// unnoticed: the picture filter is added.
+const uint32_t kFilterBelowRaw = 2 * kDimRaw;
 
 class Controller {
  public:
@@ -60,12 +66,14 @@ class Controller {
   bool dim_tried_;
   bool saved_valid_;
   uint32_t saved_[2];
+  bool filtered_[2];
   // Restore progress: set while a power-on or brightness call still has to be
   // confirmed; indexed 0 = top, 1 = bottom.
   bool restoring_;
   uint8_t restore_attempts_;
   bool pending_backlight_[2];
   bool pending_brightness_[2];
+  bool pending_filter_[2];
 };
 
 // ARM-only platform glue (source/app/screen_idle_lcd.cpp).
