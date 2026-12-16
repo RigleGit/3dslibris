@@ -3564,6 +3564,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="page-alignment") {
       TestPageAlignmentRedrawMeasurements();
       TestPageAlignmentCacheInvalidation();
+  TestLineBreakInsideScriptKeepsLineHeight();
       TestPageJustifyRendering();
     }
     else return 2;
@@ -3576,6 +3577,7 @@ int main(int argc, char **argv) {
   TestOpaqueInlineCacheBudget();
   TestPageAlignmentRedrawMeasurements();
   TestPageAlignmentCacheInvalidation();
+  TestLineBreakInsideScriptKeepsLineHeight();
   TestPageJustifyRendering();
   TestRepeatedInlineImageWidthsAndCachedDraw();
   TestCoverHeaderPreflight();

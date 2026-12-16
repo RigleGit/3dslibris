@@ -671,11 +671,21 @@ void Page::DrawState::DrawTokens() {
         next_image_author_width = (int)buf[i + 1];
       i += (i + 1 < length) ? 2 : 1;
       continue;
-    } else if (c == '\n') {
-      if (!DrawNewLine())
+    } else if (c == '\n' || c == TEXT_SCREEN_BREAK) {
+      // The paginator counts a full line even when it wraps just after a
+      // superscript or subscript opens, so advance by the base size.
+      const bool in_script = script_saved_pixelsize != 0;
+      if (in_script)
+        ts->SetPixelSize(script_saved_pixelsize);
+      bool more = true;
+      if (c == '\n')
+        more = DrawNewLine();
+      else
+        DrawScreenBreak();
+      if (in_script)
+        ts->SetPixelSize(ScriptPixelSize(script_saved_pixelsize));
+      if (!more)
         break;
-    } else if (c == TEXT_SCREEN_BREAK) {
-      DrawScreenBreak();
     } else if (c == TEXT_LINE_START_X) {
       if (i + 1 < length) {
         const int x =

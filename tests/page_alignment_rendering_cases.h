@@ -59,6 +59,47 @@ void TestPageAlignmentRedrawMeasurements() {
   }
 }
 
+// A line can wrap right after a script opens ("log" / subscript "10"). The
+// paginator counts a full line there, so the drawn line must be as tall.
+void TestLineBreakInsideScriptKeepsLineHeight() {
+  const u32 scripts[][2] = {{TEXT_SUBSCRIPT_ON, TEXT_SUBSCRIPT_OFF},
+                            {TEXT_SUPERSCRIPT_ON, TEXT_SUPERSCRIPT_OFF}};
+  const u32 breaks[] = {'\n', TEXT_SCREEN_BREAK};
+  for (const auto &script : scripts) {
+    for (u32 brk : breaks) {
+      Text text;
+      text.capture_rendered_text = true;
+      text.display.width = 240;
+      std::vector<u16> left(400 * 400), right(400 * 400);
+      text.screenleft = left.data();
+      text.screenright = right.data();
+      BookContext ctx;
+      ctx.text = &text;
+      Book book(ctx);
+      Page page(&book);
+      const u32 inside[] = {'A', script[0], brk, '1', script[1], 'B'};
+      const u32 outside[] = {'A', brk, script[0], '1', script[1], 'B'};
+      page.SetBuffer(outside, 6);
+      page.Draw(&text);
+      test::ExpectEqU("reference draws every glyph",
+                      text.rendered_glyphs.size(), 3);
+      const int script_y = text.rendered_glyphs[1].y;
+      const int base_y = text.rendered_glyphs[2].y;
+      text.rendered_glyphs.clear();
+      page.SetBuffer(inside, 6);
+      page.Draw(&text);
+      test::ExpectEqU("wrapped script draws every glyph",
+                      text.rendered_glyphs.size(), 3);
+      test::ExpectEq("wrapped script sits on a full line",
+                     text.rendered_glyphs[1].y, script_y);
+      test::ExpectEq("text after a wrapped script sits on a full line",
+                     text.rendered_glyphs[2].y, base_y);
+      test::ExpectEq("wrapped script stays small",
+                     text.rendered_glyphs[1].width, 5);
+    }
+  }
+}
+
 void TestPageAlignmentCacheInvalidation() {
   Text text;
   text.capture_rendered_text = true;
