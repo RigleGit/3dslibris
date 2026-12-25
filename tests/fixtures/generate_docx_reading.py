@@ -234,6 +234,41 @@ def lost_text_docs(folder, base):
     write(folder / 'textbox.docx', base + media + [('word/document.xml', doc(body))])
 
 
+def style(sid, name, extra=''):
+    return ('<w:style w:type="paragraph" w:styleId="%s"><w:name w:val="%s"/>%s</w:style>'
+            % (sid, name, extra))
+
+
+def index_docs(folder, base):
+    styles = ('<?xml version="1.0" encoding="UTF-8"?><w:styles %s>' % W +
+              style('Titre1', 'heading 1') + style('Titre', 'Title') +
+              style('Subtitle', 'Subtitle', '<w:basedOn w:val="Titre"/>') +
+              style('NoHead', 'No Head', '<w:basedOn w:val="Titre1"/>'
+                    '<w:pPr><w:outlineLvl w:val="9"/></w:pPr>') +
+              style('Deeper', 'Deeper', '<w:basedOn w:val="NoHead"/>') +
+              '</w:styles>')
+    t = lambda s: '<w:t xml:space="preserve">%s</w:t>' % s
+    split = lambda a, mid, b: '<w:r>%s%s%s</w:r>' % (t(a), mid, t(b))
+    numbered = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr>'
+    body = ''.join([
+        p('Intro.'),
+        p(style='Titre1', raw='<w:r><w:br w:type="page"/></w:r>' + run('After Break Heading')),
+        p(style='Titre1', raw=split('Two', '<w:br/>', 'Lines')),
+        p(style='Titre1', raw=split('Tab', '<w:tab/>', 'Heading')),
+        p(style='Titre1', raw=split('Spider', '<w:noBreakHyphen/>', 'Man')),
+        p(style='Titre1', raw=split('minus ', '<w:noBreakHyphen/>', 'five')),
+        p('Nine by direct formatting', 'Titre1', '<w:outlineLvl w:val="9"/>'),
+        p('Nine by style', 'NoHead'),
+        p('Nine by base style', 'Deeper'),
+        p('Only a subtitle', 'Subtitle'),
+        p('Real Title', 'Titre'),
+        p('Numbered Heading', 'Titre1', numbered),
+        p('Numbered item', extra_ppr=numbered),
+    ])
+    write(folder / 'index.docx', base + [('word/styles.xml', styles),
+                                         ('word/document.xml', doc(body))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -284,6 +319,7 @@ def generate(folder):
                   'the next line of the page.')) for n in range(1, 61)) +
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     lost_text_docs(folder, base)
+    index_docs(folder, base)
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
     write(folder / 'malformed.docx', base + [('word/document.xml', doc(p('x'))[:-30])])
     (folder / 'corrupt.docx').write_bytes(b'PK\x03\x04 this is not a zip archive')

@@ -1284,6 +1284,29 @@ void TestDocxTextBoxes() {
   }
 }
 
+// The index names what the page shows, and only real headings.
+void TestDocxChapterIndex() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("index DOCX opens", OpenDocx(&book, "index.docx"), 0);
+  std::string titles;
+  for (const ChapterEntry &c : book.GetChapters())
+    titles += c.title + "|";
+  test::ExpectStrEq("index titles", titles.c_str(),
+      "After Break Heading|Two Lines|Tab Heading|Spider-Man|minus -five|"
+      "Real Title|Numbered Heading|");
+  test::ExpectEq("a heading after its own page break is listed on the new page",
+                 book.GetChapters()[0].page,
+                 PageContaining(&book, "After Break Heading"));
+  const std::string all = BookText(&book);
+  test::ExpectStrContains("space before a non-breaking hyphen", all.c_str(), "minus -five");
+  test::ExpectTrue("no list marker on a heading",
+                   all.find("- Numbered Heading") == std::string::npos);
+  test::ExpectStrContains("list items keep their marker", all.c_str(), "- Numbered item");
+}
+
 void TestDocxRich() {
   Text text;
   BookContext ctx;
@@ -3720,6 +3743,7 @@ int main(int argc, char **argv) {
       TestDocxWrapsAfterStyleChange();
       TestDocxDrawsEveryWord();
       TestDocxTextBoxes();
+      TestDocxChapterIndex();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -3776,6 +3800,7 @@ int main(int argc, char **argv) {
   TestDocxWrapsAfterStyleChange();
   TestDocxDrawsEveryWord();
   TestDocxTextBoxes();
+  TestDocxChapterIndex();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

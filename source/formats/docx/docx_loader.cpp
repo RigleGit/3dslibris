@@ -109,6 +109,12 @@ static int HeadingNumberFromName(const char *name) {
   return *rest - '0';
 }
 
+static int InheritedHeadingNumber(const char *name, int hop) {
+  if (hop > 0 && EqualsNoCase(name, "title"))
+    return 0;
+  return HeadingNumberFromName(name);
+}
+
 static int ClampLevel(int level) {
   if (level < 0)
     return 0;
@@ -220,7 +226,7 @@ static void ApplyRprElement(const char *local, const char **attr,
 struct StyleInfo {
   std::string name;
   std::string based_on;
-  int outline; // -1 when absent
+  int outline; // -1 when absent, 9 = body text
   RunProps rpr;
   StyleInfo() : outline(-1) {}
 };
@@ -271,7 +277,7 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
     ApplyRprElement(local, attr, &s->current.rpr);
   } else if (!strcmp(local, "outlineLvl") && s->in_style_ppr && val) {
     int level = atoi(val);
-    s->current.outline = (level >= 0 && level <= 8) ? level : -1;
+    s->current.outline = (level >= 0 && level <= 9) ? level : -1;
   }
 }
 
@@ -293,18 +299,22 @@ static void styles_end(void *userdata, const char *el) {
 }
 
 // Heading level (0-based) for a paragraph style id, or -1. Follows basedOn
-// chains so custom styles derived from a heading stay headings.
+// chains so custom styles derived from a heading stay headings. Outline level 9
+// is Word's "body text" and ends the walk; "Title" counts only on the style
+// itself (subtitles are often based on it).
 static int StyleHeadingLevel(const StyleMap &styles, const std::string &id) {
   std::string cur = id;
   for (int hop = 0; hop < 8 && !cur.empty(); hop++) {
     StyleMap::const_iterator it = styles.find(cur);
     if (it == styles.end()) {
-      int n = HeadingNumberFromName(cur.c_str());
+      int n = InheritedHeadingNumber(cur.c_str(), hop);
       return n > 0 ? ClampLevel(n - 1) : -1;
     }
-    int n = HeadingNumberFromName(it->second.name.c_str());
+    if (it->second.outline == 9)
+      return -1;
+    int n = InheritedHeadingNumber(it->second.name.c_str(), hop);
     if (n == 0)
-      n = HeadingNumberFromName(cur.c_str());
+      n = InheritedHeadingNumber(cur.c_str(), hop);
     if (n > 0)
       return ClampLevel(n - 1);
     if (it->second.outline >= 0)
@@ -544,6 +554,22 @@ static void DocxEmitNoteLabel(DocxState *s) {
   DocxEmitRaw(s, " ", 1);
 }
 
+// Heading level (0-based) of the open paragraph, or -1.
+static int DocxHeadingLevel(const DocxState *s) {
+  if (s->outline == 9)
+    return -1;
+  if (s->outline >= 0 && s->outline < 9)
+    return ClampLevel(s->outline);
+  return s->style_id.empty() ? -1 : StyleHeadingLevel(*s->styles, s->style_id);
+}
+
+// Breaks and tabs separate words in a chapter title too.
+static void DocxHeadingSpace(DocxState *s) {
+  if (!s->heading_text.empty() &&
+      s->heading_text[s->heading_text.size() - 1] != ' ')
+    s->heading_text.push_back(' ');
+}
+
 // Content is about to be emitted: write the note label and list bullet once
 // per paragraph.
 static void DocxBeginContent(DocxState *s) {
@@ -554,7 +580,7 @@ static void DocxBeginContent(DocxState *s) {
     s->label_pending = false;
     DocxEmitNoteLabel(s);
   }
-  if (s->numbered && !s->bullet_done) {
+  if (s->numbered && !s->bullet_done && DocxHeadingLevel(s) < 0) {
     s->bullet_done = true;
     DocxEmitRaw(s, "- ", 2);
   }
@@ -606,6 +632,9 @@ static void DocxPageBreak(DocxState *s) {
   s->last_ws = true;
   book_xml_parser_support::FlushInlineTailAndDeferredStyle(p, p->ts);
   book_xml_parser_support::ForceHardPageBreak(p);
+  // A paragraph with nothing shown yet starts on the new page.
+  if (s->in_p && !s->has_text && s->book)
+    s->para_page = s->book->GetPageCount();
 }
 
 // A reference mark in the body: "[n]", linked to the note.
@@ -690,11 +719,7 @@ static void DocxCloseParagraph(DocxState *s) {
   s->in_ppr = false;
   if (!s->has_text)
     return; // empty paragraphs (spacers, bare page breaks) add no blank lines
-  int level = -1;
-  if (s->outline >= 0 && s->outline <= 8)
-    level = ClampLevel(s->outline);
-  else if (!s->style_id.empty())
-    level = StyleHeadingLevel(*s->styles, s->style_id);
+  const int level = DocxHeadingLevel(s);
   if (level >= 0 && s->book && !s->notes_mode)
     AddChapterAtPageIfUnique(s->book, s->para_page, s->heading_text, (u8)level);
   if (!s->has_words) {
@@ -925,6 +950,7 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
       DocxEmitRaw(s, "\t", 1);
+      DocxHeadingSpace(s);
       s->pending_space = false;
     }
   } else if (s->in_p && !strcmp(local, "br")) {
@@ -934,18 +960,27 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     } else if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
       DocxEmitRaw(s, "\n", 1);
+      DocxHeadingSpace(s);
       s->pending_space = false;
     }
   } else if (s->in_p && !strcmp(local, "cr")) {
     if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
       DocxEmitRaw(s, "\n", 1);
+      DocxHeadingSpace(s);
       s->pending_space = false;
     }
   } else if (s->in_p && !strcmp(local, "noBreakHyphen")) {
     if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
+      if (s->pending_space && !s->last_ws) {
+        DocxEmitRaw(s, " ", 1);
+        DocxHeadingSpace(s);
+      }
+      s->pending_space = false;
       DocxEmitRaw(s, "-", 1);
+      s->heading_text.push_back('-');
+      s->has_words = true;
     }
   }
 }
