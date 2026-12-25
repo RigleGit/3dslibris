@@ -950,12 +950,14 @@ bool Page::DrawState::DrawInlineImage() {
     int current_screen = on_first_screen ? 0 : 1;
     const InlineImageContext image_context = next_image_context;
     const int image_author_width = next_image_author_width;
+    // linebegan stays set across newlines here but not in the paginator: the
+    // picture must be planned as the paginator planned it.
+    const bool line_began = ts->linebegan && !line_alignment_pending;
     book->PlanInlineImageLayout(ts, image_id, current_screen, ts->GetPenX(),
-                                ts->GetPenY(), ts->linebegan, image_context,
+                                ts->GetPenY(), line_began, image_context,
                                 &image_plan, image_author_width);
     if (next_image_align != 0)
-      ApplyFloatImageLayoutOverride(&image_plan, ts->linebegan,
-                                    ts->linespacing);
+      ApplyFloatImageLayoutOverride(&image_plan, line_began, ts->linespacing);
     next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
     next_image_author_width = 0;
 

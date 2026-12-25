@@ -1167,6 +1167,123 @@ void TestDocxWrapsAfterStyleChange() {
   test::ExpectEq("no wrapped line starts with a space", indented, 0);
 }
 
+// One book opened and drawn with the real Page::Draw in a given orientation.
+struct DrawnDoc {
+  Text text;
+  std::vector<u16> left, right;
+  unsigned char orientation;
+  BookContext ctx;
+  std::unique_ptr<Book> book;
+  std::vector<std::string> words; // what reached the screens, in order
+  int past_right_edge, overlaps, images;
+
+  DrawnDoc(unsigned char orient, int font_size)
+      : left(400 * 400), right(400 * 400), orientation(orient),
+        past_right_edge(0), overlaps(0), images(0) {
+    text.capture_rendered_text = true;
+    text.landscape = orient == 2;
+    text.display.width = orient == 2 ? 400 : 240;
+    text.display.height = 400;
+    text.SetPixelSize(font_size);
+    text.screenleft = left.data();
+    text.screenright = right.data();
+    ctx.text = &text;
+    ctx.orientation = &orientation;
+    book.reset(new Book(ctx));
+  }
+
+  // Draws every page; returns the open result.
+  int Run(const char *folder_env, const char *name) {
+    book->SetFolderName(getenv(folder_env));
+    book->SetFileName(name);
+    book->format = app_flow_utils::DetectBookFormat(name);
+    const int rc = book_parser::Open(book.get());
+    if (rc != 0)
+      return rc;
+    std::string word;
+    for (int page = 0; page < book->GetPageCount(); ++page) {
+      text.rendered_glyphs.clear();
+      Page *current = book->GetPage(page);
+      current->Draw(&text);
+      for (const auto &entry : current->GetRenderedSelectables())
+        images += entry.kind == Page::IMAGE;
+      const Text::RenderedGlyph *prev = nullptr;
+      for (const auto &g : text.rendered_glyphs) {
+        const bool new_line = prev && (g.y != prev->y || g.screen != prev->screen);
+        const bool on_left = g.screen == text.screenleft;
+        if (g.y > text.LogicalHeightFor(on_left))
+          continue; // below the screen: not seen
+        if (g.codepoint > 32 &&
+            g.x + g.width > text.LogicalWidthFor(on_left) - text.margin.right)
+          past_right_edge++;
+        if (prev && !new_line && g.codepoint > 32 && prev->codepoint > 32 &&
+            g.x < prev->x + prev->width)
+          overlaps++;
+        if ((new_line || g.codepoint <= 32) && !word.empty()) {
+          words.push_back(word);
+          word.clear();
+        }
+        if (g.codepoint > 32)
+          word.push_back(g.codepoint < 128 ? (char)g.codepoint : '?');
+        prev = &g;
+      }
+      if (!word.empty()) {
+        words.push_back(word);
+        word.clear();
+      }
+    }
+    return 0;
+  }
+
+  std::string Joined() const {
+    std::string out;
+    for (const std::string &w : words)
+      out += out.empty() ? w : " " + w;
+    return out;
+  }
+};
+
+// Every word of the document must reach a screen, whatever opens it.
+void TestDocxDrawsEveryWord() {
+  const struct { const char *name, *title; int images; } docs[] = {
+      {"lost-plain.docx", "Start title", 0},
+      {"lost-bold.docx", "Bold title", 0},
+      {"lost-italic.docx", "Italic title", 0},
+      {"lost-picturestart.docx", "Picture title", 1},
+      {"lost-picture.docx", "Start title", 1}};
+  for (const auto &doc : docs) {
+    std::string expected = doc.title;
+    for (int i = 1; i < 500; ++i)
+      expected += " w" + std::to_string(i);
+    for (unsigned char orientation : {0, 1, 2}) {
+      for (int font_size : {10, 12, 14, 18}) {
+        DrawnDoc d(orientation, font_size);
+        const std::string label = std::string(doc.name) + " o" +
+            std::to_string(orientation) + " px" + std::to_string(font_size);
+        test::ExpectEq((label + " opens").c_str(),
+                       d.Run("TEST_DOCX_READING_DIR", doc.name), 0);
+        test::ExpectStrEq((label + " draws every word").c_str(),
+                          d.Joined().c_str(), expected.c_str());
+        test::ExpectEq((label + " draws its picture").c_str(), d.images, doc.images);
+      }
+    }
+  }
+}
+
+// A drawing inside a text box must not end the box, and the box's own
+// paragraphs follow the paragraph that holds it.
+void TestDocxTextBoxes() {
+  for (unsigned char orientation : {0, 2}) {
+    DrawnDoc d(orientation, 12);
+    test::ExpectEq("text box DOCX opens",
+                   d.Run("TEST_DOCX_READING_DIR", "textbox.docx"), 0);
+    test::ExpectStrEq("text box words and order", d.Joined().c_str(),
+        "Before. THIS SENTENCE MUST BE VISIBLE. Figure one After the choice. "
+        "Choice words Old box second line Host goes on. Nested Deeper After.");
+    test::ExpectEq("every picture of a box shows", d.images, 2);
+  }
+}
+
 void TestDocxRich() {
   Text text;
   BookContext ctx;
@@ -3597,6 +3714,14 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="reflow-preparation") TestSharedReflowPreparation();
     else if(std::string(argv[1])=="inline-zip") TestInlineZipLifetime();
     else if(std::string(argv[1])=="fb2-storage") TestFb2ResourceStorageLimitsAndRecovery();
+    else if(std::string(argv[1])=="docx") {
+      TestDocxReading();
+      TestDocxPreparation();
+      TestDocxWrapsAfterStyleChange();
+      TestDocxDrawsEveryWord();
+      TestDocxTextBoxes();
+      TestDocxRich();
+    }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
     else if(std::string(argv[1])=="image-toggle") TestDisableEbookImages();
     else if (std::string(argv[1]) == "figure-transition")
@@ -3649,6 +3774,8 @@ int main(int argc, char **argv) {
   TestDocxReading();
   TestDocxPreparation();
   TestDocxWrapsAfterStyleChange();
+  TestDocxDrawsEveryWord();
+  TestDocxTextBoxes();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

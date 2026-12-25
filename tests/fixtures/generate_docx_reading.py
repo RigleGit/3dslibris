@@ -198,6 +198,42 @@ def basic_body():
     return ''.join(parts)
 
 
+def box(inner):
+    return ('<w:drawing><wp:inline><a:graphic><a:graphicData><wps:wsp '
+            'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">'
+            '<wps:txbx><w:txbxContent>%s</w:txbxContent></wps:txbx></wps:wsp>'
+            '</a:graphicData></a:graphic></wp:inline></w:drawing>' % inner)
+
+
+def lost_text_docs(folder, base):
+    words = p(' '.join('w%d' % i for i in range(1, 500)))
+    start = {'plain': p('Start title'), 'bold': p(raw=run('Bold title', '<w:b/>')),
+             'italic': p(raw=run('Italic title', '<w:i/>')),
+             'picturestart': p(raw=drawing('rId5') + run('Picture title')),
+             'picture': p('Start title') + p(raw=drawing('rId5', 3810000, 2857500))}
+    media = [('word/_rels/document.xml.rels', DOC_RELS),
+             ('word/media/image1.png', png(400, 300, (30, 90, 200))),
+             ('word/media/image2.jpeg', JPEG)]
+    for name, head in start.items():
+        write(folder / ('lost-%s.docx' % name), base + media + [
+            ('word/document.xml', doc(head + words))])
+
+    # Drawings inside drawings: the host paragraph goes on after the box.
+    inside = p(raw=drawing('rId5')) + p('Figure one') + p(raw=drawing('rId6'))
+    fallback = '<w:pict><v:textbox xmlns:v="urn:schemas-microsoft-com:vml"><w:txbxContent>%s</w:txbxContent></v:textbox></w:pict>'
+    mc = ('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+          '<mc:Choice Requires="wps">%s</mc:Choice><mc:Fallback>%s</mc:Fallback></mc:AlternateContent>')
+    body = (p('Before.') +
+            p(raw='<w:r>%s</w:r>' % box(inside) + run('THIS SENTENCE MUST BE VISIBLE.')) +
+            p(raw='<w:r>%s</w:r>' % (mc % (box(p('Choice words')), fallback % p('Choice words'))) +
+              run('After the choice.')) +
+            p(raw='<w:r>%s</w:r>' % (fallback % (p('Old box') + p('second line')))) +
+            p(raw=run('Host ') + '<w:r>%s</w:r>' % box(p(raw=run('Nested') + '<w:r>%s</w:r>' % box(p('Deeper')))) +
+              run('goes on.')) +
+            p('After.'))
+    write(folder / 'textbox.docx', base + media + [('word/document.xml', doc(body))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -247,6 +283,7 @@ def generate(folder):
               run(' tail-end of a sentence that is long enough to wrap onto '
                   'the next line of the page.')) for n in range(1, 61)) +
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
+    lost_text_docs(folder, base)
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
     write(folder / 'malformed.docx', base + [('word/document.xml', doc(p('x'))[:-30])])
     (folder / 'corrupt.docx').write_bytes(b'PK\x03\x04 this is not a zip archive')

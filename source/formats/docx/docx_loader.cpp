@@ -61,6 +61,9 @@ static const size_t kDocxNoteIdMax = 32;
 static const char kDocxDocPath[] = "word/document.xml";
 static const size_t kDocxTextRunMax = 1024 * 1024;
 static const size_t kDocxChunkBytes = 16 * 1024;
+// Text boxes and their pictures wait for the end of the paragraph holding them.
+static const size_t kDocxBoxItemMax = 256;
+static const size_t kDocxBoxTextMax = 32 * 1024;
 static const int kDocxMaxHeadingLevel = 6; // 0-based, same cap as ODT (7 levels)
 
 static const char *XmlLocalName(const char *name) {
@@ -335,6 +338,12 @@ static RunProps StyleRunProps(const StyleMap &styles, const std::string &id) {
 // ---------------------------------------------------------------------------
 // word/document.xml
 
+// A paragraph of a text box, or (rid set) a picture.
+struct BoxItem {
+  std::string text;
+  std::string rid;
+};
+
 struct DocxState {
   parsedata_t *parsedata;
   Book *book;
@@ -371,9 +380,13 @@ struct DocxState {
   bool pending_space;
   bool last_ws; // the last emitted character is whitespace (or nothing yet)
   std::string out;
-  // w:drawing / w:pict
-  bool in_drawing;
-  std::string drawing_embed;
+  // w:drawing / w:pict; text boxes nest them.
+  int drawing_depth;
+  int txbx_depth;
+  std::vector<std::string> drawing_embeds; // pictures outside any text box
+  std::vector<BoxItem> box;
+  std::string box_text; // text box paragraph being read
+  size_t box_bytes;
   // footnotes and endnotes
   std::map<std::string, int> note_numbers; // "f<id>" / "e<id>" -> displayed number
   int foot_count;
@@ -393,7 +406,7 @@ struct DocxState {
         bullet_done(false), has_text(false), has_words(false), para_page(0),
         in_r(false), in_rpr(false), run_dirty(true), para_props_ready(false),
         in_t(false), t_preserve(false), pending_space(false), last_ws(true),
-        in_drawing(false), foot_count(0), end_count(0), notes_mode(false),
+        drawing_depth(0), txbx_depth(0), box_bytes(0), foot_count(0), end_count(0), notes_mode(false),
         notes_endnotes(false), notes_heading_done(false), note_active(false),
         label_pending(false), note_number(0) {}
 
@@ -405,7 +418,11 @@ struct DocxState {
     in_p = in_ppr = false;
     in_r = in_rpr = false;
     in_t = false;
-    in_drawing = false;
+    drawing_depth = txbx_depth = 0;
+    drawing_embeds.clear();
+    box.clear();
+    box_text.clear();
+    box_bytes = 0;
     note_active = false;
     label_pending = false;
     pending_space = false;
@@ -666,7 +683,7 @@ static void DocxBeginParagraph(DocxState *s) {
   s->run_dirty = true;
 }
 
-static void DocxEndParagraph(DocxState *s) {
+static void DocxCloseParagraph(DocxState *s) {
   if (!s->in_p)
     return;
   s->in_p = false;
@@ -690,6 +707,103 @@ static void DocxEndParagraph(DocxState *s) {
   else
     DocxEmitRaw(s, "\n\n", 2);
   s->pending_space = false;
+}
+
+static void DocxAddBoxItem(DocxState *s, const std::string &text,
+                           const char *rid) {
+  if (s->box.size() >= kDocxBoxItemMax ||
+      s->box_bytes + text.size() > kDocxBoxTextMax)
+    return;
+  BoxItem item;
+  item.text = text;
+  if (rid)
+    item.rid = rid;
+  s->box_bytes += text.size();
+  s->box.push_back(item);
+}
+
+static void DocxEndBoxParagraph(DocxState *s) {
+  if (!s->box_text.empty())
+    DocxAddBoxItem(s, s->box_text, NULL);
+  s->box_text.clear();
+}
+
+static void DocxBoxText(DocxState *s, const std::string &text) {
+  if (s->box_text.size() + text.size() <= kDocxBoxTextMax)
+    s->box_text += text;
+}
+
+// A text box is read while its host paragraph is open, so its content follows
+// that paragraph as paragraphs of its own.
+static void DocxEndParagraph(DocxState *s) {
+  if (!s->in_p)
+    return;
+  DocxCloseParagraph(s);
+  std::vector<BoxItem> box;
+  box.swap(s->box);
+  s->box_bytes = 0;
+  for (size_t i = 0; i < box.size(); i++) {
+    DocxBeginParagraph(s);
+    s->rstyle.clear();
+    s->run_direct = RunProps();
+    if (box[i].rid.empty())
+      DocxEmitText(s, box[i].text, true);
+    else
+      DocxEmitImage(s, box[i].rid);
+    DocxCloseParagraph(s);
+  }
+}
+
+// An element inside w:drawing / w:pict: picture references and text boxes.
+static void DocxStartInDrawing(DocxState *s, const char *local,
+                               const char **attr) {
+  if (!strcmp(local, "drawing") || !strcmp(local, "pict")) {
+    s->drawing_depth++;
+  } else if (!strcmp(local, "txbxContent")) {
+    s->txbx_depth++;
+  } else if (!strcmp(local, "blip") || !strcmp(local, "imagedata")) {
+    const char *rid = XmlAttr(attr, local[0] == 'b' ? "embed" : "id");
+    if (!rid || !*rid || strlen(rid) > kDocxStyleStringMax)
+      return;
+    if (s->txbx_depth > 0) {
+      DocxEndBoxParagraph(s);
+      DocxAddBoxItem(s, std::string(), rid);
+    } else if (s->drawing_embeds.size() < kDocxBoxItemMax) {
+      s->drawing_embeds.push_back(rid);
+    }
+  } else if (s->txbx_depth <= 0) {
+    return;
+  } else if (!strcmp(local, "p")) {
+    DocxEndBoxParagraph(s); // a box inside a box interrupts its paragraph
+  } else if (!strcmp(local, "t")) {
+    const char *space = XmlAttr(attr, "space");
+    s->in_t = true;
+    s->t_preserve = space && !strcmp(space, "preserve");
+    s->t_buf.clear();
+  } else if (!strcmp(local, "br") || !strcmp(local, "cr") ||
+             !strcmp(local, "tab")) {
+    DocxBoxText(s, " ");
+  } else if (!strcmp(local, "noBreakHyphen")) {
+    DocxBoxText(s, "-");
+  }
+}
+
+static void DocxEndInDrawing(DocxState *s, const char *local) {
+  if (!strcmp(local, "t") && s->in_t) {
+    s->in_t = false;
+    DocxBoxText(s, s->t_preserve ? s->t_buf : Trim(s->t_buf));
+    s->t_buf.clear();
+  } else if (!strcmp(local, "p")) {
+    DocxEndBoxParagraph(s);
+  } else if (!strcmp(local, "txbxContent")) {
+    if (s->txbx_depth > 0)
+      s->txbx_depth--;
+  } else if ((!strcmp(local, "drawing") || !strcmp(local, "pict")) &&
+             --s->drawing_depth == 0) {
+    for (size_t i = 0; i < s->drawing_embeds.size(); i++)
+      DocxEmitImage(s, s->drawing_embeds[i]);
+    s->drawing_embeds.clear();
+  }
 }
 
 // Start of a w:footnote / w:endnote in word/footnotes.xml or endnotes.xml.
@@ -731,23 +845,12 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     return;
   }
   const char *local = XmlLocalName(el);
-  if (s->in_drawing) {
-    // Only the picture reference matters; text boxes and shapes are ignored.
-    if (!strcmp(local, "blip")) {
-      const char *embed = XmlAttr(attr, "embed");
-      if (embed && s->drawing_embed.empty() &&
-          strlen(embed) <= kDocxStyleStringMax)
-        s->drawing_embed = embed;
-    } else if (!strcmp(local, "imagedata")) {
-      const char *rid = XmlAttr(attr, "id");
-      if (rid && s->drawing_embed.empty() &&
-          strlen(rid) <= kDocxStyleStringMax)
-        s->drawing_embed = rid;
-    }
-    return;
-  }
   if (DocxIsSkippedSubtree(local)) {
     s->skip_depth = 1;
+    return;
+  }
+  if (s->drawing_depth > 0) {
+    DocxStartInDrawing(s, local, attr);
     return;
   }
   if (s->notes_mode) {
@@ -801,8 +904,9 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
       s->in_rpr = true;
   } else if (!strcmp(local, "drawing") || !strcmp(local, "pict")) {
     if (s->in_p) {
-      s->in_drawing = true;
-      s->drawing_embed.clear();
+      s->drawing_depth = 1;
+      s->txbx_depth = 0;
+      s->box_text.clear();
     } else {
       s->skip_depth = 1;
     }
@@ -862,12 +966,8 @@ static void docx_end(void *userdata, const char *el) {
     return;
   }
   const char *local = XmlLocalName(el);
-  if (s->in_drawing) {
-    if (!strcmp(local, "drawing") || !strcmp(local, "pict")) {
-      s->in_drawing = false;
-      DocxEmitImage(s, s->drawing_embed);
-      s->drawing_embed.clear();
-    }
+  if (s->drawing_depth > 0) {
+    DocxEndInDrawing(s, local);
     return;
   }
   if (!strcmp(local, "t") && s->in_t) {
@@ -1079,6 +1179,12 @@ bool Preparation::Begin(Book *book, const std::string &path) {
   parse_init(&pd);
   pd.reporter = deps.reporter;
   pd.ts = deps.ts;
+  if (deps.ts) {
+    // A style token can precede the first glyph, so the page is never empty
+    // when text arrives: start the pen where Page::Draw starts it.
+    pd.pen.x = deps.ts->margin.left;
+    pd.pen.y = deps.ts->margin.top + deps.ts->GetHeight();
+  }
   pd.prefs = deps.prefs;
   pd.book = book;
   pd.docpath = kDocxDocPath;
