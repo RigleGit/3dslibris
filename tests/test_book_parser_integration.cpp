@@ -1116,6 +1116,57 @@ void TestDocxReading() {
 }
 
 
+// Text after a style change continues on the same line: a line may only end
+// where the next word would not have fitted.
+void TestDocxWrapsAfterStyleChange() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("midline DOCX opens", OpenDocx(&book, "midline.docx"), 0);
+  const size_t columns =
+      (size_t)(text.display.width - text.margin.left - text.margin.right) /
+      text.GetAdvance('a');
+  int wrapped = 0, early = 0, overflowing = 0, indented = 0;
+  bool last_break_kept = false;
+  for (int pg = 0; pg < book.GetPageCount(); ++pg) {
+    Page *page = book.GetPage(pg);
+    std::vector<std::string> lines(1);
+    for (int i = 0; i < page->GetLength(); ++i) {
+      const u32 c = page->GetBuffer()[i];
+      if (c == '\n')
+        lines.push_back(std::string());
+      else if (c >= 32 && c < 128)
+        lines.back().push_back((char)c);
+    }
+    for (size_t i = 0; i < lines.size(); ++i) {
+      const std::string &line = lines[i];
+      const size_t end = line.find_last_not_of(' ');
+      if (end == std::string::npos)
+        continue;
+      overflowing += end + 1 > columns;
+      indented += line[0] == ' ';
+      if (i + 1 >= lines.size() || lines[i + 1].empty())
+        continue;
+      ++wrapped;
+      const std::string &next = lines[i + 1];
+      if (line == "LAST LINE") {
+        last_break_kept = next == "AFTER BREAK";
+        continue;
+      }
+      const size_t word = next.find_first_of(" -");
+      const size_t word_len =
+          word == std::string::npos ? next.size() : word + (next[word] == '-');
+      early += line.size() + word_len <= columns;
+    }
+  }
+  test::ExpectTrue("line break in the last paragraph is kept", last_break_kept);
+  test::ExpectGt("midline DOCX wraps its paragraphs", wrapped, 60);
+  test::ExpectEq("no line ends before it is full", early, 0);
+  test::ExpectEq("no line passes the right margin", overflowing, 0);
+  test::ExpectEq("no wrapped line starts with a space", indented, 0);
+}
+
 void TestDocxRich() {
   Text text;
   BookContext ctx;
@@ -3597,6 +3648,7 @@ int main(int argc, char **argv) {
   TestOdtSearch();
   TestDocxReading();
   TestDocxPreparation();
+  TestDocxWrapsAfterStyleChange();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

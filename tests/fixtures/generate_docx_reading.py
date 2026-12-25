@@ -241,6 +241,12 @@ def generate(folder):
     body = ''.join(p('Paragraph %d marker %s' % (i, 'word ' * 12),
                      'Heading1' if i % 500 == 0 else None) for i in range(3000))
     write(folder / 'long.docx', base + [('word/document.xml', doc(body))])
+    # A style change at every column of the line, followed by text that wraps.
+    write(folder / 'midline.docx', base + [('word/document.xml', doc(''.join(
+        p(raw=run('a' * n + ' ') + run('bold words', '<w:b/>') +
+              run(' tail-end of a sentence that is long enough to wrap onto '
+                  'the next line of the page.')) for n in range(1, 61)) +
+        p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
     write(folder / 'malformed.docx', base + [('word/document.xml', doc(p('x'))[:-30])])
     (folder / 'corrupt.docx').write_bytes(b'PK\x03\x04 this is not a zip archive')

@@ -1210,10 +1210,9 @@ ReflowPreparation::Result Preparation::Step() {
   case State::Finish:
     unzClose(s.uf);
     s.uf = NULL;
+    // Flush first: the last paragraph is laid out like the rest (TAG_PRE).
+    DocxFlush(&s.docx);
     parse_pop(s.parsedata.get());
-    if (s.parsedata->ts)
-      book_xml_parser_support::FlushInlineTailAndDeferredStyle(
-          s.parsedata.get(), s.parsedata->ts);
     FinalizePlainPage(s.parsedata.get());
     SetNonEpubTocConfidence(s.book, true);
     s.phase = State::Done;

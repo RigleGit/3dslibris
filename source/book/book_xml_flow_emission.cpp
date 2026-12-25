@@ -350,9 +350,27 @@ static void EmitPreformattedUtf8Segment(
       continue;
     }
 
+    // After a style change the line is already part full: fill the rest of it.
+    // RTL segments carry their own line width and always take a whole line.
+    const int right_edge = ReadingWidthForParseScreen(p, ts) - ts->margin.right;
+    const bool continues_line = p->linebegan && !pre_has_rtl;
     text_layout_utils::LineBreakMeasureResult segment =
         text_layout_utils::FindPreformattedLineBreakAndMeasure(
+            pre_run, unit_index,
+            continues_line ? right_edge - p->pen.x : max_pre_line_width);
+    // A single space that does not fit hangs at the end of the line.
+    const bool hanging_space = continues_line && unit.text.breakable_space &&
+                               segment.end_index == unit_index + 1;
+    if (continues_line && !hanging_space) {
+      const size_t end = segment.end_index;
+      const bool cuts_word = end < pre_run.size() &&
+                             pre_run[end].text.codepoint != '\n' &&
+                             !pre_run[end - 1].text.allow_break_after;
+      // Not even one word fits: measure it for the next line instead.
+      if (cuts_word || p->pen.x + segment.width > right_edge)
+        segment = text_layout_utils::FindPreformattedLineBreakAndMeasure(
             pre_run, unit_index, max_pre_line_width);
+    }
     size_t segment_end_index = segment.end_index;
     if (segment_end_index <= unit_index)
       segment_end_index = unit_index + 1;
@@ -363,9 +381,8 @@ static void EmitPreformattedUtf8Segment(
         pre_run[segment_end_index - 1].text.byte_length;
     const int advance = segment.width;
 
-    if (text_layout_utils::PreformattedSegmentNeedsNewLine(
-            p->pen.x, advance,
-            ReadingWidthForParseScreen(p, ts) - ts->margin.right)) {
+    if (!hanging_space && text_layout_utils::PreformattedSegmentNeedsNewLine(
+                              p->pen.x, advance, right_edge)) {
       page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
       parse_append_page_byte(p, '\n');
       p->pen.x = ts->margin.left;
