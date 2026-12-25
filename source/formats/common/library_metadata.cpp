@@ -90,7 +90,8 @@ struct Xml {
       if(x.metadata_depth && !x.field) {
         if(name=="title" && x.entry.title.empty()) x.Capture(&x.entry.title);
         else if(name=="creator") {x.part.clear();x.Capture(&x.part);}
-        else if(name=="language") x.Capture(&x.entry.language,false);
+        // The last of several languages wins, as when the book is opened.
+        else if(name=="language") {x.entry.language.clear();x.Capture(&x.entry.language,false);}
         else if(name=="publisher") x.Capture(&x.entry.publisher,false);
         else if(name=="date") x.Capture(&x.entry.published,false);
         else if(name=="subject") {x.part.clear();x.Capture(&x.part,false);}

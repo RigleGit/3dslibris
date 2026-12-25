@@ -18,6 +18,11 @@ int main() {
     assert(b.entry.title==a.entry.title && b.entry.author==a.entry.author);
   }
   {
+    // Same choice as the package parser used to open the book.
+    Value v;
+    assert(Prepare(base+"/two-languages.epub",&v)==Status::Ready && v.entry.language=="en-GB");
+  }
+  {
     Value v;
     assert(Prepare(base+"/kf8.azw3",&v)==Status::Ready && v.extracted);
     assert(v.entry.title=="KF8 Fixture Book" && v.entry.author=="Rigle Test");

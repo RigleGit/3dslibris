@@ -18,6 +18,7 @@ def opf(title='',author=''):
  return '<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>'+title+'</dc:title><dc:creator>'+author+'</dc:creator></metadata><manifest><item id="cover" properties="cover-image" href="images/cover.jpg" media-type="image/jpeg"/></manifest></package>'
 epub('sample.epub',opf('El océano','José Pérez'))
 epub('empty.epub',opf())
+epub('two-languages.epub',opf('El océano','José Pérez').replace('</metadata>','<dc:language>es</dc:language><dc:language>en-GB</dc:language></metadata>'))
 for name,meta in (('fallback-cover.epub',''),('nonimage-cover.epub','<meta name="cover" content="cover-page"/>')):
  epub(name,'<package xmlns:dc="dc"><metadata>'+meta+'</metadata><manifest><item id="logo" href="images/logo.png" media-type="image/png"/><item id="cover-page" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="illustration" href="images/my%20cover.jpg" media-type="image/jpeg"/></manifest></package>')
 epub('long-description.epub',opf('El océano','José Pérez').replace('</metadata>','<dc:description>'+'long '*1500+'</dc:description></metadata>'))
