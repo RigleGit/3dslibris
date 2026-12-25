@@ -269,6 +269,16 @@ static bool IsSimpleParagraphTextFlush(const parsedata_t *p) {
   return p && p->in_paragraph;
 }
 
+static bool CurrentLineIsRtl(const parsedata_t *p) {
+  for (int i = p->buflen - 1; i >= 0; --i) {
+    if (p->buf[i] == TEXT_RTL_LINE_PX)
+      return true;
+    if (p->buf[i] == '\n' || p->buf[i] == TEXT_SCREEN_BREAK)
+      break;
+  }
+  return false;
+}
+
 static void EmitPreformattedUtf8Segment(
     parsedata_t *p, const char *txt, size_t txtlen,
     const ParsedTextMeasureContext &measure_ctx, int lineheight,
@@ -320,6 +330,18 @@ static void EmitPreformattedUtf8Segment(
           txt, txtlen, NULL, MeasureParsedTextAdvance, (void *)&measure_ctx,
           &pre_run, &pre_has_rtl, &p->bidi_cps, &p->bidi_runs)) {
     return;
+  }
+
+  // A right-to-left line is aligned as a whole when drawn, so it cannot share
+  // its row with a segment emitted before or after it.
+  if (p->linebegan && !pre_run.empty() && pre_run[0].text.codepoint != '\n' &&
+      (pre_has_rtl || CurrentLineIsRtl(p))) {
+    page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
+    parse_append_page_byte(p, '\n');
+    p->pen.x = ts->margin.left;
+    p->pen.y += (lineheight + linespacing);
+    p->linebegan = false;
+    fns.advance_page_overflow(p, lineheight);
   }
 
   if (pre_has_rtl) {
@@ -383,12 +405,17 @@ static void EmitPreformattedUtf8Segment(
 
     if (!hanging_space && text_layout_utils::PreformattedSegmentNeedsNewLine(
                               p->pen.x, advance, right_edge)) {
+      const bool had_begun = p->linebegan;
       page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
       parse_append_page_byte(p, '\n');
       p->pen.x = ts->margin.left;
       p->pen.y += (lineheight + linespacing);
       p->linebegan = false;
       fns.advance_page_overflow(p, lineheight);
+      // The new line may be on the narrower bottom screen: measure again.
+      // Only once, so a glyph wider than the screen still goes out.
+      if (had_begun)
+        continue;
     }
 
     if (pre_has_rtl) {

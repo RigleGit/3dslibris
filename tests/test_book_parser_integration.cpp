@@ -1216,9 +1216,15 @@ struct DrawnDoc {
         if (g.codepoint > 32 &&
             g.x + g.width > text.LogicalWidthFor(on_left) - text.margin.right)
           past_right_edge++;
-        if (prev && !new_line && g.codepoint > 32 && prev->codepoint > 32 &&
-            g.x < prev->x + prev->width)
-          overlaps++;
+        for (const Text::RenderedGlyph &o : text.rendered_glyphs) {
+          if (&o == &g)
+            break;
+          if (g.codepoint > 32 && o.codepoint > 32 && o.y == g.y &&
+              o.screen == g.screen && g.x < o.x + o.width && o.x < g.x + g.width) {
+            overlaps++;
+            break;
+          }
+        }
         if ((new_line || g.codepoint <= 32) && !word.empty()) {
           words.push_back(word);
           word.clear();
@@ -1305,6 +1311,49 @@ void TestDocxChapterIndex() {
   test::ExpectTrue("no list marker on a heading",
                    all.find("- Numbered Heading") == std::string::npos);
   test::ExpectStrContains("list items keep their marker", all.c_str(), "- Numbered item");
+}
+
+// Text continued after a style change, in the layout shared with ODT and EPUB
+// preformatted text.
+void TestSharedWrapping() {
+  for (unsigned char orientation : {0, 2}) {
+    for (int font_size : {10, 12, 14, 18}) {
+      DrawnDoc d(orientation, font_size);
+      test::ExpectEq("alternating DOCX opens",
+                     d.Run("TEST_DOCX_READING_DIR", "alternating.docx"), 0);
+      const std::string label = "o" + std::to_string(orientation) + " px" +
+          std::to_string(font_size);
+      test::ExpectEq((label + " nothing past the right edge").c_str(),
+                     d.past_right_edge, 0);
+      DrawnDoc r(orientation, font_size);
+      test::ExpectEq("RTL DOCX opens",
+                     r.Run("TEST_DOCX_READING_DIR", "rtlbold.docx"), 0);
+      test::ExpectEq((label + " RTL bold does not print over text").c_str(),
+                     r.overlaps, 0);
+      test::ExpectEq((label + " a Latin word in RTL text stays on screen").c_str(),
+                     r.past_right_edge, 0);
+      test::ExpectStrContains((label + " Latin word drawn").c_str(),
+                              r.Joined().c_str(), "LATIN");
+    }
+    DrawnDoc d(orientation, 12);
+    test::ExpectEq("spans ODT opens",
+                   d.Run("TEST_ODT_READING_DIR", "spans.odt"), 0);
+    int whole = 0;
+    for (const std::string &w : d.words)
+      whole += w == "quartz";
+    test::ExpectEq("an ODT span never splits a word", whole, 60);
+  }
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  book.SetFolderName(getenv("TEST_ODT_READING_DIR"));
+  book.SetFileName("headings.odt");
+  test::ExpectEq("headings ODT opens", book_parser::Open(&book), 0);
+  test::ExpectEq("ODT headings listed", (int)book.GetChapters().size(), 20);
+  for (const ChapterEntry &c : book.GetChapters())
+    test::ExpectEq(("ODT chapter page " + c.title).c_str(), c.page,
+                   PageContaining(&book, c.title.c_str()));
 }
 
 void TestDocxRich() {
@@ -3744,6 +3793,7 @@ int main(int argc, char **argv) {
       TestDocxDrawsEveryWord();
       TestDocxTextBoxes();
       TestDocxChapterIndex();
+      TestSharedWrapping();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -3801,6 +3851,7 @@ int main(int argc, char **argv) {
   TestDocxDrawsEveryWord();
   TestDocxTextBoxes();
   TestDocxChapterIndex();
+  TestSharedWrapping();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

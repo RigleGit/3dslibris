@@ -14,6 +14,7 @@
 #include "book/book_parse_deps.h"
 #include "book/page.h"
 #include "book/book_xml.h"
+#include "book/book_xml_parser_support.h"
 #include "formats/common/xml_parse_utils.h"
 #include "minizip/unzip.h"
 #include "parse.h"
@@ -110,6 +111,10 @@ struct OdtParseState {
 };
 
 static bool ParsedataEndsWhitespace(parsedata_t *p) {
+  if (p && !p->inline_text_tail.empty()) {
+    const char c = p->inline_text_tail[p->inline_text_tail.size() - 1];
+    return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+  }
   if (!p || p->buflen <= 0)
     return true;
   u32 c = p->buf[p->buflen - 1];
@@ -122,10 +127,19 @@ static void OdtEmit(OdtParseState *s, const char *txt, int len) {
   xml::book::chardata(s->parsedata, txt, len);
 }
 
+// Lays out the queued text: before the page count is read, and before the
+// layout state is closed.
+static void OdtFlush(OdtParseState *s) {
+  parsedata_t *p = s ? s->parsedata : NULL;
+  if (p && p->ts)
+    book_xml_parser_support::FlushInlineTailAndDeferredStyle(p, p->ts);
+}
+
 static void OdtEmitParagraphBreak(OdtParseState *s) {
   if (!s)
     return;
   OdtEmit(s, "\n\n", 2);
+  OdtFlush(s); // text direction is decided per paragraph
   s->pending_space = false;
 }
 
@@ -232,6 +246,7 @@ static void odt_end(void *userdata, const char *el) {
   if (s->office_text_depth > 0 && !strcmp(local, "h") && s->heading_depth > 0) {
     s->heading_depth--;
     if (s->heading_depth == 0 && s->book) {
+      OdtFlush(s);
       AddChapterIfUnique(s->book, s->heading_text, (u8)s->heading_level);
       s->heading_text.clear();
       s->heading_level = 0;
@@ -305,6 +320,8 @@ u8 ParseOdtFile(Book *book, const char *path) {
   parsedata.prefs = deps.prefs;
   parsedata.book = book;
 
+  // Adjacent spans of one paragraph wrap as one text, like EPUB inline text.
+  parsedata.coalesce_text_segments = true;
   parse_push(&parsedata, TAG_PRE);
   book->ClearChapters();
   book->ClearTocConfidence();
@@ -330,6 +347,7 @@ u8 ParseOdtFile(Book *book, const char *path) {
   if (!ok && parsedata.reporter)
     parsedata.reporter->PrintStatus(
         xml_parse_utils::FormatXmlParseError(parse_result).c_str());
+  OdtFlush(&odt_state);
   parse_pop(&parsedata);
 
   if (!ok)

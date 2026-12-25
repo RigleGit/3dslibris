@@ -269,6 +269,21 @@ def index_docs(folder, base):
                                          ('word/document.xml', doc(body))])
 
 
+def wrap_docs(folder, base):
+    # Style changes followed by runs longer than the bottom screen is wide.
+    # A style change inside a long word, which then often misses the line.
+    write(folder / 'alternating.docx', base + [('word/document.xml', doc(p(raw=''.join(
+        run(' ' + 'x' * (1 + 3 * (i % 7)), '<w:b/>') +
+        run(('abcdefghijklmnopqrstuv ' if i % 2 else 'abcdefghij ') * (4 + i % 5))
+        for i in range(300)))))])
+    # Right-to-left text with bold in the middle of the paragraph.
+    word = '\u05e9\u05dc\u05d5\u05dd'
+    rtl = p(raw=run((word + ' ') * 3) + run(word, '<w:b/>') + run(' ' + word * 2) +
+            run(' ' + word, '<w:b/>') + run(' ' + word) +
+            run(' LATIN', '<w:b/>') + run(' ' + word))
+    write(folder / 'rtlbold.docx', base + [('word/document.xml', doc(rtl * 8))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -320,6 +335,7 @@ def generate(folder):
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     lost_text_docs(folder, base)
     index_docs(folder, base)
+    wrap_docs(folder, base)
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
     write(folder / 'malformed.docx', base + [('word/document.xml', doc(p('x'))[:-30])])
     (folder / 'corrupt.docx').write_bytes(b'PK\x03\x04 this is not a zip archive')

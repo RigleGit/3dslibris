@@ -113,6 +113,19 @@ with zipfile.ZipFile(odt_folder / 'basic.odt', 'w', compression=zipfile.ZIP_DEFL
 <text:h text:outline-level="2">Section Two</text:h>
 <text:p>ODT final paragraph.</text:p></office:text></office:body>
 </office:document-content>''')
+ODT_NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+          'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"')
+def odt(path, body):
+    with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('content.xml', '<office:document-content %s><office:body><office:text>%s'
+                         '</office:text></office:body></office:document-content>' % (ODT_NS, body))
+# A span that ends inside a word, at every column of the line.
+odt(odt_folder / 'spans.odt', ''.join(
+    '<text:p>%s <text:span>quar</text:span>tz and the sentence goes on for a while.</text:p>' % ('a' * n)
+    for n in range(1, 61)))
+odt(odt_folder / 'headings.odt', ''.join(
+    '<text:h text:outline-level="1">Head%02d</text:h>' % i +
+    '<text:p>%s</text:p>' % ('filler words <text:span>here</text:span> ' * (20 + i)) for i in range(20)))
 cover_folder = folder / 'covers'
 cover_folder.mkdir()
 red = png((255, 0, 0))
