@@ -44,6 +44,8 @@ with zipfile.ZipFile(p/'sample.docx','w') as z:
  z.writestr('_rels/.rels','<Relationships><Relationship Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>')
  z.writestr('docProps/core.xml','<cp:coreProperties xmlns:cp="core" xmlns:dc="dc"><dc:title>El océano</dc:title><dc:creator>José Pérez</dc:creator></cp:coreProperties>')
  z.writestr('word/document.xml','invalid document body, must never be read')
+for ext in ('docm','dotx','dotm'):
+ (p/('sample.'+ext)).write_bytes((p/'sample.docx').read_bytes())
 with zipfile.ZipFile(p/'nometa.docx','w') as z:
  z.writestr('word/document.xml','<w:document/>')
 (p/'bad.cbz').write_bytes(b'not zip')

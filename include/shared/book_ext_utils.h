@@ -29,7 +29,10 @@ inline bool IsFb2Family(const char *name) {
   return HasExtCI(name, ".fb2") || IsZippedFb2(name);
 }
 
-// Word documents (.docx).
-inline bool IsDocx(const char *name) { return HasExtCI(name, ".docx"); }
+// Word documents and templates, with or without macros: the same package.
+inline bool IsDocx(const char *name) {
+  return HasExtCI(name, ".docx") || HasExtCI(name, ".docm") ||
+         HasExtCI(name, ".dotx") || HasExtCI(name, ".dotm");
+}
 
 } // namespace book_ext_utils

@@ -505,6 +505,9 @@ def generate(folder):
             ('_rels/.rels', RELS), ('docProps/core.xml', CORE_XML)]
     write(folder / 'basic.docx', base + [('word/styles.xml', STYLES),
                                          ('word/document.xml', doc(basic_body()))])
+    # The same package under Word's other names (macros, templates).
+    for ext in ('docm', 'dotx', 'DOTM'):
+        (folder / ('basic.' + ext)).write_bytes((folder / 'basic.docx').read_bytes())
     # Run formatting, footnotes/endnotes and pictures.
     rich_entries = base + [
         ('word/_rels/document.xml.rels', DOC_RELS),

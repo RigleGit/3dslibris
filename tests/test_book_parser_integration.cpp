@@ -1080,6 +1080,13 @@ void TestDocxReading() {
                    (int)chapters[2].page >= after);
   book.Close();
 
+  for (const char *name : {"basic.docm", "basic.dotx", "basic.DOTM"}) {
+    book.Close();
+    test::ExpectEq(name, OpenDocx(&book, name), 0);
+    test::ExpectTrue("macro and template files read as documents",
+                     BookText(&book).find("Final paragraph.") != std::string::npos);
+  }
+
   test::ExpectEq("DOCX without styles.xml opens", OpenDocx(&book, "nostyles.docx"), 0);
   test::ExpectEq("literal Heading1/Heading2 ids become chapters", (int)book.GetChapters().size(), 2);
   test::ExpectStrEq("literal heading title", book.GetChapters()[1].title.c_str(), "Heading Two");

@@ -76,7 +76,7 @@ uint8_t ParseOdt(Book *book, const char *path, bool) {
 }
 
 bool CanParseDocx(Book *book, bool fulltext) {
-  return fulltext && IsExt(book, ".docx");
+  return fulltext && book_ext_utils::IsDocx(book->GetFileName());
 }
 
 uint8_t ParseDocx(Book *book, const char *path, bool) {

@@ -324,7 +324,7 @@ Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *cont
   const bool epub=HasExtCI(path.c_str(),".epub"),fb2=book_ext_utils::IsFb2Family(path.c_str()),
       mobi=book_ext_utils::IsMobiFamily(path.c_str()),
       cbz=HasExtCI(path.c_str(),".cbz"),xps=HasExtCI(path.c_str(),".xps") || HasExtCI(path.c_str(),".oxps"),
-      docx=HasExtCI(path.c_str(),".docx"),
+      docx=book_ext_utils::IsDocx(path.c_str()),
       pdf=HasExtCI(path.c_str(),".pdf") || xps;
   if(!CanReadCachedMetadata(path.c_str())) return Status::Unsupported;
   struct stat st;if(!paths::StatWithMtime(path.c_str(),&st) || !S_ISREG(st.st_mode)) return Status::Error;

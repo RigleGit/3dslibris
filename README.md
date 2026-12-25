@@ -24,7 +24,7 @@ Nintendo 3DS homebrew ebook and manga reader based on the original Nintendo DS p
 - Reads ebooks and manga on Nintendo 3DS hardware and Azahar.
 - Library browser with folders, grid and list views, sorting options, custom covers, and touch navigation.
 - Six reading themes with matching splash screens and reader gradients.
-- Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `DOCX`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ`, `XPS` and `DjVu` (`.djvu`, `.djv`; single-file documents).
+- Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `DOCX` (also `.docm`, `.dotx`, `.dotm`), `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ`, `XPS` and `DjVu` (`.djvu`, `.djv`; single-file documents).
 - `EPUB` reflow with TOC support, bookmarks, `go to page`, cached pagination, and broad inline/block formatting support.
 - Hyphenation of justified text in English (US and UK), Spanish, French, German, Italian, Portuguese and Catalan. It follows the book language, respects soft hyphens, and can be turned off in `GENERAL` settings (last page). If a book declares no language or the wrong one, choose it in that book's settings (last page). Paragraphs keep at least two lines together at the top or bottom of a screen.
 - Light text on dark themes is blended to look fuller.
