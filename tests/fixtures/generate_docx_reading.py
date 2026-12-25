@@ -348,6 +348,31 @@ def size_docs(folder, base):
             drawing('rId5', 99999999999, 1), plain))))])
 
 
+def table(*rows):
+    return '<w:tbl><w:tblPr/>%s</w:tbl>' % ''.join(
+        '<w:tr>%s</w:tr>' % ''.join('<w:tc><w:tcPr/>%s</w:tc>' % (c or '<w:p/>') for c in row)
+        for row in rows)
+
+
+def table_docs(folder, base):
+    body = ''.join([
+        p('Start.'),
+        table((p('A1'), p('B1'), p('C1')), (p('A2'), '', p('C2')), ('', '', ''),
+              ('', p('B4'), '')),
+        table((p('Solo one') + p('Solo two'),), ('',)),
+        table((p('One') + p('Two'), p('Three'))),
+        table((p('Outer'), table((p('n1'), p('n2')), (p('n3'), p('n4'))) + p('tail'))),
+        table((p(raw=drawing('rId5', 1905000, 952500)), p('Beside')),
+              (p(raw=drawing('rId6')), p('Icon'))),
+        p('End.'),
+    ])
+    write(folder / 'table.docx', base + [
+        ('word/_rels/document.xml.rels', DOC_RELS),
+        ('word/media/image1.png', png(200, 100, (30, 90, 200))),
+        ('word/media/image2.jpeg', JPEG),
+        ('word/document.xml', doc(body))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -399,6 +424,7 @@ def generate(folder):
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     lost_text_docs(folder, base)
     index_docs(folder, base)
+    table_docs(folder, base)
     size_docs(folder, base)
     package_docs(folder, base)
     block_docs(folder, base)

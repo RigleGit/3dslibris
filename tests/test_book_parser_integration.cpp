@@ -1440,6 +1440,37 @@ void TestDocxPictureSizes() {
   }
 }
 
+// A table row is one line with its cells apart; no cell or picture is lost.
+void TestDocxTables() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("table DOCX opens", OpenDocx(&book, "table.docx"), 0);
+  std::string lines, line;
+  for (int pg = 0; pg < book.GetPageCount(); ++pg) {
+    Page *page = book.GetPage(pg);
+    const u32 *buf = page->GetBuffer();
+    for (int i = 0; i <= page->GetLength(); ++i) {
+      const u32 c = i < page->GetLength() ? buf[i] : '\n';
+      if (c == TEXT_IMAGE_AUTHOR_WIDTH) {
+        ++i; // its argument is not a character
+      } else if (c >= 32 && c < 128) {
+        line.push_back((char)c);
+      } else if (c == '\n' && !line.empty()) {
+        lines += line + "/";
+        line.clear();
+      }
+    }
+  }
+  test::ExpectStrEq("table rows", lines.c_str(),
+      "Start./A1 | B1 | C1/A2 | - | C2/- | B4 | -/Solo one/Solo two/One/Two | Three/"
+      "Outer | n1 | n2/n3 | n4/tail/Beside/ | Icon/End./");
+  DrawnDoc d(0, 12);
+  test::ExpectEq("table DOCX draws", d.Run("TEST_DOCX_READING_DIR", "table.docx"), 0);
+  test::ExpectEq("pictures in cells are drawn", d.images, 2);
+}
+
 void TestDocxRich() {
   Text text;
   BookContext ctx;
@@ -3881,6 +3912,7 @@ int main(int argc, char **argv) {
       TestDocxBlocks();
       TestDocxPackageParts();
       TestDocxPictureSizes();
+      TestDocxTables();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -3942,6 +3974,7 @@ int main(int argc, char **argv) {
   TestDocxBlocks();
   TestDocxPackageParts();
   TestDocxPictureSizes();
+  TestDocxTables();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

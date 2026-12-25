@@ -70,6 +70,8 @@ static const size_t kDocxChunkBytes = 16 * 1024;
 // Text boxes and their pictures wait for the end of the paragraph holding them.
 static const size_t kDocxBoxItemMax = 256;
 static const size_t kDocxBoxTextMax = 32 * 1024;
+static const int kDocxTableDepthMax = 8; // deeper tables get no separators
+static const int kDocxTableCellMax = 64;  // most columns Word allows is 63
 static const long long kDocxEmuPerPx = 9525;
 static const int kDocxPictureWidthMax = 4096; // wider than any screen
 static const int kDocxMaxHeadingLevel = 6; // 0-based, same cap as ODT (7 levels)
@@ -368,6 +370,12 @@ struct BoxItem {
   PictureRef picture;
 };
 
+// The open row of a table: cells begun, and cells already on its line.
+struct TableRow {
+  int cells;
+  int written;
+};
+
 struct DocxState {
   parsedata_t *parsedata;
   Book *book;
@@ -377,6 +385,8 @@ struct DocxState {
   int skip_depth;
   bool in_body;
   int table_depth;
+  std::vector<TableRow> rows; // one per open table, up to kDocxTableDepthMax
+  bool cell_break_owed;       // a cell's line not yet ended
   // paragraph
   bool in_p;
   bool in_ppr;
@@ -427,7 +437,7 @@ struct DocxState {
   DocxState()
       : parsedata(NULL), book(NULL), styles(NULL), images(NULL),
         images_enabled(false), skip_depth(0), in_body(false), table_depth(0),
-        in_p(false), in_ppr(false), outline(-1), numbered(false),
+        cell_break_owed(false), in_p(false), in_ppr(false), outline(-1), numbered(false),
         bullet_done(false), has_text(false), has_words(false), para_page(0),
         in_r(false), in_rpr(false), run_dirty(true), para_props_ready(false),
         in_t(false), t_preserve(false), pending_space(false), last_ws(true),
@@ -441,6 +451,8 @@ struct DocxState {
     skip_depth = 0;
     in_body = false;
     table_depth = 0;
+    rows.clear();
+    cell_break_owed = false;
     in_p = in_ppr = false;
     in_r = in_rpr = false;
     in_t = false;
@@ -612,6 +624,56 @@ static void DocxKeepHeadingWithNext(DocxState *s, int level) {
   }
 }
 
+// The row of the innermost open table, or NULL past the tracked depth.
+static TableRow *DocxRow(DocxState *s) {
+  return (s->table_depth > 0 && (int)s->rows.size() == s->table_depth)
+             ? &s->rows.back()
+             : NULL;
+}
+
+// A row is one line, "a | b | c", with "-" for an empty cell. Separators are
+// written when a later cell shows something, so an empty row or a single cell
+// (layout tables) gets none; a cell's further paragraphs keep their own lines.
+static void DocxStartCellContent(DocxState *s) {
+  if (s->table_depth == 0 || !s->parsedata)
+    return;
+  DocxFlush(s);
+  const bool at_line_start = !s->parsedata->linebegan; // after a block picture
+  std::string sep;
+  bool same_line = false;
+  for (size_t r = 0; r < s->rows.size(); r++) {
+    TableRow &row = s->rows[r];
+    if (row.written >= row.cells)
+      continue;
+    if (sep.empty() && row.written > 0)
+      same_line = true;
+    for (int i = row.written; i < row.cells; i++) {
+      if (i > 0 && !(at_line_start && i == row.written))
+        sep += " | ";
+      if (i + 1 < row.cells)
+        sep += "-";
+    }
+    row.written = row.cells;
+  }
+  if (s->cell_break_owed && !same_line)
+    DocxEmitRaw(s, "\n", 1);
+  s->cell_break_owed = false;
+  if (!sep.empty())
+    DocxEmitRaw(s, sep.c_str(), (int)sep.size());
+}
+
+static void DocxEndRow(DocxState *s) {
+  TableRow *row = DocxRow(s);
+  if (!row || row->written == 0)
+    return;
+  std::string rest;
+  for (int i = row->written; i < row->cells; i++)
+    rest += " | -";
+  if (!rest.empty())
+    DocxEmitRaw(s, rest.c_str(), (int)rest.size());
+  s->cell_break_owed = true;
+}
+
 // Content is about to be emitted: write the note label and list bullet once
 // per paragraph.
 static void DocxBeginContent(DocxState *s) {
@@ -620,6 +682,7 @@ static void DocxBeginContent(DocxState *s) {
   s->has_text = true;
   if (s->table_depth == 0)
     DocxKeepHeadingWithNext(s, DocxHeadingLevel(s));
+  DocxStartCellContent(s);
   if (s->label_pending) {
     s->label_pending = false;
     DocxEmitNoteLabel(s);
@@ -676,6 +739,7 @@ static void DocxPageBreak(DocxState *s) {
   s->last_ws = true;
   book_xml_parser_support::FlushInlineTailAndDeferredStyle(p, p->ts);
   book_xml_parser_support::ForceHardPageBreak(p);
+  s->cell_break_owed = false;
   // A paragraph with nothing shown yet starts on the new page.
   if (s->in_p && !s->has_text && s->book)
     s->para_page = s->book->GetPageCount();
@@ -771,6 +835,13 @@ static void DocxCloseParagraph(DocxState *s) {
   const int level = DocxHeadingLevel(s);
   if (level >= 0 && s->book && !s->notes_mode)
     AddChapterAtPageIfUnique(s->book, s->para_page, s->heading_text, (u8)level);
+  if (s->table_depth > 0) {
+    // The row decides what follows: a new line or the next cell.
+    s->cell_break_owed = s->has_words || s->parsedata->linebegan;
+    s->pending_space = false;
+    s->last_ws = true;
+    return;
+  }
   if (!s->has_words) {
     // A picture-only paragraph: a block picture already ended the line, a
     // small one is still on it.
@@ -779,10 +850,7 @@ static void DocxCloseParagraph(DocxState *s) {
     s->pending_space = false;
     return;
   }
-  if (s->table_depth > 0)
-    DocxEmitRaw(s, "\n", 1);
-  else
-    DocxEmitRaw(s, "\n\n", 2);
+  DocxEmitRaw(s, "\n\n", 2);
   s->pending_space = false;
 }
 
@@ -1016,6 +1084,15 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     DocxEmitNoteRef(s, true, XmlAttr(attr, "id"));
   } else if (!strcmp(local, "tbl")) {
     s->table_depth++;
+    if (s->table_depth <= kDocxTableDepthMax)
+      s->rows.push_back(TableRow());
+  } else if (!strcmp(local, "tr")) {
+    if (TableRow *row = DocxRow(s))
+      *row = TableRow();
+  } else if (!strcmp(local, "tc")) {
+    TableRow *row = DocxRow(s);
+    if (row && row->cells < kDocxTableCellMax)
+      row->cells++;
   } else if (!strcmp(local, "t")) {
     const char *space = XmlAttr(attr, "space");
     s->in_t = true;
@@ -1094,10 +1171,20 @@ static void docx_end(void *userdata, const char *el) {
     s->in_rpr = false;
   } else if (!strcmp(local, "p")) {
     DocxEndParagraph(s);
+  } else if (!strcmp(local, "tr")) {
+    DocxEndRow(s);
   } else if (!strcmp(local, "tbl")) {
+    if (DocxRow(s))
+      s->rows.pop_back();
     if (s->table_depth > 0)
       s->table_depth--;
-    DocxEmitRaw(s, "\n", 1);
+    if (s->table_depth == 0) {
+      // The last row's line, then a blank one.
+      if (s->cell_break_owed)
+        DocxEmitRaw(s, "\n", 1);
+      s->cell_break_owed = false;
+      DocxEmitRaw(s, "\n", 1);
+    }
   } else if (s->notes_mode && (!strcmp(local, "footnote") ||
                                !strcmp(local, "endnote"))) {
     s->note_active = false;
