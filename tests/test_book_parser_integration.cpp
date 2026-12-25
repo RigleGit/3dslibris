@@ -1471,6 +1471,64 @@ void TestDocxPictureSizes() {
 }
 
 // A table row is one line with its cells apart; no cell or picture is lost.
+// The visible lines of a book, each ended by '/'.
+std::string DocxLines(Book *book) {
+  std::string lines, line;
+  for (int pg = 0; pg < book->GetPageCount(); ++pg) {
+    Page *page = book->GetPage(pg);
+    const u32 *buf = page->GetBuffer();
+    for (int i = 0; i <= page->GetLength(); ++i) {
+      const u32 c = i < page->GetLength() ? buf[i] : '\n';
+      if (c == TEXT_LINK_START || c == TEXT_IMAGE_AUTHOR_WIDTH) {
+        ++i; // its argument is not a character
+      } else if (c == 0x2022) {
+        line += "*";
+      } else if (c >= 32 && c < 128) {
+        line.push_back((char)c);
+      } else if (c == '\n' && !line.empty()) {
+        lines += line + "/";
+        line.clear();
+      }
+    }
+  }
+  return lines;
+}
+
+// List paragraphs carry Word's numbers, headings theirs in the index too.
+void TestDocxNumbering() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  const char *expected =
+      "1. alpha/  1.1. beta/    (i) gamma/  1.2. delta/2. eps/  2.1. zeta/4. eta/"
+      "5. theta/6. iota/7. kappa/* lambda/  * mu/Z) nu/AA) xi/Art. 1 omicron/"
+      "I. pi/  1.1 rho/01 sigma/  1st tau/02 upsilon/  2nd phi/chi/H: letters/"
+      "unknown/removed/* styled/  * substyled/  * direct level/Host/boxed/cites[1]/"
+      "9. after/1 Results/1.1 Detail/1.2 Derived/Unnumbered/Bulleted/"
+      "Item | * x/* y | z/Notes/[1] Note text./1. noteitem/2. second/";
+  for (const char *name : {"numbering.docx", "numbering-usual.docx"}) {
+    test::ExpectEq("numbered DOCX opens", OpenDocx(&book, name), 0);
+    test::ExpectStrEq(name, DocxLines(&book).c_str(), expected);
+    std::string chapters;
+    for (const ChapterEntry &c : book.GetChapters())
+      chapters += c.title + "/";
+    test::ExpectStrEq("numbered chapter titles", chapters.c_str(),
+                      "1 Results/1.1 Detail/1.2 Derived/Unnumbered/Bulleted/Notes/");
+  }
+  test::ExpectEq("broken numbering opens", OpenDocx(&book, "numbering-broken.docx"), 0);
+  const std::string plain = DocxLines(&book);
+  test::ExpectTrue("broken numbering keeps the plain dash",
+                   plain.find("- alpha/- beta/- gamma/") != std::string::npos);
+  test::ExpectTrue("broken numbering leaves headings alone",
+                   plain.find("/Results/Detail/") != std::string::npos);
+  DrawnDoc d(0, 12);
+  test::ExpectEq("numbered DOCX draws",
+                 d.Run("TEST_DOCX_READING_DIR", "numbering.docx"), 0);
+  test::ExpectTrue("markers are drawn",
+                   d.Joined().find("1.1. beta") != std::string::npos);
+}
+
 void TestDocxTables() {
   Text text;
   BookContext ctx;
@@ -3965,6 +4023,7 @@ int main(int argc, char **argv) {
       TestDocxPictureSizes();
       TestDocxTables();
       TestDocxPageBreaks();
+      TestDocxNumbering();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -4028,6 +4087,7 @@ int main(int argc, char **argv) {
   TestDocxPictureSizes();
   TestDocxTables();
   TestDocxPageBreaks();
+  TestDocxNumbering();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

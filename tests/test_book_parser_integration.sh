@@ -310,6 +310,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/odt/odt_loader.cpp" \
   "$TEST_ROOT/source/formats/docx/docx_parser.cpp" \
   "$TEST_ROOT/source/formats/docx/docx_loader.cpp" \
+  "$TEST_ROOT/source/formats/docx/docx_numbering.cpp" \
   "$TEST_ROOT/source/formats/txt/txt_parser.cpp" \
   "$TEST_ROOT/source/formats/txt/txt_loader.cpp" \
   "$TEST_ROOT/source/formats/markdown/markdown_parser.cpp" \

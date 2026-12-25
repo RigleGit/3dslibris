@@ -16,11 +16,14 @@
       inline style tokens EPUB/FB2 produce.
     - Footnotes and endnotes become a trailing "Notes" section; each reference
       in the body is an inline link to its note and the note links back.
+    - word/numbering.xml (small, bounded) gives list paragraphs their numbers
+      and bullets; without it they get a plain "- ".
     - Embedded JPEG/PNG pictures (w:drawing / w:pict) go through the shared
       inline image path; other picture types are skipped silently.
 */
 
 #include "formats/docx/docx_loader.h"
+#include "formats/docx/docx_numbering.h"
 
 #include <ctype.h>
 #include <map>
@@ -74,6 +77,8 @@ static const int kDocxTableDepthMax = 8; // deeper tables get no separators
 static const int kDocxTableCellMax = 64;  // most columns Word allows is 63
 static const long long kDocxEmuPerPx = 9525;
 static const int kDocxPictureWidthMax = 4096; // wider than any screen
+static const unsigned long kDocxNumberingMaxBytes = 4ul * 1024ul * 1024ul;
+static const int kDocxListIndentMax = 4; // levels of nesting shown
 static const int kDocxMaxHeadingLevel = 6; // 0-based, same cap as ODT (7 levels)
 
 static const char *XmlLocalName(const char *name) {
@@ -238,8 +243,9 @@ struct StyleInfo {
   std::string based_on;
   int outline; // -1 when absent, 9 = body text
   signed char page_break_before; // -1 unset
+  int num_id, ilvl;              // w:numPr, -1 unset
   RunProps rpr;
-  StyleInfo() : outline(-1), page_break_before(-1) {}
+  StyleInfo() : outline(-1), page_break_before(-1), num_id(-1), ilvl(-1) {}
 };
 
 typedef std::map<std::string, StyleInfo> StyleMap;
@@ -291,6 +297,10 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
     s->current.outline = (level >= 0 && level <= 9) ? level : -1;
   } else if (!strcmp(local, "pageBreakBefore") && s->in_style_ppr) {
     s->current.page_break_before = OnOffValue(val);
+  } else if (!strcmp(local, "numId") && s->in_style_ppr) {
+    s->current.num_id = docx_numbering::ParseId(val);
+  } else if (!strcmp(local, "ilvl") && s->in_style_ppr) {
+    s->current.ilvl = docx_numbering::ParseId(val);
   }
 }
 
@@ -412,8 +422,13 @@ struct DocxState {
   signed char page_break_before; // direct formatting, -1 unset
   bool section_end;     // this paragraph carries the sectPr of a section
   bool section_pending; // a section ended before the next content
-  bool numbered;
-  bool bullet_done;
+  bool numbered;              // direct w:numPr, for packages without numbering
+  int num_id, ilvl;           // direct w:numPr, -1 unset
+  bool mark_deleted;          // the paragraph mark is a tracked deletion
+  std::string marker;         // list marker still to be written
+  bool marker_bullet;
+  int marker_level;
+  docx_numbering::Numbering *numbering;
   bool has_text;
   bool has_words;
   u16 para_page;
@@ -459,8 +474,8 @@ struct DocxState {
         images_enabled(false), skip_depth(0), in_body(false), table_depth(0),
         cell_break_owed(false), in_p(false), in_ppr(false), outline(-1),
         page_break_before(-1), section_end(false), section_pending(false),
-        numbered(false),
-        bullet_done(false), has_text(false), has_words(false), para_page(0),
+        numbered(false), num_id(-1), ilvl(-1), mark_deleted(false),
+        marker_bullet(false), marker_level(0), numbering(NULL), has_text(false), has_words(false), para_page(0),
         in_r(false), in_rpr(false), run_dirty(true), para_props_ready(false),
         in_t(false), t_preserve(false), pending_space(false), last_ws(true),
         drawing_depth(0), txbx_depth(0), extent_width(0), box_bytes(0),
@@ -489,6 +504,8 @@ struct DocxState {
     pending_space = false;
     last_ws = true;
     t_buf.clear();
+    if (numbering)
+      numbering->ResetCounters();
   }
 };
 
@@ -711,7 +728,76 @@ static void DocxEndRow(DocxState *s) {
   s->cell_break_owed = true;
 }
 
-// Content is about to be emitted: write the note label and list bullet once
+// Counts the open paragraph in its list and keeps its marker. numId and ilvl
+// come from the paragraph, else its style chain, else a list level naming one
+// of those styles; numId 0 takes it out of the list.
+static void DocxResolveMarker(DocxState *s) {
+  s->marker.clear();
+  if (s->mark_deleted)
+    return;
+  if (!s->numbering || s->numbering->Empty()) {
+    if (s->numbered) {
+      s->marker = "-";
+      s->marker_bullet = true;
+      s->marker_level = 0;
+    }
+    return;
+  }
+  int num_id = s->num_id, level = s->ilvl;
+  std::string id = s->style_id;
+  for (int hop = 0; hop < 8 && !id.empty(); hop++) {
+    StyleMap::const_iterator it = s->styles->find(id);
+    if (it == s->styles->end())
+      break;
+    if (num_id < 0)
+      num_id = it->second.num_id;
+    if (level < 0)
+      level = it->second.ilvl;
+    id = it->second.based_on;
+  }
+  id = s->style_id;
+  for (int hop = 0; hop < 8 && !id.empty(); hop++) {
+    int linked_id = 0, linked = -1;
+    if (num_id < 0) {
+      if (s->numbering->FindStyleLink(id, &linked_id, &linked))
+        num_id = linked_id;
+    } else if (level < 0) {
+      linked = s->numbering->LinkedLevel(num_id, id);
+    }
+    if (level < 0)
+      level = linked;
+    StyleMap::const_iterator it = s->styles->find(id);
+    if (it == s->styles->end())
+      break;
+    id = it->second.based_on;
+  }
+  if (num_id <= 0)
+    return;
+  s->marker_level = level < 0 ? 0 : level;
+  s->marker =
+      s->numbering->Advance(num_id, s->marker_level, &s->marker_bullet);
+}
+
+// The marker, indented by its nesting when it starts the line. It takes the
+// paragraph style's weight, not that of the first word.
+static void DocxEmitMarker(DocxState *s, bool heading) {
+  DocxFlush(s);
+  std::string out;
+  if (!heading && !s->parsedata->linebegan)
+    out.append(2 * (s->marker_level < kDocxListIndentMax ? s->marker_level
+                                                         : kDocxListIndentMax),
+               ' ');
+  out += s->marker;
+  out.push_back(' ');
+  const RunProps r = StyleRunProps(*s->styles, s->style_id);
+  DocxApplyStyle(s, r.bold == 1, r.italic == 1, false, false, false, false);
+  DocxEmitRaw(s, out.c_str(), (int)out.size());
+  if (heading)
+    s->heading_text = s->marker + " ";
+  DocxPrepareRun(s);
+}
+
+// Content is about to be emitted: write the note label and list marker once
 // per paragraph.
 static void DocxBeginContent(DocxState *s) {
   if (s->has_text)
@@ -731,9 +817,11 @@ static void DocxBeginContent(DocxState *s) {
     s->label_pending = false;
     DocxEmitNoteLabel(s);
   }
-  if (s->numbered && !s->bullet_done && DocxHeadingLevel(s) < 0) {
-    s->bullet_done = true;
-    DocxEmitRaw(s, "- ", 2);
+  if (!s->marker.empty()) {
+    const bool heading = DocxHeadingLevel(s) >= 0;
+    if (!heading || !s->marker_bullet) // a heading never shows a bullet
+      DocxEmitMarker(s, heading);
+    s->marker.clear();
   }
 }
 
@@ -851,7 +939,9 @@ static void DocxBeginParagraph(DocxState *s) {
   s->page_break_before = -1;
   s->section_end = false;
   s->numbered = false;
-  s->bullet_done = false;
+  s->num_id = s->ilvl = -1;
+  s->mark_deleted = false;
+  s->marker.clear();
   s->has_text = false;
   s->has_words = false;
   s->heading_text.clear();
@@ -1051,6 +1141,8 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     return;
   }
   const char *local = XmlLocalName(el);
+  if (s->in_ppr && !strcmp(local, "del"))
+    s->mark_deleted = true;
   if (DocxIsSkippedSubtree(local)) {
     s->skip_depth = 1;
     return;
@@ -1092,8 +1184,12 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
       s->section_end = true;
     } else if (!strcmp(local, "numPr")) {
       s->numbered = true;
-    } else if (!strcmp(local, "numId") && val && !strcmp(val, "0")) {
-      s->numbered = false; // numId 0 removes the paragraph from its list
+    } else if (!strcmp(local, "numId") && val) {
+      s->num_id = docx_numbering::ParseId(val);
+      if (s->num_id == 0)
+        s->numbered = false; // numId 0 removes the paragraph from its list
+    } else if (!strcmp(local, "ilvl")) {
+      s->ilvl = docx_numbering::ParseId(val);
     }
   } else if (!strcmp(local, "r")) {
     s->in_r = true;
@@ -1212,6 +1308,9 @@ static void docx_end(void *userdata, const char *el) {
              ? s->page_break_before == 1
              : StylePageBreakBefore(*s->styles, s->style_id)))
       DocxPageBreak(s);
+    // Counted here so that empty paragraphs count too.
+    if (s->in_ppr)
+      DocxResolveMarker(s);
     s->in_ppr = false;
   } else if (!strcmp(local, "rPr")) {
     s->in_rpr = false;
@@ -1287,13 +1386,14 @@ struct RelsState {
   std::string dir; // of the part the relationships belong to
   bool want_images;
   std::map<std::string, std::string> images; // rId -> "/" + entry
-  std::string document, styles, footnotes, endnotes;
+  std::string document, styles, numbering, footnotes, endnotes;
   RelsState() : want_images(false) {}
   void Reset(const std::string &part) {
     dir = PartDir(part);
     images.clear();
     document.clear();
     styles.clear();
+    numbering.clear();
     footnotes.clear();
     endnotes.clear();
   }
@@ -1323,6 +1423,8 @@ static void rels_start(void *userdata, const char *el, const char **attr) {
     r->document = name;
   } else if (EndsWith(type, "/styles")) {
     r->styles = name;
+  } else if (EndsWith(type, "/numbering")) {
+    r->numbering = name;
   } else if (EndsWith(type, "/footnotes")) {
     r->footnotes = name;
   } else if (EndsWith(type, "/endnotes")) {
@@ -1349,7 +1451,7 @@ static bool OpenBoundedEntry(unzFile uf, const char *entry_name,
 namespace docx_loader {
 
 struct Preparation::State {
-  enum Phase { PackageRels, Rels, Styles, Body, Notes, Finish, Done };
+  enum Phase { PackageRels, Rels, Styles, Numbering, Body, Notes, Finish, Done };
   Book *book;
   unzFile uf;
   XML_Parser parser;
@@ -1362,10 +1464,11 @@ struct Preparation::State {
   ReflowPreparation::Result result;
   size_t entry_size, entry_read;
   std::vector<char> buffer;
-  std::string main_part, styles_part, note_parts[2];
+  std::string main_part, styles_part, numbering_part, note_parts[2];
   StyleMap styles;
   RelsState rels;
   StylesState styles_state;
+  docx_numbering::Numbering numbering;
   std::unique_ptr<parsedata_t> parsedata;
   DocxState docx;
   xml_parse_utils::XmlParseResult parse_error;
@@ -1526,6 +1629,7 @@ bool Preparation::Begin(Book *book, const std::string &path) {
   s.docx.parsedata = &pd;
   s.docx.book = book;
   s.docx.styles = &s.styles;
+  s.docx.numbering = &s.numbering;
   s.docx.images = &s.rels.images;
   s.docx.images_enabled = s.images_enabled;
   return true;
@@ -1571,6 +1675,7 @@ ReflowPreparation::Result Preparation::Step() {
       if (no_memory)
         return s.Fail(XML_ERROR_NO_MEMORY);
       s.styles_part = s.PartOr(s.rels.styles, "word/styles.xml");
+      s.numbering_part = s.PartOr(s.rels.numbering, "word/numbering.xml");
       s.note_parts[0] = s.PartOr(s.rels.footnotes, "word/footnotes.xml");
       s.note_parts[1] = s.PartOr(s.rels.endnotes, "word/endnotes.xml");
       s.phase = State::Styles;
@@ -1582,12 +1687,32 @@ ReflowPreparation::Result Preparation::Step() {
                        styles_end, NULL, &s.styles_state, &no_memory)) {
         if (no_memory)
           return s.Fail(XML_ERROR_NO_MEMORY);
-        s.phase = State::Body; // absent styles only cost heading detection
+        s.phase = State::Numbering; // absent styles only cost heading detection
       }
     } else {
       const int r = s.Feed();
       if (r < 0)
         s.styles.clear();
+      if (r <= 0) {
+        s.EndPart();
+        s.phase = State::Numbering;
+      }
+    }
+    break;
+  case State::Numbering:
+    if (!s.entry_open) {
+      if (!s.BeginPart(s.numbering_part.c_str(), kDocxNumberingMaxBytes,
+                       docx_numbering::Numbering::StartElement,
+                       docx_numbering::Numbering::EndElement, NULL,
+                       &s.numbering, &no_memory)) {
+        if (no_memory)
+          return s.Fail(XML_ERROR_NO_MEMORY);
+        s.phase = State::Body; // absent numbering only costs list numbers
+      }
+    } else {
+      const int r = s.Feed();
+      if (r < 0)
+        s.numbering.Clear();
       if (r <= 0) {
         s.EndPart();
         s.phase = State::Body;

@@ -409,6 +409,95 @@ def break_docs(folder, base):
                                           ('word/document.xml', doc(body))])
 
 
+def numbered(num, level=None):
+    ilvl = '' if level is None else '<w:ilvl w:val="%d"/>' % level
+    return '<w:numPr>%s<w:numId w:val="%d"/></w:numPr>' % (ilvl, num)
+
+
+def level(ilvl, fmt, text, start=1, extra=''):
+    return ('<w:lvl w:ilvl="%d"><w:start w:val="%d"/><w:numFmt w:val="%s"/>%s<w:lvlText w:val="%s"/>'
+            '<w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:u w:val="single"/></w:rPr></w:lvl>'
+            % (ilvl, start, fmt, extra, text))
+
+
+def numbering_xml():
+    def abstract(ident, *levels):
+        return '<w:abstractNum w:abstractNumId="%d">%s</w:abstractNum>' % (ident, ''.join(levels))
+
+    def num(ident, abstract_id, extra=''):
+        return '<w:num w:numId="%d"><w:abstractNumId w:val="%d"/>%s</w:num>' % (ident, abstract_id, extra)
+
+    linked = lambda name: '<w:pStyle w:val="%s"/>' % name
+    abstracts = [
+        abstract(0, level(0, 'decimal', '%1.'), level(1, 'decimal', '%1.%2.'),
+                 level(2, 'lowerRoman', '(%3)')),
+        abstract(1, level(0, 'bullet', '\uf0b7'), level(1, 'bullet', 'o')),
+        abstract(2, level(0, 'upperLetter', '%1)', 26)),
+        abstract(3, level(0, 'decimal', '%1', extra=linked('Titre1')),
+                 level(1, 'decimal', '%1.%2', extra=linked('Titre2'))),
+        abstract(4, '<w:numStyleLink w:val="MyList"/>'),
+        abstract(5, '<w:styleLink w:val="MyList"/>', level(0, 'decimal', 'Art. %1')),
+        abstract(6, level(0, 'upperRoman', '%1.'),
+                 level(1, 'decimal', '%1.%2', extra='<w:isLgl/>')),
+        abstract(7, level(0, 'decimalZero', '%1'),
+                 level(1, 'ordinal', '%2', extra='<w:lvlRestart w:val="0"/>'),
+                 level(2, 'none', '%3')),
+    ]
+    override = '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>'
+    nums = [num(1, 0), num(2, 0), num(3, 0, override), num(4, 1), num(5, 2), num(6, 3),
+            num(7, 4), num(12, 5), num(8, 6), num(9, 7),
+            num(10, 0, '<w:lvlOverride w:ilvl="0">%s</w:lvlOverride>' % level(0, 'upperLetter', '%1:'))]
+    return ('<?xml version="1.0" encoding="UTF-8"?><w:numbering %s>%s%s</w:numbering>'
+            % (W, ''.join(abstracts), ''.join(nums)))
+
+
+def numbering_docs(folder, base):
+    styles = ('<?xml version="1.0" encoding="UTF-8"?><w:styles %s>' % W +
+              style('Titre1', 'heading 1', '<w:pPr>%s</w:pPr>' % numbered(6)) +
+              style('Titre2', 'heading 2') +
+              style('Derived', 'Derived', '<w:basedOn w:val="Titre2"/>') +
+              style('ListStyle', 'List Style', '<w:pPr>%s</w:pPr>' % numbered(4)) +
+              style('SubList', 'Sub List', '<w:basedOn w:val="ListStyle"/>'
+                    '<w:pPr><w:numPr><w:ilvl w:val="1"/></w:numPr></w:pPr>') +
+              '</w:styles>')
+    n = lambda text, num, lvl=0, st=None: p(text, st, numbered(num, lvl))
+    in_box = '<w:r>%s</w:r>' % box(n('boxed', 1))
+    cites = lambda text: p(raw=run(text) + note_ref('footnote', 2))
+    deleted = numbered(1, 0) + '<w:rPr><w:del w:id="9" w:author="x"/></w:rPr>'
+    body = ''.join([
+        n('alpha', 1), n('beta', 1, 1), n('gamma', 1, 2), n('delta', 1, 1),
+        n('eps', 2), n('zeta', 1, 1), n('', 1), p(extra_ppr=deleted), n('eta', 1),
+        n('theta', 3), n('iota', 3), n('kappa', 1),
+        n('lambda', 4), n('mu', 4, 1),
+        n('nu', 5), n('xi', 5),
+        n('omicron', 7), n('pi', 8), n('rho', 8, 1),
+        n('sigma', 9), n('tau', 9, 1), n('upsilon', 9), n('phi', 9, 1), n('chi', 9, 2),
+        n('letters', 10),
+        n('unknown', 99), p('removed', 'ListStyle', numbered(0)),
+        p('styled', 'ListStyle'), p('substyled', 'SubList'),
+        p('direct level', 'ListStyle', '<w:numPr><w:ilvl w:val="1"/></w:numPr>'),
+        p(raw=run('Host') + in_box),
+        cites('cites'), n('after', 1),
+        p('Results', 'Titre1'), p('Detail', 'Titre2'), p('Derived', 'Derived'),
+        p('Unnumbered', 'Titre1', numbered(0)), n('Bulleted', 4, 0, 'Titre1'),
+        table((p('Item'), n('x', 4)), (n('y', 4), p('z'))),
+    ])
+    note = (p(raw='<w:r><w:footnoteRef/></w:r>' + run(' Note text.')) +
+            n('noteitem', 1) + n('second', 1))
+    rels = [('rId1', 'styles', 'styles.xml'), ('rId2', 'footnotes', 'footnotes.xml'),
+            ('rId3', 'numbering', 'lists/num2.xml')]
+    common = [('word/styles.xml', styles), ('word/document.xml', doc(body)),
+              ('word/footnotes.xml', notes_xml('footnote', [('2', None, note)]))]
+    write(folder / 'numbering.docx', base + common + [
+        ('word/_rels/document.xml.rels', relationships(*rels)),
+        ('word/lists/num2.xml', numbering_xml())])
+    # Usual name, no relationship.
+    write(folder / 'numbering-usual.docx', base + common + [('word/numbering.xml', numbering_xml())])
+    # A part that is not well formed: paragraphs that ask for a list get "- ".
+    write(folder / 'numbering-broken.docx', base + common + [
+        ('word/numbering.xml', numbering_xml()[:-40])])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -461,6 +550,7 @@ def generate(folder):
     lost_text_docs(folder, base)
     index_docs(folder, base)
     break_docs(folder, base)
+    numbering_docs(folder, base)
     table_docs(folder, base)
     size_docs(folder, base)
     package_docs(folder, base)
