@@ -3,6 +3,8 @@
 
     DOCX (WordprocessingML) reflowable text loader, modelled on odt_loader.
 
+    - The main part is named by _rels/.rels, and the styles, notes and pictures
+      by each part's own relationships; Word's usual names are the fallback.
     - word/styles.xml is parsed first (small, bounded) to resolve paragraph
       style ids to canonical names / outline levels, so localized style ids
       ("Titre1") still become chapters.
@@ -60,6 +62,7 @@ static const size_t kDocxRelCountMax = 4096;
 static const size_t kDocxRelTargetMax = 256;
 static const size_t kDocxNoteCountMax = 4096;
 static const size_t kDocxNoteIdMax = 32;
+// Base of the internal links, whatever the main part is called.
 static const char kDocxDocPath[] = "word/document.xml";
 static const size_t kDocxTextRunMax = 1024 * 1024;
 static const size_t kDocxChunkBytes = 16 * 1024;
@@ -1067,11 +1070,64 @@ static void docx_end(void *userdata, const char *el) {
 }
 
 // ---------------------------------------------------------------------------
-// word/_rels/document.xml.rels: relationship id -> image part
+// Relationship parts: where the main part, styles, notes and pictures are.
 
+// "a/b/c.xml" -> "a/b/"
+static std::string PartDir(const std::string &part) {
+  const size_t slash = part.find_last_of('/');
+  return slash == std::string::npos ? std::string() : part.substr(0, slash + 1);
+}
+
+// "a/b/c.xml" -> "a/b/_rels/c.xml.rels"
+static std::string RelsPathFor(const std::string &part) {
+  const std::string dir = PartDir(part);
+  return dir + "_rels/" + part.substr(dir.size()) + ".rels";
+}
+
+// Zip entry name of a relationship target, absolute or relative to `dir`.
+static std::string ResolvePartName(const std::string &dir, const char *target) {
+  const std::string in = (*target == '/') ? std::string(target) : dir + target;
+  std::string out;
+  size_t begin = 0;
+  while (begin <= in.size()) {
+    size_t end = in.find('/', begin);
+    if (end == std::string::npos)
+      end = in.size();
+    const std::string segment = in.substr(begin, end - begin);
+    if (segment == "..") {
+      const size_t slash = out.find_last_of('/');
+      out.erase(slash == std::string::npos ? 0 : slash);
+    } else if (!segment.empty() && segment != ".") {
+      if (!out.empty())
+        out.push_back('/');
+      out += segment;
+    }
+    begin = end + 1;
+  }
+  return out;
+}
+
+// What one .rels part names, as zip entry names.
 struct RelsState {
-  std::map<std::string, std::string> *images;
+  std::string dir; // of the part the relationships belong to
+  bool want_images;
+  std::map<std::string, std::string> images; // rId -> "/" + entry
+  std::string document, styles, footnotes, endnotes;
+  RelsState() : want_images(false) {}
+  void Reset(const std::string &part) {
+    dir = PartDir(part);
+    images.clear();
+    document.clear();
+    styles.clear();
+    footnotes.clear();
+    endnotes.clear();
+  }
 };
+
+static bool EndsWith(const char *s, const char *suffix) {
+  const size_t len = strlen(s), n = strlen(suffix);
+  return len >= n && !strcmp(s + len - n, suffix);
+}
 
 static void rels_start(void *userdata, const char *el, const char **attr) {
   RelsState *r = (RelsState *)userdata;
@@ -1081,15 +1137,22 @@ static void rels_start(void *userdata, const char *el, const char **attr) {
   const char *type = XmlAttr(attr, "Type");
   const char *target = XmlAttr(attr, "Target");
   const char *mode = XmlAttr(attr, "TargetMode");
-  if (!id || !type || !target || (mode && !strcmp(mode, "External")))
+  if (!id || !type || !target || (mode && !strcmp(mode, "External")) ||
+      strlen(id) > kDocxStyleStringMax || strlen(target) > kDocxRelTargetMax)
     return;
-  const size_t type_len = strlen(type);
-  if (type_len < 6 || strcmp(type + type_len - 6, "/image") != 0)
-    return;
-  if (strlen(id) > kDocxStyleStringMax || strlen(target) > kDocxRelTargetMax ||
-      r->images->size() >= kDocxRelCountMax)
-    return;
-  (*r->images)[id] = target;
+  const std::string name = ResolvePartName(r->dir, target);
+  if (EndsWith(type, "/image")) {
+    if (r->want_images && r->images.size() < kDocxRelCountMax)
+      r->images[id] = "/" + name;
+  } else if (EndsWith(type, "/officeDocument")) {
+    r->document = name;
+  } else if (EndsWith(type, "/styles")) {
+    r->styles = name;
+  } else if (EndsWith(type, "/footnotes")) {
+    r->footnotes = name;
+  } else if (EndsWith(type, "/endnotes")) {
+    r->endnotes = name;
+  }
 }
 
 // Locate `entry_name` and refuse it when its declared size exceeds `max_bytes`
@@ -1111,19 +1174,20 @@ static bool OpenBoundedEntry(unzFile uf, const char *entry_name,
 namespace docx_loader {
 
 struct Preparation::State {
-  enum Phase { Rels, Styles, Body, Notes, Finish, Done };
+  enum Phase { PackageRels, Rels, Styles, Body, Notes, Finish, Done };
   Book *book;
   unzFile uf;
   XML_Parser parser;
   Phase phase;
   int note_part;
+  bool note_rels_done;
   bool entry_open;
   bool images_enabled;
   u8 error;
   ReflowPreparation::Result result;
   size_t entry_size, entry_read;
   std::vector<char> buffer;
-  std::map<std::string, std::string> images;
+  std::string main_part, styles_part, note_parts[2];
   StyleMap styles;
   RelsState rels;
   StylesState styles_state;
@@ -1132,10 +1196,11 @@ struct Preparation::State {
   xml_parse_utils::XmlParseResult parse_error;
 
   State()
-      : book(NULL), uf(NULL), parser(NULL), phase(Rels), note_part(0),
+      : book(NULL), uf(NULL), parser(NULL), phase(PackageRels), note_part(0),
+        note_rels_done(false),
         entry_open(false), images_enabled(false), error(0),
         result(ReflowPreparation::Pending), entry_size(0), entry_read(0) {
-    rels.images = &images;
+    main_part = "word/document.xml";
     styles_state.styles = &styles;
     styles_state.depth = 0;
     styles_state.style_depth = 0;
@@ -1182,6 +1247,26 @@ struct Preparation::State {
     if (entry_open && uf)
       unzCloseCurrentFile(uf);
     entry_open = false;
+  }
+  // The part a relationship named, or Word's usual name when it is not there.
+  std::string PartOr(const std::string &named, const char *usual) const {
+    if (!named.empty() && unzLocateFile(uf, named.c_str(), 2) == UNZ_OK)
+      return named;
+    return usual;
+  }
+  // Runs one step of a relationships part; true when done with it. A missing
+  // or broken one only costs what it names.
+  bool StepRels(const std::string &entry, bool *no_memory) {
+    if (!entry_open)
+      return !BeginPart(entry.c_str(), kDocxRelsMaxBytes, rels_start, NULL,
+                        NULL, &rels, no_memory);
+    const int r = Feed();
+    if (r < 0)
+      rels.images.clear();
+    if (r > 0)
+      return false;
+    EndPart();
+    return true;
   }
   // One chunk of the open part: 1 more to come, 0 finished, -1 error.
   int Feed() {
@@ -1232,6 +1317,7 @@ bool Preparation::Begin(Book *book, const std::string &path) {
   }
   s.buffer.resize(kDocxChunkBytes);
   s.images_enabled = book->GetEbookImagesEnabled();
+  s.rels.want_images = s.images_enabled;
   book->ClearInlineLinks();
   book->ClearChapterAnchors();
   book->ClearInlineImages();
@@ -1265,7 +1351,7 @@ bool Preparation::Begin(Book *book, const std::string &path) {
   s.docx.parsedata = &pd;
   s.docx.book = book;
   s.docx.styles = &s.styles;
-  s.docx.images = &s.images;
+  s.docx.images = &s.rels.images;
   s.docx.images_enabled = s.images_enabled;
   return true;
 }
@@ -1296,28 +1382,28 @@ ReflowPreparation::Result Preparation::Step() {
     return s.result;
   bool no_memory = false;
   switch (s.phase) {
+  case State::PackageRels:
+    if (s.StepRels("_rels/.rels", &no_memory)) {
+      if (no_memory)
+        return s.Fail(XML_ERROR_NO_MEMORY);
+      s.main_part = s.PartOr(s.rels.document, "word/document.xml");
+      s.rels.Reset(s.main_part);
+      s.phase = State::Rels;
+    }
+    break;
   case State::Rels:
-    if (!s.entry_open) {
-      if (!s.images_enabled ||
-          !s.BeginPart("word/_rels/document.xml.rels", kDocxRelsMaxBytes,
-                       rels_start, NULL, NULL, &s.rels, &no_memory)) {
-        if (no_memory)
-          return s.Fail(XML_ERROR_NO_MEMORY);
-        s.phase = State::Styles; // a missing part only costs the images
-      }
-    } else {
-      const int r = s.Feed();
-      if (r < 0)
-        s.images.clear();
-      if (r <= 0) {
-        s.EndPart();
-        s.phase = State::Styles;
-      }
+    if (s.StepRels(RelsPathFor(s.main_part), &no_memory)) {
+      if (no_memory)
+        return s.Fail(XML_ERROR_NO_MEMORY);
+      s.styles_part = s.PartOr(s.rels.styles, "word/styles.xml");
+      s.note_parts[0] = s.PartOr(s.rels.footnotes, "word/footnotes.xml");
+      s.note_parts[1] = s.PartOr(s.rels.endnotes, "word/endnotes.xml");
+      s.phase = State::Styles;
     }
     break;
   case State::Styles:
     if (!s.entry_open) {
-      if (!s.BeginPart("word/styles.xml", kDocxStylesMaxBytes, styles_start,
+      if (!s.BeginPart(s.styles_part.c_str(), kDocxStylesMaxBytes, styles_start,
                        styles_end, NULL, &s.styles_state, &no_memory)) {
         if (no_memory)
           return s.Fail(XML_ERROR_NO_MEMORY);
@@ -1335,7 +1421,7 @@ ReflowPreparation::Result Preparation::Step() {
     break;
   case State::Body:
     if (!s.entry_open) {
-      if (!s.BeginPart(kDocxDocPath, kDocxDocumentMaxBytes, docx_start,
+      if (!s.BeginPart(s.main_part.c_str(), kDocxDocumentMaxBytes, docx_start,
                        docx_end, docx_chardata, &s.docx, &no_memory)) {
         parse_pop(s.parsedata.get());
         return s.Fail(no_memory ? XML_ERROR_NO_MEMORY : BOOK_ERR_CORRUPT);
@@ -1358,18 +1444,27 @@ ReflowPreparation::Result Preparation::Step() {
     }
     break;
   case State::Notes: {
-    // Footnotes, then endnotes, after the body. A broken notes part only
-    // loses its notes.
-    static const char *const kNoteParts[2] = {"word/footnotes.xml",
-                                              "word/endnotes.xml"};
+    // Footnotes, then endnotes, after the body, each with the pictures its own
+    // relationships name. A broken notes part only loses its notes.
     if (s.note_part >= 2 || s.docx.note_numbers.empty()) {
       s.phase = State::Finish;
+    } else if (!s.note_rels_done) {
+      const std::string &part = s.note_parts[s.note_part];
+      if (!s.entry_open)
+        s.rels.Reset(part);
+      if (!s.images_enabled || s.StepRels(RelsPathFor(part), &no_memory)) {
+        if (no_memory)
+          return s.Fail(XML_ERROR_NO_MEMORY);
+        s.note_rels_done = true;
+      }
     } else if (!s.entry_open) {
-      if (!s.BeginPart(kNoteParts[s.note_part], kDocxNotesMaxBytes, docx_start,
-                       docx_end, docx_chardata, &s.docx, &no_memory)) {
+      if (!s.BeginPart(s.note_parts[s.note_part].c_str(), kDocxNotesMaxBytes,
+                       docx_start, docx_end, docx_chardata, &s.docx,
+                       &no_memory)) {
         if (no_memory)
           return s.Fail(XML_ERROR_NO_MEMORY);
         s.note_part++;
+        s.note_rels_done = false;
       } else {
         s.docx.ResetPartState();
         s.docx.notes_mode = true;
@@ -1378,6 +1473,7 @@ ReflowPreparation::Result Preparation::Step() {
     } else if (s.Feed() <= 0) {
       s.EndPart();
       s.note_part++;
+      s.note_rels_done = false;
     }
     break;
   }

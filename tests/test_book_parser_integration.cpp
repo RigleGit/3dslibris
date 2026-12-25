@@ -1394,6 +1394,34 @@ void TestDocxBlocks() {
   }
 }
 
+// Parts are found through the package relationships, not by their usual names.
+void TestDocxPackageParts() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("moved parts open", OpenDocx(&book, "moved.docx"), 0);
+  const std::string all = BookText(&book);
+  test::ExpectStrContains("moved body", all.c_str(), "Body cites");
+  test::ExpectStrContains("moved footnote", all.c_str(), "MOVED FOOTNOTE");
+  test::ExpectStrContains("moved endnote", all.c_str(), "MOVED ENDNOTE");
+  test::ExpectEq("moved styles give the chapter and Notes",
+                 (int)book.GetChapters().size(), 2);
+  test::ExpectEq("pictures of body and notes", book.GetInlineImageCount(), 3);
+  for (u16 id = 0; id < book.GetInlineImageCount(); ++id) {
+    image_memory::Bytes bytes;
+    test::ExpectTrue("moved picture loads",
+                     book.ReadInlineImageSource(id, &bytes) && bytes.size() > 8);
+  }
+  const struct { const char *name, *words; } others[] = {
+      {"document2.docx", "Second name."}, {"norels.docx", "Default place."},
+      {"badrels.docx", "Default place."}};
+  for (const auto &o : others) {
+    test::ExpectEq(o.name, OpenDocx(&book, o.name), 0);
+    test::ExpectStrContains(o.name, BookText(&book).c_str(), o.words);
+  }
+}
+
 void TestDocxRich() {
   Text text;
   BookContext ctx;
@@ -3833,6 +3861,7 @@ int main(int argc, char **argv) {
       TestDocxChapterIndex();
       TestSharedWrapping();
       TestDocxBlocks();
+      TestDocxPackageParts();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -3892,6 +3921,7 @@ int main(int argc, char **argv) {
   TestDocxChapterIndex();
   TestSharedWrapping();
   TestDocxBlocks();
+  TestDocxPackageParts();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

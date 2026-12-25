@@ -296,6 +296,45 @@ def block_docs(folder, base):
         for i in range(80))))])
 
 
+def relationships(*entries):
+    kinds = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+    return ('<?xml version="1.0" encoding="UTF-8"?><Relationships '
+            'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            ''.join('<Relationship Id="%s" Type="%s%s" Target="%s"/>' % (i, kinds, kind, t)
+                    for i, kind, t in entries) + '</Relationships>')
+
+
+def package_docs(folder, base):
+    # Nothing is where Word usually puts it; targets are absolute and relative.
+    types = base[0]
+    styles = RICH_STYLES
+    body = (p('Moved Heading', 'Titre1') + p(raw=run('Body cites') + note_ref('footnote', 2) +
+              note_ref('endnote', 2)) + p(raw=drawing('rId5')) + p(raw=drawing('rId6')))
+    note = p(raw=run('MOVED FOOTNOTE') + drawing('rId5'))
+    write(folder / 'moved.docx', [
+        types, ('_rels/.rels', relationships(('rId1', 'officeDocument', '/doc/main.xml'))),
+        ('doc/main.xml', doc(body)),
+        ('doc/_rels/main.xml.rels', relationships(
+            ('rId1', 'styles', 'look/styles2.xml'), ('rId2', 'footnotes', '/notes/fn.xml'),
+            ('rId3', 'endnotes', '../notes/en.xml'), ('rId5', 'image', '../pics/a.png'),
+            ('rId6', 'image', '/pics/b.png'))),
+        ('doc/look/styles2.xml', styles),
+        ('notes/fn.xml', notes_xml('footnote', [('2', None, note)])),
+        ('notes/_rels/fn.xml.rels', relationships(('rId5', 'image', 'c.png'))),
+        ('notes/en.xml', notes_xml('endnote', [('2', None, note_text('MOVED ENDNOTE'))])),
+        ('pics/a.png', png(40, 30, (200, 0, 0))), ('pics/b.png', png(50, 30, (0, 200, 0))),
+        ('notes/c.png', png(60, 30, (0, 0, 200)))])
+    # Word's own name after a re-save.
+    write(folder / 'document2.docx', [
+        types, ('_rels/.rels', relationships(('rId1', 'officeDocument', 'word/document2.xml'))),
+        ('word/document2.xml', doc(p('Second name.')))])
+    # No package relationships, or ones naming a part that is not there.
+    write(folder / 'norels.docx', [types, ('word/document.xml', doc(p('Default place.')))])
+    write(folder / 'badrels.docx', [
+        types, ('_rels/.rels', relationships(('rId1', 'officeDocument', 'gone/x.xml'))),
+        ('word/document.xml', doc(p('Default place.')))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -347,6 +386,7 @@ def generate(folder):
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     lost_text_docs(folder, base)
     index_docs(folder, base)
+    package_docs(folder, base)
     block_docs(folder, base)
     wrap_docs(folder, base)
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
