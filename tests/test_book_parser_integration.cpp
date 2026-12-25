@@ -1471,6 +1471,26 @@ void TestDocxTables() {
   test::ExpectEq("pictures in cells are drawn", d.images, 2);
 }
 
+// Pages start where Word starts them, and no blank page is added.
+void TestDocxPageBreaks() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("breaks DOCX opens", OpenDocx(&book, "breaks.docx"), 0);
+  std::string pages;
+  for (int i = 0; i < 10; ++i)
+    pages += std::to_string(PageContaining(&book, ("mark" + std::to_string(i)).c_str())) + " ";
+  // 1: direct; 2: by base style; 3: turned off; 4: one break, not two;
+  // 6: a section without a heading; 7 and 8: a heading opening a section.
+  test::ExpectStrEq("page of each paragraph", pages.c_str(), "0 1 2 2 3 3 3 4 5 5 ");
+  test::ExpectEq("no blank pages", book.GetPageCount(), 6);
+  test::ExpectEq("break headings listed", (int)book.GetChapters().size(), 3);
+  for (const ChapterEntry &c : book.GetChapters())
+    test::ExpectEq(("break chapter page " + c.title).c_str(), c.page,
+                   PageContaining(&book, c.title.c_str()));
+}
+
 void TestDocxRich() {
   Text text;
   BookContext ctx;
@@ -3913,6 +3933,7 @@ int main(int argc, char **argv) {
       TestDocxPackageParts();
       TestDocxPictureSizes();
       TestDocxTables();
+      TestDocxPageBreaks();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -3975,6 +3996,7 @@ int main(int argc, char **argv) {
   TestDocxPackageParts();
   TestDocxPictureSizes();
   TestDocxTables();
+  TestDocxPageBreaks();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

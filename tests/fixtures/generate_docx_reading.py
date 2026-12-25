@@ -373,6 +373,34 @@ def table_docs(folder, base):
         ('word/document.xml', doc(body))])
 
 
+def break_docs(folder, base):
+    styles = ('<?xml version="1.0" encoding="UTF-8"?><w:styles %s>' % W +
+              style('Titre1', 'heading 1') +
+              style('Fresh', 'Fresh', '<w:pPr><w:pageBreakBefore/></w:pPr>') +
+              style('Child', 'Child', '<w:basedOn w:val="Fresh"/>') +
+              '</w:styles>')
+    before, off = '<w:pageBreakBefore/>', '<w:pageBreakBefore w:val="0"/>'
+    section = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>'
+    body = ''.join([
+        p('mark0', extra_ppr=before),
+        p('mark1', extra_ppr=before),
+        p('mark2', 'Child'),
+        p('mark3', 'Child', off),
+        p(raw='<w:r><w:br w:type="page"/></w:r>'),
+        p('mark4', extra_ppr=before),
+        p('mark5', extra_ppr=section),
+        p('mark6 plain text after a section'),
+        p('end of section', extra_ppr=section),
+        p(''),
+        p('mark7', 'Titre1'),
+        p('', extra_ppr=section),
+        p('mark8', 'Titre1'),
+        p('mark9', 'Titre1'),
+    ])
+    write(folder / 'breaks.docx', base + [('word/styles.xml', styles),
+                                          ('word/document.xml', doc(body))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -424,6 +452,7 @@ def generate(folder):
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     lost_text_docs(folder, base)
     index_docs(folder, base)
+    break_docs(folder, base)
     table_docs(folder, base)
     size_docs(folder, base)
     package_docs(folder, base)

@@ -237,8 +237,9 @@ struct StyleInfo {
   std::string name;
   std::string based_on;
   int outline; // -1 when absent, 9 = body text
+  signed char page_break_before; // -1 unset
   RunProps rpr;
-  StyleInfo() : outline(-1) {}
+  StyleInfo() : outline(-1), page_break_before(-1) {}
 };
 
 typedef std::map<std::string, StyleInfo> StyleMap;
@@ -288,6 +289,8 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
   } else if (!strcmp(local, "outlineLvl") && s->in_style_ppr && val) {
     int level = atoi(val);
     s->current.outline = (level >= 0 && level <= 9) ? level : -1;
+  } else if (!strcmp(local, "pageBreakBefore") && s->in_style_ppr) {
+    s->current.page_break_before = OnOffValue(val);
   }
 }
 
@@ -332,6 +335,20 @@ static int StyleHeadingLevel(const StyleMap &styles, const std::string &id) {
     cur = it->second.based_on;
   }
   return -1;
+}
+
+// The nearest style in the chain that says anything decides.
+static bool StylePageBreakBefore(const StyleMap &styles, const std::string &id) {
+  std::string cur = id;
+  for (int hop = 0; hop < 8 && !cur.empty(); hop++) {
+    StyleMap::const_iterator it = styles.find(cur);
+    if (it == styles.end())
+      break;
+    if (it->second.page_break_before >= 0)
+      return it->second.page_break_before == 1;
+    cur = it->second.based_on;
+  }
+  return false;
 }
 
 // Run properties a style contributes, following its basedOn chain (the base
@@ -392,6 +409,9 @@ struct DocxState {
   bool in_ppr;
   std::string style_id;
   int outline;
+  signed char page_break_before; // direct formatting, -1 unset
+  bool section_end;     // this paragraph carries the sectPr of a section
+  bool section_pending; // a section ended before the next content
   bool numbered;
   bool bullet_done;
   bool has_text;
@@ -437,7 +457,9 @@ struct DocxState {
   DocxState()
       : parsedata(NULL), book(NULL), styles(NULL), images(NULL),
         images_enabled(false), skip_depth(0), in_body(false), table_depth(0),
-        cell_break_owed(false), in_p(false), in_ppr(false), outline(-1), numbered(false),
+        cell_break_owed(false), in_p(false), in_ppr(false), outline(-1),
+        page_break_before(-1), section_end(false), section_pending(false),
+        numbered(false),
         bullet_done(false), has_text(false), has_words(false), para_page(0),
         in_r(false), in_rpr(false), run_dirty(true), para_props_ready(false),
         in_t(false), t_preserve(false), pending_space(false), last_ws(true),
@@ -454,6 +476,7 @@ struct DocxState {
     rows.clear();
     cell_break_owed = false;
     in_p = in_ppr = false;
+    section_end = section_pending = false;
     in_r = in_rpr = false;
     in_t = false;
     drawing_depth = txbx_depth = 0;
@@ -582,6 +605,20 @@ static void DocxEmitNoteLabel(DocxState *s) {
   DocxEmitRaw(s, " ", 1);
 }
 
+static void DocxPageBreak(DocxState *s) {
+  parsedata_t *p = s->parsedata;
+  if (!p || !p->ts)
+    return;
+  s->pending_space = false;
+  s->last_ws = true;
+  book_xml_parser_support::FlushInlineTailAndDeferredStyle(p, p->ts);
+  book_xml_parser_support::ForceHardPageBreak(p);
+  s->cell_break_owed = false;
+  // A paragraph with nothing shown yet starts on the new page.
+  if (s->in_p && !s->has_text && s->book)
+    s->para_page = s->book->GetPageCount();
+}
+
 // Heading level (0-based) of the open paragraph, or -1.
 static int DocxHeadingLevel(const DocxState *s) {
   if (s->outline == 9)
@@ -679,6 +716,13 @@ static void DocxEndRow(DocxState *s) {
 static void DocxBeginContent(DocxState *s) {
   if (s->has_text)
     return;
+  // A heading that opens a section starts a page. Whether the section itself
+  // does is only stored at its end, so running text never breaks.
+  if (s->section_pending) {
+    s->section_pending = false;
+    if (s->table_depth == 0 && DocxHeadingLevel(s) >= 0)
+      DocxPageBreak(s);
+  }
   s->has_text = true;
   if (s->table_depth == 0)
     DocxKeepHeadingWithNext(s, DocxHeadingLevel(s));
@@ -729,20 +773,6 @@ static void DocxEmitText(DocxState *s, const std::string &raw, bool preserve) {
   DocxEmitRaw(s, s->out.c_str(), (int)s->out.size());
   s->heading_text += s->out;
   s->has_words = true;
-}
-
-static void DocxPageBreak(DocxState *s) {
-  parsedata_t *p = s->parsedata;
-  if (!p || !p->ts)
-    return;
-  s->pending_space = false;
-  s->last_ws = true;
-  book_xml_parser_support::FlushInlineTailAndDeferredStyle(p, p->ts);
-  book_xml_parser_support::ForceHardPageBreak(p);
-  s->cell_break_owed = false;
-  // A paragraph with nothing shown yet starts on the new page.
-  if (s->in_p && !s->has_text && s->book)
-    s->para_page = s->book->GetPageCount();
 }
 
 // A reference mark in the body: "[n]", linked to the note.
@@ -814,6 +844,8 @@ static void DocxBeginParagraph(DocxState *s) {
   s->in_ppr = false;
   s->style_id.clear();
   s->outline = -1;
+  s->page_break_before = -1;
+  s->section_end = false;
   s->numbered = false;
   s->bullet_done = false;
   s->has_text = false;
@@ -884,6 +916,7 @@ static void DocxBoxText(DocxState *s, const std::string &text) {
 static void DocxEndParagraph(DocxState *s) {
   if (!s->in_p)
     return;
+  const bool section_end = s->section_end;
   DocxCloseParagraph(s);
   std::vector<BoxItem> box;
   box.swap(s->box);
@@ -898,6 +931,8 @@ static void DocxEndParagraph(DocxState *s) {
       DocxEmitImage(s, box[i].picture);
     DocxCloseParagraph(s);
   }
+  if (section_end)
+    s->section_pending = true;
 }
 
 // An element inside w:drawing / w:pict: picture references and text boxes.
@@ -1047,6 +1082,10 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
       }
     } else if (!strcmp(local, "outlineLvl") && val) {
       s->outline = atoi(val);
+    } else if (!strcmp(local, "pageBreakBefore")) {
+      s->page_break_before = OnOffValue(val);
+    } else if (!strcmp(local, "sectPr")) {
+      s->section_end = true;
     } else if (!strcmp(local, "numPr")) {
       s->numbered = true;
     } else if (!strcmp(local, "numId") && val && !strcmp(val, "0")) {
@@ -1163,6 +1202,12 @@ static void docx_end(void *userdata, const char *el) {
       DocxEmitText(s, s->t_buf, s->t_preserve);
     s->t_buf.clear();
   } else if (!strcmp(local, "pPr")) {
+    // Both kinds of pageBreakBefore are known now; Word ignores it in tables.
+    if (s->in_ppr && s->table_depth == 0 &&
+        (s->page_break_before >= 0
+             ? s->page_break_before == 1
+             : StylePageBreakBefore(*s->styles, s->style_id)))
+      DocxPageBreak(s);
     s->in_ppr = false;
   } else if (!strcmp(local, "rPr")) {
     s->in_rpr = false;
