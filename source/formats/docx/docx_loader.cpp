@@ -36,6 +36,7 @@
 #include "book/book_xml_image_handler.h"
 #include "book/book_xml_parser_support.h"
 #include "book/epub_css_class_map.h"
+#include "book/heading_layout.h"
 #include "book/page.h"
 #include "formats/common/book_error.h"
 #include "formats/common/xml_parse_utils.h"
@@ -43,6 +44,7 @@
 #include "parse.h"
 #include "shared/open_cancel_poll.h"
 #include "shared/string_utils.h"
+#include "shared/text_render_layout_utils.h"
 #include "ui/text.h"
 #include "shared/zip_buffered_open.h"
 
@@ -570,12 +572,40 @@ static void DocxHeadingSpace(DocxState *s) {
     s->heading_text.push_back(' ');
 }
 
+// A heading with no room for text below it moves to the next screen, as in
+// Markdown.
+static void DocxKeepHeadingWithNext(DocxState *s, int level) {
+  parsedata_t *p = s->parsedata;
+  if (!p || !p->ts || !s->book || level < 0 || level > 2)
+    return;
+  DocxFlush(s); // the pen must include everything queued
+  const text_render_layout_utils::ReadingScreenMetrics metrics =
+      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
+          s->book->GetOrientation(), p->screen, p->ts->margin.bottom,
+          text_render_layout_utils::ResolveCompactReadingBottomMargin(
+              p->ts->margin.bottom));
+  heading_layout::KeepWithNextRequest req{};
+  req.pen_y = p->pen.y;
+  req.screen_height = metrics.max_height;
+  req.bottom_margin = metrics.bottom_margin;
+  req.line_height = p->ts->GetHeight();
+  req.linespacing = p->ts->linespacing;
+  req.heading_level = level + 1;
+  if (!p->linebegan &&
+      heading_layout::ShouldAdvanceHeadingForKeepWithNext(req)) {
+    book_xml_parser_support::AdvanceParsedScreen(p);
+    s->para_page = s->book->GetPageCount();
+  }
+}
+
 // Content is about to be emitted: write the note label and list bullet once
 // per paragraph.
 static void DocxBeginContent(DocxState *s) {
   if (s->has_text)
     return;
   s->has_text = true;
+  if (s->table_depth == 0)
+    DocxKeepHeadingWithNext(s, DocxHeadingLevel(s));
   if (s->label_pending) {
     s->label_pending = false;
     DocxEmitNoteLabel(s);
@@ -723,7 +753,10 @@ static void DocxCloseParagraph(DocxState *s) {
   if (level >= 0 && s->book && !s->notes_mode)
     AddChapterAtPageIfUnique(s->book, s->para_page, s->heading_text, (u8)level);
   if (!s->has_words) {
-    // A picture-only paragraph: the picture layout already ended the line.
+    // A picture-only paragraph: a block picture already ended the line, a
+    // small one is still on it.
+    if (s->parsedata->linebegan)
+      DocxEmitRaw(s, "\n", 1);
     s->pending_space = false;
     return;
   }

@@ -284,6 +284,18 @@ def wrap_docs(folder, base):
     write(folder / 'rtlbold.docx', base + [('word/document.xml', doc(rtl * 8))])
 
 
+def block_docs(folder, base):
+    # A picture small enough to be inline, alone in its paragraph.
+    write(folder / 'smallpicture.docx', base + [
+        ('word/_rels/document.xml.rels', DOC_RELS),
+        ('word/media/image1.png', png(24, 24, (30, 90, 200))),
+        ('word/document.xml', doc((p('Before.') + p(raw=drawing('rId5')) + p('After.')) * 12))])
+    # Headings at every distance from the bottom of a screen.
+    write(folder / 'keep.docx', base + [('word/document.xml', doc(''.join(
+        p('filler ' * (3 + i % 11)) + p('Head%02d' % i, 'Heading1') + p('body%02d text' % i)
+        for i in range(80))))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -335,6 +347,7 @@ def generate(folder):
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     lost_text_docs(folder, base)
     index_docs(folder, base)
+    block_docs(folder, base)
     wrap_docs(folder, base)
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
     write(folder / 'malformed.docx', base + [('word/document.xml', doc(p('x'))[:-30])])

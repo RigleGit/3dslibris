@@ -1176,6 +1176,8 @@ struct DrawnDoc {
   std::unique_ptr<Book> book;
   std::vector<std::string> words; // what reached the screens, in order
   int past_right_edge, overlaps, images;
+  std::vector<int> word_screen; // page * 2 + screen of each word
+  std::vector<int> word_x;      // where each word starts
 
   DrawnDoc(unsigned char orient, int font_size)
       : left(400 * 400), right(400 * 400), orientation(orient),
@@ -1228,6 +1230,10 @@ struct DrawnDoc {
         if ((new_line || g.codepoint <= 32) && !word.empty()) {
           words.push_back(word);
           word.clear();
+        }
+        if (g.codepoint > 32 && word.empty()) {
+          word_screen.push_back(page * 2 + (on_left ? 0 : 1));
+          word_x.push_back(g.x);
         }
         if (g.codepoint > 32)
           word.push_back(g.codepoint < 128 ? (char)g.codepoint : '?');
@@ -1354,6 +1360,38 @@ void TestSharedWrapping() {
   for (const ChapterEntry &c : book.GetChapters())
     test::ExpectEq(("ODT chapter page " + c.title).c_str(), c.page,
                    PageContaining(&book, c.title.c_str()));
+}
+
+// A small picture alone keeps its own line, and a heading is never left alone
+// at the foot of a screen.
+void TestDocxBlocks() {
+  for (unsigned char orientation : {0, 1, 2}) {
+    DrawnDoc d(orientation, 12);
+    test::ExpectEq("small picture DOCX opens",
+                   d.Run("TEST_DOCX_READING_DIR", "smallpicture.docx"), 0);
+    test::ExpectEq("small pictures drawn", d.images, 12);
+    int indented = 0;
+    for (size_t i = 0; i < d.words.size(); ++i)
+      indented += d.word_x[i] != d.text.margin.left;
+    test::ExpectEq("text after a small picture starts its own line", indented, 0);
+    for (int font_size : {10, 12, 14}) {
+      DrawnDoc k(orientation, font_size);
+      test::ExpectEq("keep-with-next DOCX opens",
+                     k.Run("TEST_DOCX_READING_DIR", "keep.docx"), 0);
+      int stranded = 0, headings = 0;
+      for (size_t i = 0; i + 1 < k.words.size(); ++i) {
+        if (k.words[i].compare(0, 4, "Head") != 0)
+          continue;
+        headings++;
+        stranded += k.word_screen[i] != k.word_screen[i + 1];
+      }
+      test::ExpectEq("all headings drawn", headings, 80);
+      test::ExpectEq("no heading alone at the foot of a screen", stranded, 0);
+      for (const ChapterEntry &c : k.book->GetChapters())
+        test::ExpectEq(("heading page " + c.title).c_str(), c.page,
+                       PageContaining(k.book.get(), c.title.c_str()));
+    }
+  }
 }
 
 void TestDocxRich() {
@@ -3794,6 +3832,7 @@ int main(int argc, char **argv) {
       TestDocxTextBoxes();
       TestDocxChapterIndex();
       TestSharedWrapping();
+      TestDocxBlocks();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -3852,6 +3891,7 @@ int main(int argc, char **argv) {
   TestDocxTextBoxes();
   TestDocxChapterIndex();
   TestSharedWrapping();
+  TestDocxBlocks();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();
