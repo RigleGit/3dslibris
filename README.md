@@ -26,7 +26,7 @@ Nintendo 3DS homebrew ebook and manga reader based on the original Nintendo DS p
 - Six reading themes with matching splash screens and reader gradients.
 - Supported formats: `EPUB`, `FB2` (also zipped as `.fbz` / `.fb2.zip`), `TXT`, `Markdown`, `RTF`, `ODT`, `DOCX`, `MOBI` (`.mobi`, `.prc`, `.azw`, `.azw3`), `PDF`, `CBZ`, `XPS` and `DjVu` (`.djvu`, `.djv`; single-file documents).
 - `EPUB` reflow with TOC support, bookmarks, `go to page`, cached pagination, and broad inline/block formatting support.
-- Hyphenation of justified text in English (US and UK), Spanish, French, German, Italian, Portuguese and Catalan. It follows the book language, respects soft hyphens, and can be turned off in `GENERAL` settings (last page). Paragraphs keep at least two lines together at the top or bottom of a screen.
+- Hyphenation of justified text in English (US and UK), Spanish, French, German, Italian, Portuguese and Catalan. It follows the book language, respects soft hyphens, and can be turned off in `GENERAL` settings (last page). If a book declares no language or the wrong one, choose it in that book's settings (last page). Paragraphs keep at least two lines together at the top or bottom of a screen.
 - Light text on dark themes is blended to look fuller.
 - Footnotes open in a popup on the other screen. After following a link or jumping to a chapter, `X` returns to where you were (the status bar shows `X:back`).
 - Reading statistics: the library shows progress and a check on finished books, `X` in book information toggles finished, and the statistics screen is on the last `GENERAL` settings page.

@@ -630,8 +630,7 @@ int epub(Book *book, std::string name, bool metadataonly) {
     const bool have_metadata = book->TryLoadMetadataFromCache();
     // Hyphenation on with no known language names the hyphenation-off entry;
     // wait for the manifest language instead of reusing those pages.
-    const bool key_known = have_metadata || !book->GetHyphenationEnabled() ||
-                           !book->GetLanguage().empty();
+    const bool key_known = have_metadata || !book->HyphenationNeedsLanguage();
     cache_loaded = key_known && epub_page_cache::TryLoad(book, name.c_str(),
                                 deps.ts ? (int)deps.ts->GetPixelSize() : 0,
                                 deps.ts ? (int)deps.ts->linespacing : 0,
@@ -1097,8 +1096,7 @@ bool Preparation::Begin(Book *book, const std::string &source,
   // The language decides the hyphenation part of the key: load the metadata
   // first, and without a language do not look up (or name) a final entry.
   s.metadata = book->TryLoadMetadataFromCache();
-  s.key_pending = !s.metadata && book->GetHyphenationEnabled() &&
-                  book->GetLanguage().empty();
+  s.key_pending = !s.metadata && book->HyphenationNeedsLanguage();
   s.ComputePath();
   mkdir(paths::GetCacheBaseDir().c_str(), 0777);
   const size_t slash = s.path.find_last_of('/');

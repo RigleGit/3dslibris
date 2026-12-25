@@ -27,6 +27,9 @@ struct Book {
   int GetStylePublisherTextIndentOverride() const { return indent; }
   int GetStylePublisherBlockMarginsOverride() const { return block; }
   int GetStylePublisherHorizontalMarginsOverride() const { return horizontal; }
+  std::string hyphenation;
+  const std::string &GetHyphenationOverride() const { return hyphenation; }
+  void SetHyphenationOverride(const std::string &v) { hyphenation=v; }
   int GetStyleTextAlignOverride() const { return text_align; }
   void SetStyleTextAlignOverride(int v) { text_align=v; }
   void SetStylePublisherTextIndentOverride(int v) { indent=v; }
@@ -48,12 +51,12 @@ bool HasButton(const settings::PrefsPageContext &page, int button) {
   return false;
 }
 
-// Book main list: page 0, plus page 2 when the line-wrap option splits it.
+// Book rows outside the style page: page 0, plus page 2 in reflow books.
 bool HasMainBookButton(settings::PrefsPageContext page, int button) {
   page.page = 0;
   if (HasButton(page, button)) return true;
   page.page = 2;
-  return settings::BookPrefsPageCount(page.fixed_layout, page.include_line_wrap_fix) > 2 &&
+  return settings::BookPrefsPageCount(page.fixed_layout) > 2 &&
          HasButton(page, button);
 }
 
@@ -145,6 +148,18 @@ static void TestSettingsActions() {
   assert(settings::TextAlignValueLabel(true, true, 2, 1) == "justify");
   assert(settings::TextAlignValueLabel(true, false, 2, 0) == "editorial");
   assert(settings::TextAlignValueLabel(false, true, 9, 9) == "editorial");
+  // Per-book hyphenation: automatic > off > every language > automatic.
+  for (const char *expected : {"off", "en-us", "en-gb", "es", "fr", "de", "it", "pt", "ca", ""}) {
+    const int writes_before=prefs.writes, dirty_before=app.layout_dirty;
+    CycleBookHyphenationSetting(&app, &book);
+    assert(book.hyphenation == expected && app.reader_layout.hyphenation);
+    assert(prefs.writes == writes_before + 1 && app.layout_dirty == dirty_before + 1);
+  }
+  CycleBookHyphenationSetting(&app, nullptr);
+  assert(settings::BookHyphenationValueLabel("", "en-us") == "auto (English US)");
+  assert(settings::BookHyphenationValueLabel("", "") == "auto (none)");
+  assert(settings::BookHyphenationValueLabel("off", "") == "off");
+  assert(settings::BookHyphenationValueLabel("es", "es") == "Spanish");
   const int image_writes=prefs.writes, image_dirty=app.layout_dirty;
   ToggleEbookImagesSetting(&app);
   assert(prefs.disable_ebook_images && prefs.writes==image_writes+1 && app.layout_dirty==image_dirty+1);
@@ -278,22 +293,23 @@ int main() {
       page.include_line_wrap_fix = wrap != 0;
       page.page = 0;
       CheckDrawablePage(page);
-      if (settings::BookPrefsPageCount(page.fixed_layout, wrap != 0) > 2) {
-        test::ExpectEq("split book list keeps eight or fewer rows per page",
-                       settings::PrefsPageButtonCount(page), 5);
+      test::ExpectEq("only reflow books have a third page",
+                     settings::BookPrefsPageCount(page.fixed_layout), fixed ? 2 : 3);
+      test::ExpectTrue("index and bookmarks stay on the first page",
+                       HasButton(page, PREFS_BUTTON_INDEX) &&
+                       HasButton(page, PREFS_BUTTON_BOOKMARKS));
+      if (!fixed) {
         page.page = 2;
         CheckDrawablePage(page);
-        test::ExpectEq("book list tail rows", settings::PrefsPageButtonCount(page), 4);
-        test::ExpectEq("tail starts with book information",
-                       settings::PrefsPageButtonForSlot(page, 0), PREFS_BUTTON_BOOK_INFO);
-        test::ExpectEq("tail ends with text alignment",
-                       settings::PrefsPageButtonForSlot(page, 3), PREFS_BUTTON_TEXT_ALIGN);
-        test::ExpectEq("split pages use full-size pitch",
-                       settings::PrefsRowPitch(5), 38);
+        test::ExpectEq("third page rows", settings::PrefsPageButtonCount(page), 2);
+        test::ExpectEq("third page starts with text alignment",
+                       settings::PrefsPageButtonForSlot(page, 0), PREFS_BUTTON_TEXT_ALIGN);
+        test::ExpectEq("hyphenation follows text alignment",
+                       settings::PrefsPageButtonForSlot(page, 1), PREFS_ACTION_BOOK_HYPHENATION);
         page.page = 0;
-      } else {
-        test::ExpectEq("unsplit book page count", settings::BookPrefsPageCount(page.fixed_layout, wrap != 0), 2);
       }
+      test::ExpectTrue("per-book hyphenation belongs to reflow books",
+                       HasMainBookButton(page, PREFS_ACTION_BOOK_HYPHENATION) == (fixed == 0));
         test::ExpectTrue("search only appears for reflow book actions",
             HasMainBookButton(page, PREFS_BUTTON_SEARCH) ==
             (page.from_book && !page.fixed_layout && page.page == 0));

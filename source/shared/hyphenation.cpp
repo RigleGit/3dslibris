@@ -22,57 +22,78 @@ uint32_t RdU16(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
 }
 
-bool RegionIn(const char *region, const char *const *list) {
-  for (; *list; ++list) {
-    if (strncmp(region, *list, 2) == 0) return true;
+struct LanguageCode {
+  const char *code;
+  const char *pattern;
+};
+
+// ISO 639-1 codes plus their ISO 639-2 equivalents (French and German have two).
+const LanguageCode kLanguageCodes[] = {
+    {"en", "en-us"}, {"eng", "en-us"}, {"es", "es"},  {"spa", "es"},
+    {"fr", "fr"},    {"fra", "fr"},    {"fre", "fr"}, {"de", "de"},
+    {"deu", "de"},   {"ger", "de"},    {"it", "it"},  {"ita", "it"},
+    {"pt", "pt"},    {"por", "pt"},    {"ca", "ca"},  {"cat", "ca"},
+};
+
+// Regions that follow British hyphenation. "uk" is not a valid region code, but
+// books use it.
+const char *const kBritishRegions[] = {"gb", "gbr", "uk", "au", "aus",
+                                       "nz", "nzl", "ie", "irl", "za",
+                                       "zaf", "in", "ind"};
+
+bool IsBritishRegion(const std::string &region) {
+  for (const char *british : kBritishRegions) {
+    if (region == british) return true;
   }
   return false;
 }
 
+// Removes and returns the first '-' separated subtag.
+std::string TakeSubtag(std::string *tag) {
+  const size_t dash = tag->find('-');
+  const std::string subtag = tag->substr(0, dash);
+  tag->erase(0, dash == std::string::npos ? dash : dash + 1);
+  return subtag;
+}
+
 } // namespace
 
-const char *PatternNameForLanguage(const char *bcp47) {
-  if (!bcp47 || !*bcp47) return nullptr;
-  // Lowercase copy with '_' normalised to '-'; extra subtags are irrelevant.
-  char tag[24];
-  size_t n = 0;
-  for (; bcp47[n] && n < sizeof(tag) - 1; ++n) {
-    char c = bcp47[n];
+const Pattern kPatterns[] = {
+    {"en-us", "English US"}, {"en-gb", "English UK"}, {"es", "Spanish"},
+    {"fr", "French"},        {"de", "German"},        {"it", "Italian"},
+    {"pt", "Portuguese"},    {"ca", "Catalan"},
+};
+const size_t kPatternCount = sizeof(kPatterns) / sizeof(kPatterns[0]);
+
+const char *const kOverrideOff = "off";
+
+size_t FindPattern(const std::string &name) {
+  size_t i = 0;
+  while (i < kPatternCount && name != kPatterns[i].name) ++i;
+  return i;
+}
+
+const char *PatternNameForLanguage(const char *language) {
+  std::string tag = language ? language : "";
+  for (char &c : tag) {
     if (c == '_') c = '-';
     if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
-    tag[n] = c;
-  }
-  tag[n] = 0;
-
-  size_t plen = 0;
-  while (tag[plen] && tag[plen] != '-') ++plen;
-  if (plen < 2 || plen > 3) return nullptr;
-
-  const char *region = "";
-  if (tag[plen] == '-') {
-    region = tag + plen + 1;
-    // Skip an optional 4-letter script subtag ("zh-Hant-TW" style).
-    const char *dash = strchr(region, '-');
-    if (dash && dash - region == 4) region = dash + 1;
   }
 
-  if (plen == 2 && tag[0] == 'e' && tag[1] == 'n') {
-    static const char *const kBritish[] = {"gb", "au", "nz", "ie", "za", "in",
-                                           nullptr};
-    return RegionIn(region, kBritish) ? "en-gb" : "en-us";
-  }
-  static const char *const kNames[] = {"es", "fr", "de", "it", "pt", "ca"};
-  for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); ++i) {
-    if (plen == 2 && tag[0] == kNames[i][0] && tag[1] == kNames[i][1])
-      return kNames[i];
+  const std::string code = TakeSubtag(&tag);
+  std::string region = TakeSubtag(&tag);
+  if (region.size() == 4) region = TakeSubtag(&tag); // script, as in "en-Latn-GB"
+
+  const bool english = code == "en" || code == "eng";
+  if (english && IsBritishRegion(region)) return "en-gb";
+  for (const LanguageCode &known : kLanguageCodes) {
+    if (code == known.code) return known.pattern;
   }
   return nullptr;
 }
 
-bool PatternPathForLanguage(const char *dir, const char *bcp47,
-                            std::string *out) {
-  const char *name = PatternNameForLanguage(bcp47);
-  if (!name || !dir || !out) return false;
+bool PatternPath(const char *dir, const std::string &name, std::string *out) {
+  if (name.empty() || !dir || !out) return false;
   *out = dir;
   if (!out->empty() && (*out)[out->size() - 1] != '/') *out += '/';
   *out += name;
@@ -81,12 +102,12 @@ bool PatternPathForLanguage(const char *dir, const char *bcp47,
 }
 
 bool ResolvePatternPath(const char *const *dirs, size_t count,
-                        const char *bcp47, PathExistsFn exists, void *ctx,
+                        const std::string &name, PathExistsFn exists, void *ctx,
                         std::string *out) {
   if (!dirs || !exists || !out) return false;
   for (size_t i = 0; i < count; i++) {
     std::string candidate;
-    if (!PatternPathForLanguage(dirs[i], bcp47, &candidate)) return false;
+    if (!PatternPath(dirs[i], name, &candidate)) return false;
     if (exists(candidate.c_str(), ctx)) {
       *out = candidate;
       return true;

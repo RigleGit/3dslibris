@@ -237,41 +237,51 @@ int Book::GetTextAlignMode() const {
   return (mode >= 0 && mode <= 2) ? mode : 0;
 }
 
-bool Book::GetHyphenationEnabled() const {
-  return ctx.hyphenation ? *ctx.hyphenation : false;
+bool Book::HyphenationNeedsLanguage() const {
+  return hyphenation_override_.empty() && ctx.hyphenation && *ctx.hyphenation &&
+         language.empty();
 }
 
 std::string Book::GetHyphenationPatternName() const {
-  if (!GetHyphenationEnabled())
+  if (hyphenation_override_ == hyphenation::kOverrideOff)
+    return std::string();
+  if (!hyphenation_override_.empty())
+    return hyphenation_override_;
+  if (!ctx.hyphenation || !*ctx.hyphenation)
     return std::string();
   const char *name = hyphenation::PatternNameForLanguage(language.c_str());
   return name ? std::string(name) : std::string();
 }
 
 const hyphenation::Hyphenator *Book::GetHyphenator() {
-  if (hyphenator_tried_) // fast path: language and pattern unchanged
-    return hyphenator_ && hyphenator_->loaded() && GetHyphenationEnabled()
-               ? hyphenator_
-               : nullptr;
   const std::string pattern = GetHyphenationPatternName();
-  if (pattern.empty())
-    return nullptr;
+  if (pattern == hyphenator_pattern_)
+    return hyphenator_;
   delete hyphenator_;
   hyphenator_ = nullptr;
-  hyphenator_tried_ = true;
   hyphenator_pattern_ = pattern;
   std::string path;
   const char *dirs[2] = {paths::GetHyphDir().c_str(), paths::kRomfsHyphDir};
-  if (!hyphenation::ResolvePatternPath(dirs, 2, language.c_str(),
+  if (!hyphenation::ResolvePatternPath(dirs, 2, pattern,
                                        HyphPatternReadable, nullptr, &path))
     return nullptr;
   hyphenator_ = new hyphenation::Hyphenator();
   if (!hyphenator_->LoadFile(path.c_str())) {
     delete hyphenator_;
     hyphenator_ = nullptr;
-    return nullptr;
   }
   return hyphenator_;
+}
+
+const std::string &Book::GetHyphenationOverride() const {
+  return hyphenation_override_;
+}
+
+void Book::SetHyphenationOverride(const std::string &value) {
+  const bool valid =
+      value == hyphenation::kOverrideOff ||
+      hyphenation::FindPattern(value) < hyphenation::kPatternCount;
+  hyphenation_override_ = valid ? value : std::string();
 }
 
 int Book::GetStyleTextAlignOverride() const {
@@ -367,12 +377,6 @@ void Book::SetSeries(const std::string &name) {
 }
 
 void Book::SetLanguage(const std::string &value) {
-  if (value != language) {
-    delete hyphenator_;
-    hyphenator_ = nullptr;
-    hyphenator_tried_ = false;
-    hyphenator_pattern_.clear();
-  }
   language = value;
 }
 
@@ -1098,7 +1102,6 @@ void Book::Close() {
   ResetReadingPaceEstimate();
   delete hyphenator_;
   hyphenator_ = nullptr;
-  hyphenator_tried_ = false;
   hyphenator_pattern_.clear();
   open_session_id_ = 0;
   open_abort_requested_ = false;

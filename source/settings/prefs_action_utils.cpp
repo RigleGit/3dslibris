@@ -1,5 +1,7 @@
 #include "settings/prefs_action_utils.h"
 
+#include "shared/hyphenation.h"
+
 namespace settings {
 
 bool ToggleSetting(bool current) { return !current; }
@@ -24,6 +26,16 @@ int NextTextAlignMode(int current, bool allow_inherit) {
   if (current == 2)
     return allow_inherit ? -1 : 0;
   return current + 1;
+}
+
+std::string NextHyphenationOverride(const std::string &current) {
+  if (current.empty())
+    return hyphenation::kOverrideOff;
+  const size_t next = current == hyphenation::kOverrideOff
+                          ? 0
+                          : hyphenation::FindPattern(current) + 1;
+  return next < hyphenation::kPatternCount ? hyphenation::kPatterns[next].name
+                                           : "";
 }
 
 } // namespace settings

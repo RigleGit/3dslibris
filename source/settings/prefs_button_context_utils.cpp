@@ -20,6 +20,10 @@ int PrefsButtonIndexForAction(int action) {
   // General page 2 only; library sort lives on page 0 and sets its own labels.
   if (action == PREFS_ACTION_CONTROL_SCHEME_LANDSCAPE)
     return PREFS_BUTTON_LIBRARY_SORT;
+  // Third book page only (kReflowBookPrefsPage3Buttons); library sort is a
+  // global option.
+  if (action == PREFS_ACTION_BOOK_HYPHENATION)
+    return PREFS_BUTTON_LIBRARY_SORT;
   // Global options page 3 only; library view lives on page 0.
   if (action == PREFS_ACTION_HYPHENATION)
     return PREFS_BUTTON_LIBRARY_VIEW;
@@ -85,7 +89,6 @@ static const int kBookPrefsButtons[] = {
     PREFS_BUTTON_BOOK_INFO,
     PREFS_BUTTON_INDEX,
     PREFS_BUTTON_BOOKMARKS,
-    PREFS_BUTTON_TEXT_ALIGN,
 };
 
 static const int kBookPrefsButtonsWithBookOption[] = {
@@ -97,7 +100,6 @@ static const int kBookPrefsButtonsWithBookOption[] = {
     PREFS_BUTTON_BOOK_INFO,
     PREFS_BUTTON_INDEX,
     PREFS_BUTTON_BOOKMARKS,
-    PREFS_BUTTON_TEXT_ALIGN,
 };
 
 static const int kReflowBookPrefsPage2Buttons[] = {
@@ -117,18 +119,19 @@ static const int kFixedLayoutBookPrefsPage2Buttons[] = {
     PREFS_ACTION_READING_DIRECTION,
 };
 
-static const unsigned char kBookFirstPageRowsWhenSplit = 5;
+static const int kReflowBookPrefsPage3Buttons[] = {
+    PREFS_BUTTON_TEXT_ALIGN,
+    PREFS_ACTION_BOOK_HYPHENATION,
+};
 
 } // namespace
 
-unsigned char BookPrefsPageCount(bool fixed_layout, bool include_line_wrap_fix) {
-  return !fixed_layout && include_line_wrap_fix ? 3 : 2;
+unsigned char BookPrefsPageCount(bool fixed_layout) {
+  return fixed_layout ? 2 : 3;
 }
 
-static bool BookMainListIsSplit(const PrefsPageContext &context) {
-  return context.from_book &&
-         BookPrefsPageCount(context.fixed_layout,
-                            context.include_line_wrap_fix) > 2;
+static bool IsReflowBookPage3(const PrefsPageContext &context) {
+  return context.from_book && !context.fixed_layout && context.page == 2;
 }
 
 unsigned char PrefsPageButtonCount(const PrefsPageContext &context) {
@@ -144,16 +147,12 @@ unsigned char PrefsPageButtonCount(const PrefsPageContext &context) {
   if (context.from_book && context.page == 1)
     return BookPrefsPage2ButtonCount(context.fixed_layout) +
            (context.fixed_layout && context.wide_top_capable ? 1 : 0);
-  const unsigned char total =
-      (unsigned char)(VisiblePrefsButtonCount(context.from_book,
-                                              context.include_line_wrap_fix) -
-                      (context.from_book && context.fixed_layout ? 2 : 0));
-  if (BookMainListIsSplit(context)) {
-    if (context.page == 2)
-      return (unsigned char)(total - kBookFirstPageRowsWhenSplit);
-    return kBookFirstPageRowsWhenSplit;
-  }
-  return total;
+  if (IsReflowBookPage3(context))
+    return (unsigned char)(sizeof(kReflowBookPrefsPage3Buttons) /
+                           sizeof(kReflowBookPrefsPage3Buttons[0]));
+  return (unsigned char)(VisiblePrefsButtonCount(context.from_book,
+                                                 context.include_line_wrap_fix) -
+                         (context.from_book && context.fixed_layout ? 1 : 0));
 }
 
 static int PageActionForSlot(const PrefsPageContext &context,
@@ -171,14 +170,13 @@ static int PageActionForSlot(const PrefsPageContext &context,
       return PREFS_ACTION_WIDE_TOP_SCREEN;
     return BookPrefsPage2ButtonForSlot(context.fixed_layout, slot);
   }
-  if (BookMainListIsSplit(context) && context.page == 2)
-    return PrefsButtonForVisibleSlot(true, context.include_line_wrap_fix,
-                                     (unsigned char)(slot + kBookFirstPageRowsWhenSplit));
+  if (IsReflowBookPage3(context))
+    return kReflowBookPrefsPage3Buttons[slot];
   if (context.from_book && context.fixed_layout) {
     const unsigned count=VisiblePrefsButtonCount(true,context.include_line_wrap_fix);
     for (unsigned i = 0, visible = 0; i<count; ++i) {
       const int id = PrefsButtonForVisibleSlot(true, context.include_line_wrap_fix, i);
-      if (id == PREFS_BUTTON_SEARCH || id == PREFS_BUTTON_TEXT_ALIGN) continue;
+      if (id == PREFS_BUTTON_SEARCH) continue;
       if (visible++ == slot) return id;
     }
     return -1;

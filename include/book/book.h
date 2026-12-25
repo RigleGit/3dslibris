@@ -246,8 +246,10 @@ public:
   int style_publisher_block_margins_override;
   int style_publisher_horizontal_margins_override;
   int style_text_align_override;
+  //! "" = automatic (book language), "off", or a pattern name such as "en-gb".
+  std::string hyphenation_override_;
+  //! Patterns loaded for hyphenator_pattern_; nullptr if that failed.
   hyphenation::Hyphenator *hyphenator_ = nullptr;
-  bool hyphenator_tried_ = false;
   std::string hyphenator_pattern_;
 
   Book(const BookContext &ctx);
@@ -269,15 +271,17 @@ public:
   bool GetPublisherHorizontalMarginsEnabled() const;
   //! Effective alignment mode: 0 editorial, 1 left, 2 justify.
   int GetTextAlignMode() const;
-  //! Effective pattern-hyphenation switch (global preference).
-  bool GetHyphenationEnabled() const;
-  //! Pattern name for the book language ("es", "en-us", ...), or "" when
-  //! hyphenation is off or the language is unknown/unsupported. Part of the
-  //! page-cache key.
+  //! True when hyphenation follows the book language and it is not known yet.
+  bool HyphenationNeedsLanguage() const;
+  //! Effective pattern name ("es", "en-us", ...): the per-book override, or the
+  //! book language when automatic. "" when hyphenation is off or the language is
+  //! unknown/unsupported. Part of the page-cache key.
   std::string GetHyphenationPatternName() const;
-  //! Lazily loaded Liang patterns for the book language; nullptr when disabled,
-  //! unsupported or the .hyb file is missing. Freed by Close().
+  //! Lazily loaded patterns for GetHyphenationPatternName(); nullptr when that
+  //! is empty or the .hyb file is missing. Freed by Close().
   const hyphenation::Hyphenator *GetHyphenator();
+  const std::string &GetHyphenationOverride() const;
+  void SetHyphenationOverride(const std::string &value);
   int GetStyleTextAlignOverride() const;
   void SetStyleTextAlignOverride(int value);
   bool GetEbookImagesEnabled() const;

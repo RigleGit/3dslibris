@@ -183,8 +183,7 @@ static bool CurrentBookHasExtraPrefsPage(Book *book, bool is_book_ctx) {
 static int CurrentBookPrefsPageCount(Book *book, bool is_book_ctx) {
   if (!is_book_ctx || !book)
     return 2;
-  return settings::BookPrefsPageCount(
-      book->IsFixedLayout(), CurrentBookSupportsLineWrapFix(book, is_book_ctx));
+  return settings::BookPrefsPageCount(book->IsFixedLayout());
 }
 
 static void ToggleFixedLayoutReadingDirection(Prefs *prefs) {
@@ -320,6 +319,16 @@ static void CycleTextAlignSetting(App *app, Book *book, bool is_book_ctx) {
     app->reader_layout.text_align_mode = settings::NextTextAlignMode(
         app->reader_layout.text_align_mode, false);
   }
+  app->MarkBookLayoutDirty();
+  if (app->prefs)
+    app->prefs->RequestWrite();
+}
+
+static void CycleBookHyphenationSetting(App *app, Book *book) {
+  if (!app || !book)
+    return;
+  book->SetHyphenationOverride(
+      settings::NextHyphenationOverride(book->GetHyphenationOverride()));
   app->MarkBookLayoutDirty();
   if (app->prefs)
     app->prefs->RequestWrite();
@@ -1211,6 +1220,12 @@ void SettingsController::PrefsRefreshButton(int index) {
     button.SetLabel2(app_.reader_layout.hyphenation ? std::string("on")
                                                     : std::string("off"));
     break;
+  case PREFS_ACTION_BOOK_HYPHENATION:
+    button.SetLabel1(std::string("hyphenation"));
+    if (book)
+      button.SetLabel2(settings::BookHyphenationValueLabel(
+          book->GetHyphenationOverride(), book->GetHyphenationPatternName()));
+    break;
   case PREFS_ACTION_DIM_SCREENS:
     button.SetLabel1(std::string("dim screens"));
     button.SetLabel2(settings::ScreenIdleMinutesLabel(
@@ -1518,6 +1533,13 @@ void SettingsController::PrefsHandlePress() {
   if (selected_button == PREFS_ACTION_HYPHENATION) {
     ToggleHyphenationSetting(&app_);
     PrefsRefreshButton(PREFS_ACTION_HYPHENATION);
+    app_.MarkPrefsDirty();
+    return;
+  }
+
+  if (selected_button == PREFS_ACTION_BOOK_HYPHENATION) {
+    CycleBookHyphenationSetting(&app_, book);
+    PrefsRefreshButton(PREFS_ACTION_BOOK_HYPHENATION);
     app_.MarkPrefsDirty();
     return;
   }

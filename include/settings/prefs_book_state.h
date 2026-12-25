@@ -15,6 +15,7 @@ struct SavedBookState {
   int style_publisher_block_margins;
   int style_publisher_horizontal_margins;
   int style_text_align;
+  std::string hyphenation;
   uint32_t last_opened;
   std::vector<uint16_t> bookmarks;
 

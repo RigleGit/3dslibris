@@ -87,6 +87,9 @@ struct Book {
   STYLE_STORAGE(PublisherHorizontalMargins)
   STYLE_STORAGE(TextAlign)
 #undef STYLE_STORAGE
+  std::string hyphenation;
+  const std::string &GetHyphenationOverride() const { return hyphenation; }
+  void SetHyphenationOverride(const std::string &value) { hyphenation=value; }
   uint32_t GetLastOpenedTime() const { return last_opened; }
   void SetLastOpenedTime(uint32_t value) { last_opened=value; }
   std::list<u16> &GetBookmarks() { return bookmarks; }
@@ -599,7 +602,7 @@ int main() {
   nested.position=79; nested.bookmarks.push_back(12);
   nested.FontSize=18; nested.LineSpacing=5; nested.ParagraphSpacing=2;
   nested.PublisherTextIndent=1; nested.PublisherBlockMargins=0;
-  nested.PublisherHorizontalMargins=1; nested.TextAlign=2; nested.wrap=true; nested.last_opened=1234;
+  nested.PublisherHorizontalMargins=1; nested.TextAlign=2; nested.hyphenation="en-gb"; nested.wrap=true; nested.last_opened=1234;
   owner.ts.reset(new Text()); owner.ts->margin.bottom=24;
   owner.reader_layout.font_size=16; owner.ts->SetPixelSize(16);
   owner.reader_layout.line_spacing=3; owner.ts->linespacing=3;
@@ -612,7 +615,7 @@ int main() {
   owner.books={&nested}; owner.current=&nested;
   assert(p.Write() == 0);
   Book root_book; root_book.folder="books"; root_book.filename="other.epub";
-  root_book.position=3; root_book.TextAlign=1; owner.books={&root_book}; owner.current=&root_book;
+  root_book.position=3; root_book.TextAlign=1; root_book.hyphenation="off"; owner.books={&root_book}; owner.current=&root_book;
   assert(p.Write() == 0);
   const std::string folders=ReadCurrent();
   PersistedBooks saved;
@@ -650,16 +653,18 @@ int main() {
   assert(loaded_nested.PublisherBlockMargins == 0 && loaded_nested.PublisherHorizontalMargins == 1);
   assert(loaded_nested.wrap && loaded_nested.last_opened == 1234);
   assert(restarted.reader_layout.text_align_mode == 1 && loaded_nested.TextAlign == 2);
+  assert(loaded_nested.hyphenation == "en-gb");
   assert(restored.ApplyPendingCurrentBookRestore());
   assert(restarted.current == &loaded_root && restarted.selected == &loaded_root);
   assert(restarted.requested_folder == "books" && restarted.requested_file == "other.epub");
   assert(loaded_root.position == 3 && loaded_root.FontSize == -1);
-  assert(loaded_root.TextAlign == 1);
+  assert(loaded_root.TextAlign == 1 && loaded_root.hyphenation == "off");
   assert(!restored.ApplyPendingCurrentBookRestore());
   Book later_nested; later_nested.folder=nested.folder; later_nested.filename=nested.filename;
   restored.ApplySavedBookState(&later_nested);
   assert(later_nested.position == 79 && later_nested.bookmarks == std::list<u16>{12});
   assert(later_nested.FontSize == 18 && later_nested.last_opened == 1234);
+  assert(later_nested.hyphenation == "en-gb");
   Book wrong_folder; wrong_folder.folder="books/another"; wrong_folder.filename=nested.filename;
   restored.ApplySavedBookState(&wrong_folder);
   assert(wrong_folder.position == 0 && wrong_folder.bookmarks.empty() && wrong_folder.FontSize == -1);

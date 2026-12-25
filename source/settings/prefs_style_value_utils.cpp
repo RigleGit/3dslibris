@@ -1,5 +1,7 @@
 #include "settings/prefs_style_value_utils.h"
 
+#include "shared/hyphenation.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +136,16 @@ std::string TextAlignValueLabel(bool from_book, bool uses_text_layout,
     mode = 0;
   return inherit ? std::string("inherit ") + names[mode]
                  : std::string(names[mode]);
+}
+
+std::string BookHyphenationValueLabel(const std::string &override_value,
+                                      const std::string &effective_pattern) {
+  if (override_value == hyphenation::kOverrideOff)
+    return "off";
+  const size_t i = hyphenation::FindPattern(effective_pattern);
+  const std::string language =
+      i < hyphenation::kPatternCount ? hyphenation::kPatterns[i].label : "none";
+  return override_value.empty() ? "auto (" + language + ")" : language;
 }
 
 } // namespace settings

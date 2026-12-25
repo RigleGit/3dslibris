@@ -1119,6 +1119,27 @@ static void TestHyphenationInvalidates() {
   book.SetLanguage("en-US");
   Check(epub_page_cache::CachePath(&book,kBookPath,params) != gb_on,
         "en-US and en-GB patterns differ");
+  Check(book.HyphenationNeedsLanguage() == false, "a known language needs no wait");
+  // Books that declare no usable language can still pick one by hand.
+  book.SetLanguage("");
+  Check(book.HyphenationNeedsLanguage(), "automatic hyphenation waits for the language");
+  book.SetHyphenationOverride("en-gb");
+  Check(!book.HyphenationNeedsLanguage(), "a chosen language does not wait for metadata");
+  book.SetLanguage("UND");
+  Check(epub_page_cache::CachePath(&book,kBookPath,params) == gb_on,
+        "a chosen language selects the same layout as the declared one");
+  book.SetLanguage("es");
+  hyphenation = false;
+  Check(epub_page_cache::CachePath(&book,kBookPath,params) == gb_on,
+        "a chosen language wins over the metadata and the global switch");
+  hyphenation = true;
+  book.SetHyphenationOverride("off");
+  Check(epub_page_cache::CachePath(&book,kBookPath,params) == es_off,
+        "a book can turn hyphenation off");
+  book.SetHyphenationOverride("klingon");
+  Check(book.GetHyphenationOverride().empty(), "an unknown override becomes automatic");
+  Check(epub_page_cache::CachePath(&book,kBookPath,params) == es_on,
+        "automatic returns to the declared language");
   Check(page_cache_utils::CompositionVariantToken("").find(":c") == 0,
         "composition rules carry a version tag");
 }

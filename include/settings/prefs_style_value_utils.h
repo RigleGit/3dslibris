@@ -52,4 +52,8 @@ std::string PublisherSettingValueLabel(bool from_book, bool uses_text_layout,
                                        bool global_enabled,
                                        bool effective_enabled);
 
+// "off", a language, or "auto (language)" / "auto (none)" without an override.
+std::string BookHyphenationValueLabel(const std::string &override_value,
+                                      const std::string &effective_pattern);
+
 } // namespace settings

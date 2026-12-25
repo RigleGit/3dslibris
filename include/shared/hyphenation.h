@@ -11,21 +11,35 @@
 
 namespace hyphenation {
 
-// Maps a BCP-47 tag ("es", "es-ES", "en-GB", "pt_BR", ...) to a pattern name
-// ("es", "en-us", "en-gb", "fr", "de", "it", "pt", "ca"). Returns nullptr for
-// unsupported languages. The returned string is static.
-const char *PatternNameForLanguage(const char *bcp47);
+// One bundled pattern set: file name without extension and its settings label.
+struct Pattern {
+  const char *name;
+  const char *label;
+};
+extern const Pattern kPatterns[];
+extern const size_t kPatternCount;
 
-// "<dir>/<name>.hyb"; returns false when the language is unsupported.
-bool PatternPathForLanguage(const char *dir, const char *bcp47,
-                            std::string *out);
+// Position in kPatterns, or kPatternCount when the name is not bundled.
+size_t FindPattern(const std::string &name);
+
+// A book's hyphenation override is "" (automatic: use the book language),
+// kOverrideOff, or a name from kPatterns.
+extern const char *const kOverrideOff;
+
+// Maps a book language tag to a pattern name from kPatterns, or nullptr when
+// unsupported. Besides BCP-47 tags ("es", "en-GB", "pt_BR") it accepts the
+// three-letter ISO 639-2 codes some books declare ("eng", "fre", "eng-GB").
+const char *PatternNameForLanguage(const char *language);
+
+// "<dir>/<name>.hyb" for a pattern name; returns false when the name is empty.
+bool PatternPath(const char *dir, const std::string &name, std::string *out);
 
 // Picks the first existing "<dir>/<name>.hyb" among dirs[0..count) (SD first,
 // then romfs). exists(path, ctx) is the caller's file probe. Returns false when
-// the language is unsupported or no candidate exists.
+// the name is empty or no candidate exists.
 typedef bool (*PathExistsFn)(const char *path, void *ctx);
 bool ResolvePatternPath(const char *const *dirs, size_t count,
-                        const char *bcp47, PathExistsFn exists, void *ctx,
+                        const std::string &name, PathExistsFn exists, void *ctx,
                         std::string *out);
 
 class Hyphenator {

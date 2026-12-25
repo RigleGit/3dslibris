@@ -66,9 +66,14 @@ static void Expect(const Hyphenator &h, const char *word, const char *want) {
   }
 }
 
+static bool PathForLanguage(const char *lang, std::string *path) {
+  const char *name = hyphenation::PatternNameForLanguage(lang);
+  return name && hyphenation::PatternPath(kDir, name, path);
+}
+
 static void Load(Hyphenator *h, const char *lang) {
   std::string path;
-  if (!hyphenation::PatternPathForLanguage(kDir, lang, &path))
+  if (!PathForLanguage(lang, &path))
     test::Fail(std::string("no pattern for ") + lang);
   if (!h->LoadFile(path.c_str())) test::Fail("cannot load " + path);
 }
@@ -80,6 +85,15 @@ static void TestLanguageMapping() {
       {"en", "en-us"},    {"en-US", "en-us"}, {"en-GB", "en-gb"}, {"en_gb", "en-gb"},
       {"fr", "fr"},       {"fr-CA", "fr"},   {"de", "de"},      {"de-AT", "de"},
       {"it", "it"},       {"pt-BR", "pt"},   {"ca", "ca"},      {"ca-ES", "ca"},
+      // ISO 639-2 codes, alone and with a region.
+      {"eng", "en-us"},   {"ENG", "en-us"},  {"eng-US", "en-us"}, {"eng-GB", "en-gb"},
+      {"spa", "es"},      {"fra", "fr"},     {"fre", "fr"},     {"deu", "de"},
+      {"ger", "de"},      {"ita", "it"},     {"por", "pt"},     {"por-BR", "pt"},
+      {"cat", "ca"},
+      // Three-letter and numeric regions, scripts and variants.
+      {"en-GBR", "en-gb"}, {"en-IRL", "en-gb"}, {"en-UK", "en-gb"}, {"en-AU", "en-gb"},
+      {"en-CA", "en-us"}, {"en-001", "en-us"}, {"en-Latn-GB", "en-gb"},
+      {"es-419", "es"},   {"de-CH-1996", "de"}, {"ca-valencia", "ca"},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
     const char *got = hyphenation::PatternNameForLanguage(cases[i].tag);
@@ -88,7 +102,8 @@ static void TestLanguageMapping() {
       test::Fail(std::string("language ") + cases[i].tag + " -> " +
                  (got ? got : "null") + ", wanted " + cases[i].want);
   }
-  const char *bad[] = {"", "xx", "zh-Hant", "english", "e"};
+  const char *bad[] = {"", "xx", "zh-Hant", "english", "e", "-", "en1",
+                       "und", "UND", "mul", "zxx", "enm", "off"};
   for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
     ++g_checks;
     if (hyphenation::PatternNameForLanguage(bad[i]))
@@ -96,8 +111,11 @@ static void TestLanguageMapping() {
   }
   std::string p;
   ++g_checks;
-  if (!hyphenation::PatternPathForLanguage("a/b/", "es-ES", &p) || p != "a/b/es.hyb")
+  if (!hyphenation::PatternPath("a/b/", "es", &p) || p != "a/b/es.hyb")
     test::Fail("path join: " + p);
+  ++g_checks;
+  if (hyphenation::PatternPath("a/b/", "", &p))
+    test::Fail("an empty pattern name has no path");
 }
 
 static bool FakeExists(const char *path, void *ctx) {
@@ -114,7 +132,7 @@ static void TestResolvePath() {
     test::Fail("resolved with no files");
   files.insert("romfs:/hyph/es.hyb");
   ++g_checks;
-  if (!hyphenation::ResolvePatternPath(dirs, 2, "es-ES", FakeExists, &files, &out) ||
+  if (!hyphenation::ResolvePatternPath(dirs, 2, "es", FakeExists, &files, &out) ||
       out != "romfs:/hyph/es.hyb")
     test::Fail("romfs fallback: " + out);
   files.insert("sd/hyph/es.hyb");
@@ -124,7 +142,7 @@ static void TestResolvePath() {
     test::Fail("sd precedence: " + out);
   ++g_checks;
   if (hyphenation::ResolvePatternPath(dirs, 2, "xx", FakeExists, &files, &out))
-    test::Fail("unsupported language resolved");
+    test::Fail("missing pattern resolved");
 }
 
 static void TestEnglish() {
@@ -274,7 +292,7 @@ static void Wr32(std::vector<uint8_t> *v, size_t off, uint32_t x) {
 
 static void TestCorruptImages() {
   std::string path;
-  hyphenation::PatternPathForLanguage(kDir, "en-US", &path);
+  PathForLanguage("en-US", &path);
   const std::vector<uint8_t> good = ReadAll(path);
   Hyphenator h;
   ++g_checks;
