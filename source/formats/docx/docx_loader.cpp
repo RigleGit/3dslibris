@@ -35,6 +35,7 @@
 #include "book/book_parse_deps.h"
 #include "book/book_xml.h"
 #include "book/book_xml_anchor_handler.h"
+#include "book/book_xml_css_resolver.h"
 #include "book/book_xml_image_handler.h"
 #include "book/book_xml_parser_support.h"
 #include "book/epub_css_class_map.h"
@@ -69,6 +70,8 @@ static const size_t kDocxChunkBytes = 16 * 1024;
 // Text boxes and their pictures wait for the end of the paragraph holding them.
 static const size_t kDocxBoxItemMax = 256;
 static const size_t kDocxBoxTextMax = 32 * 1024;
+static const long long kDocxEmuPerPx = 9525;
+static const int kDocxPictureWidthMax = 4096; // wider than any screen
 static const int kDocxMaxHeadingLevel = 6; // 0-based, same cap as ODT (7 levels)
 
 static const char *XmlLocalName(const char *name) {
@@ -353,10 +356,16 @@ static RunProps StyleRunProps(const StyleMap &styles, const std::string &id) {
 // ---------------------------------------------------------------------------
 // word/document.xml
 
+// A picture reference and the width the document gives it, 0 when it gives none.
+struct PictureRef {
+  std::string rid;
+  int width;
+};
+
 // A paragraph of a text box, or (rid set) a picture.
 struct BoxItem {
   std::string text;
-  std::string rid;
+  PictureRef picture;
 };
 
 struct DocxState {
@@ -398,7 +407,8 @@ struct DocxState {
   // w:drawing / w:pict; text boxes nest them.
   int drawing_depth;
   int txbx_depth;
-  std::vector<std::string> drawing_embeds; // pictures outside any text box
+  int extent_width; // of the drawing or shape being read, CSS px
+  std::vector<PictureRef> drawing_embeds; // pictures outside any text box
   std::vector<BoxItem> box;
   std::string box_text; // text box paragraph being read
   size_t box_bytes;
@@ -421,7 +431,8 @@ struct DocxState {
         bullet_done(false), has_text(false), has_words(false), para_page(0),
         in_r(false), in_rpr(false), run_dirty(true), para_props_ready(false),
         in_t(false), t_preserve(false), pending_space(false), last_ws(true),
-        drawing_depth(0), txbx_depth(0), box_bytes(0), foot_count(0), end_count(0), notes_mode(false),
+        drawing_depth(0), txbx_depth(0), extent_width(0), box_bytes(0),
+        foot_count(0), end_count(0), notes_mode(false),
         notes_endnotes(false), notes_heading_done(false), note_active(false),
         label_pending(false), note_number(0) {}
 
@@ -695,7 +706,8 @@ static void DocxEmitNoteRef(DocxState *s, bool endnote, const char *id) {
 }
 
 // A picture: JPEG/PNG parts only; anything else (EMF, WMF, GIF...) is skipped.
-static void DocxEmitImage(DocxState *s, const std::string &rid) {
+static void DocxEmitImage(DocxState *s, const PictureRef &picture) {
+  const std::string &rid = picture.rid;
   parsedata_t *p = s->parsedata;
   if (!p || !p->ts || !p->book || !s->in_p || !s->images_enabled || !s->images ||
       rid.empty())
@@ -717,7 +729,11 @@ static void DocxEmitImage(DocxState *s, const std::string &rid) {
   DocxBeginContent(s);
   DocxFlush(s);
   s->pending_space = false;
-  const char *attr[3] = {"src", target.c_str(), NULL};
+  // The width means what it does in EPUB: it can only shrink the picture.
+  char width[16];
+  snprintf(width, sizeof(width), "%d", picture.width);
+  const char *attr[5] = {"src", target.c_str(),
+                         picture.width > 0 ? "width" : NULL, width, NULL};
   ImageHandlerFns fns;
   fns.linefeed = DocxLinefeed;
   fns.advance_screen = book_xml_parser_support::AdvanceParsedScreen;
@@ -771,14 +787,15 @@ static void DocxCloseParagraph(DocxState *s) {
 }
 
 static void DocxAddBoxItem(DocxState *s, const std::string &text,
-                           const char *rid) {
+                           const PictureRef *picture) {
   if (s->box.size() >= kDocxBoxItemMax ||
       s->box_bytes + text.size() > kDocxBoxTextMax)
     return;
   BoxItem item;
   item.text = text;
-  if (rid)
-    item.rid = rid;
+  item.picture.width = 0;
+  if (picture)
+    item.picture = *picture;
   s->box_bytes += text.size();
   s->box.push_back(item);
 }
@@ -807,10 +824,10 @@ static void DocxEndParagraph(DocxState *s) {
     DocxBeginParagraph(s);
     s->rstyle.clear();
     s->run_direct = RunProps();
-    if (box[i].rid.empty())
+    if (box[i].picture.rid.empty())
       DocxEmitText(s, box[i].text, true);
     else
-      DocxEmitImage(s, box[i].rid);
+      DocxEmitImage(s, box[i].picture);
     DocxCloseParagraph(s);
   }
 }
@@ -820,17 +837,34 @@ static void DocxStartInDrawing(DocxState *s, const char *local,
                                const char **attr) {
   if (!strcmp(local, "drawing") || !strcmp(local, "pict")) {
     s->drawing_depth++;
+    s->extent_width = 0;
+  } else if (!strcmp(local, "extent")) {
+    const char *cx = XmlAttr(attr, "cx");
+    const long long emu = cx ? atoll(cx) : 0;
+    s->extent_width = emu <= 0 ? 0
+        : emu >= kDocxPictureWidthMax * kDocxEmuPerPx
+            ? kDocxPictureWidthMax
+            : (int)((emu + kDocxEmuPerPx / 2) / kDocxEmuPerPx);
+  } else if (!strcmp(local, "shape") || !strcmp(local, "rect")) {
+    // VML: a CSS-like style, "width:60pt;height:45pt".
+    const char *style = XmlAttr(attr, "style");
+    s->extent_width = style ? book_xml_css_resolver::ParseImgWidthPx(
+                                  NULL, style, kDocxPictureWidthMax, 16)
+                            : 0;
   } else if (!strcmp(local, "txbxContent")) {
     s->txbx_depth++;
   } else if (!strcmp(local, "blip") || !strcmp(local, "imagedata")) {
     const char *rid = XmlAttr(attr, local[0] == 'b' ? "embed" : "id");
     if (!rid || !*rid || strlen(rid) > kDocxStyleStringMax)
       return;
+    PictureRef picture;
+    picture.rid = rid;
+    picture.width = s->extent_width;
     if (s->txbx_depth > 0) {
       DocxEndBoxParagraph(s);
-      DocxAddBoxItem(s, std::string(), rid);
+      DocxAddBoxItem(s, std::string(), &picture);
     } else if (s->drawing_embeds.size() < kDocxBoxItemMax) {
-      s->drawing_embeds.push_back(rid);
+      s->drawing_embeds.push_back(picture);
     }
   } else if (s->txbx_depth <= 0) {
     return;
@@ -861,8 +895,12 @@ static void DocxEndInDrawing(DocxState *s, const char *local) {
       s->txbx_depth--;
   } else if ((!strcmp(local, "drawing") || !strcmp(local, "pict")) &&
              --s->drawing_depth == 0) {
-    for (size_t i = 0; i < s->drawing_embeds.size(); i++)
+    for (size_t i = 0; i < s->drawing_embeds.size(); i++) {
+      // The extent of a group is the whole group, not each picture in it.
+      if (s->drawing_embeds.size() > 1)
+        s->drawing_embeds[i].width = 0;
       DocxEmitImage(s, s->drawing_embeds[i]);
+    }
     s->drawing_embeds.clear();
   }
 }
@@ -967,6 +1005,7 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
     if (s->in_p) {
       s->drawing_depth = 1;
       s->txbx_depth = 0;
+      s->extent_width = 0;
       s->box_text.clear();
     } else {
       s->skip_depth = 1;

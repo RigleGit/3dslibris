@@ -335,6 +335,19 @@ def package_docs(folder, base):
         ('word/document.xml', doc(p('Default place.')))])
 
 
+def size_docs(folder, base):
+    px = 9525  # EMU
+    vml = ('<w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:shape style="position:static;width:60pt;height:36pt">'
+           '<v:imagedata r:id="rId5"/></v:shape></w:pict></w:r>')
+    plain = drawing('rId5').replace('<wp:extent cx="952500" cy="714375"/>', '')
+    write(folder / 'sizes.docx', base + [
+        ('word/_rels/document.xml.rels', DOC_RELS),
+        ('word/media/image1.png', png(200, 120, (30, 90, 200))),
+        ('word/document.xml', doc(''.join(p(raw=r) for r in (
+            drawing('rId5', 100 * px, 60 * px), vml, drawing('rId5', 3000 * px, 1800 * px),
+            drawing('rId5', 99999999999, 1), plain))))])
+
+
 def generate(folder):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -386,6 +399,7 @@ def generate(folder):
         p(raw=run('LAST LINE') + '<w:r><w:br/></w:r>' + run('AFTER BREAK'))))])
     lost_text_docs(folder, base)
     index_docs(folder, base)
+    size_docs(folder, base)
     package_docs(folder, base)
     block_docs(folder, base)
     wrap_docs(folder, base)

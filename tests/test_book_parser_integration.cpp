@@ -1422,6 +1422,24 @@ void TestDocxPackageParts() {
   }
 }
 
+// A picture is drawn at the size the document gives it, never wider than the
+// screen; without a size, as before.
+void TestDocxPictureSizes() {
+  for (unsigned char orientation : {0, 2}) {
+    DrawnDoc d(orientation, 12);
+    test::ExpectEq("sizes DOCX opens", d.Run("TEST_DOCX_READING_DIR", "sizes.docx"), 0);
+    std::string widths;
+    for (int page = 0; page < d.book->GetPageCount(); ++page) {
+      Page *current = d.book->GetPage(page);
+      current->Draw(&d.text);
+      for (const auto &entry : current->GetRenderedSelectables())
+        if (entry.kind == Page::IMAGE)
+          widths += std::to_string(entry.bounds.x1 - entry.bounds.x0) + " ";
+    }
+    test::ExpectStrEq("picture widths", widths.c_str(), "100 80 200 200 200 ");
+  }
+}
+
 void TestDocxRich() {
   Text text;
   BookContext ctx;
@@ -3862,6 +3880,7 @@ int main(int argc, char **argv) {
       TestSharedWrapping();
       TestDocxBlocks();
       TestDocxPackageParts();
+      TestDocxPictureSizes();
       TestDocxRich();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -3922,6 +3941,7 @@ int main(int argc, char **argv) {
   TestSharedWrapping();
   TestDocxBlocks();
   TestDocxPackageParts();
+  TestDocxPictureSizes();
   TestDocxRich();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();
