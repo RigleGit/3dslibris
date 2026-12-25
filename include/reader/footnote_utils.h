@@ -56,6 +56,15 @@ bool ExtractNote(const uint32_t *tokens, size_t length,
                  const std::vector<uint32_t> &label, bool marked,
                  std::vector<uint32_t> *note);
 
+// A DOCX note, which can run over several paragraphs: from the line starting
+// with `label` ("[3]", "[e1]") to the next note's label or the end of the page.
+// `next` is the following page, or NULL; a note that goes on there, or passes
+// kMarkedMaxChars, ends with an ellipsis.
+bool ExtractDocxNote(const uint32_t *tokens, size_t length,
+                     const uint32_t *next, size_t next_length,
+                     const std::vector<uint32_t> &label,
+                     std::vector<uint32_t> *note);
+
 bool ContainsRtl(const std::vector<uint32_t> &text);
 
 struct LineSpan {

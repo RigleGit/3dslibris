@@ -1516,6 +1516,19 @@ void TestDocxNumbering() {
     test::ExpectStrEq("numbered chapter titles", chapters.c_str(),
                       "1 Results/1.1 Detail/1.2 Derived/Unnumbered/Bulleted/Notes/");
   }
+  // The popup gets the whole note from the pages the loader really makes.
+  test::ExpectEq("numbered DOCX reopens", OpenDocx(&book, "numbering.docx"), 0);
+  std::vector<uint32_t> note;
+  for (int pg = 0; pg < book.GetPageCount() && note.empty(); ++pg) {
+    Page *page = book.GetPage(pg);
+    footnote_utils::ExtractDocxNote(page->GetBuffer(), page->GetLength(), NULL,
+                                    0, {'[', '1', ']'}, &note);
+  }
+  std::string whole;
+  for (uint32_t c : note)
+    whole.push_back(c < 128 ? (char)c : '?');
+  test::ExpectStrEq("whole DOCX note", whole.c_str(),
+                    "[1] Note text. 1. noteitem 2. second");
   test::ExpectEq("broken numbering opens", OpenDocx(&book, "numbering-broken.docx"), 0);
   const std::string plain = DocxLines(&book);
   test::ExpectTrue("broken numbering keeps the plain dash",

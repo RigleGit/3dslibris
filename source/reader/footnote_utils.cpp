@@ -6,6 +6,7 @@
 
 #include "reader/footnote_utils.h"
 
+#include <algorithm>
 #include <string.h>
 #include <strings.h>
 
@@ -125,6 +126,19 @@ static bool MatchLabelAt(const std::vector<uint32_t> &f, size_t s,
     return false;
   *after = p;
   return true;
+}
+
+// "[3]" or "[e3]", the numbers the DOCX loader gives its notes.
+static bool StartsDocxNote(const std::vector<uint32_t> &f, size_t i) {
+  if (i >= f.size() || f[i] != '[')
+    return false;
+  ++i;
+  if (i < f.size() && f[i] == 'e')
+    ++i;
+  const size_t digits = i;
+  while (i < f.size() && IsDigit(f[i]))
+    ++i;
+  return i > digits && i < f.size() && f[i] == ']';
 }
 
 static void PushCollapsed(std::vector<uint32_t> *out, uint32_t c) {
@@ -317,6 +331,60 @@ bool ExtractNote(const uint32_t *tokens, size_t length,
   if (!content || note->empty()) {
     note->clear();
     return false;
+  }
+  return true;
+}
+
+bool ExtractDocxNote(const uint32_t *tokens, size_t length,
+                     const uint32_t *next, size_t next_length,
+                     const std::vector<uint32_t> &label,
+                     std::vector<uint32_t> *note) {
+  if (!tokens || !note || label.empty())
+    return false;
+  note->clear();
+  std::vector<uint32_t> flat;
+  bool has_soft = false;
+  Flatten(tokens, length, &flat, &has_soft);
+
+  size_t start = 0;
+  for (; start < flat.size(); ++start) {
+    if ((start == 0 || flat[start - 1] == '\n') &&
+        label.size() <= flat.size() - start &&
+        std::equal(label.begin(), label.end(), flat.begin() + start))
+      break;
+  }
+
+  bool content = false, ended = false;
+  for (size_t i = start; i < flat.size(); ++i) {
+    const uint32_t c = flat[i];
+    const bool in_label = i < start + label.size();
+    if (!in_label && flat[i - 1] == '\n' && StartsDocxNote(flat, i)) {
+      ended = true;
+      break;
+    }
+    PushCollapsed(note, c == '\n' ? ' ' : c);
+    content = content || (!in_label && c != ' ' && c != '\n');
+    if (note->size() > kMarkedMaxChars) {
+      note->resize(kMarkedMaxChars);
+      note->push_back(kEllipsis);
+      return true;
+    }
+  }
+  TrimNoteTail(note);
+  if (!content) {
+    note->clear();
+    return false;
+  }
+  // No other note after it here: it goes on if the next page does not open
+  // with one.
+  if (!ended && next) {
+    std::vector<uint32_t> more;
+    Flatten(next, next_length, &more, &has_soft);
+    size_t i = 0;
+    while (i < more.size() && (more[i] == ' ' || more[i] == '\n'))
+      ++i;
+    if (i < more.size() && !StartsDocxNote(more, i))
+      note->push_back(kEllipsis);
   }
   return true;
 }

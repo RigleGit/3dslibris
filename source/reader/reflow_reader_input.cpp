@@ -23,6 +23,7 @@
 #include "reader/page_repeat_utils.h"
 #include "settings/prefs.h"
 #include "shared/app_flow_utils.h"
+#include "shared/book_ext_utils.h"
 #include "shared/orientation_utils.h"
 #include "ui/text.h"
 #include "ui/ui_button_skin.h"
@@ -192,16 +193,30 @@ static bool TryOpenNotePopup(Book *book, Text *ts,
   footnote_utils::ExtractLinkLabel(source->GetBuffer(),
                                    (size_t)source->GetLength(),
                                    entry.token_offset, &label);
-  if (!marked && !footnote_utils::LooksLikeNoteLabel(label))
+  // DOCX links are note references, marked, and the way back from a note; the
+  // latter must not take a numbered line of the body for a note.
+  const bool docx = book_ext_utils::IsDocx(book->GetFileName());
+  if (!marked && (docx || !footnote_utils::LooksLikeNoteLabel(label)))
     return false;
 
   std::vector<uint32_t> note;
   bool ok = false;
   if (EnsurePageReadable(book, target_page)) {
     Page *target = book->GetPage(target_page);
-    ok = target && footnote_utils::ExtractNote(
-                       target->GetBuffer(), (size_t)target->GetLength(), label,
-                       marked, &note);
+    if (target && docx) {
+      // DOCX pages are all in memory.
+      Page *next = target_page + 1 < book->GetPageCount()
+                       ? book->GetPage(target_page + 1)
+                       : NULL;
+      ok = footnote_utils::ExtractDocxNote(
+          target->GetBuffer(), (size_t)target->GetLength(),
+          next ? next->GetBuffer() : NULL,
+          next ? (size_t)next->GetLength() : 0, label, &note);
+    } else if (target) {
+      ok = footnote_utils::ExtractNote(target->GetBuffer(),
+                                       (size_t)target->GetLength(), label,
+                                       marked, &note);
+    }
   }
   RestoreCurrentPage(book);
   if (!ok || footnote_utils::ContainsRtl(note))

@@ -214,6 +214,56 @@ static void TestExtractNoteLabelAloneOnLine() {
   test::ExpectStrEq("joined", Str(note).c_str(), "* The asterisk note.");
 }
 
+static void TestDocxNoteKeepsItsParagraphs() {
+  Tokens t = Utf("Notes\n\n[1] First paragraph.\n\n"
+                 "2. a list item inside it\n\nLast paragraph.\n\n"
+                 "[2] Second note.\n\n[e1] An endnote.\n\n");
+  Tokens note;
+  test::ExpectTrue("docx note",
+                   footnote_utils::ExtractDocxNote(t.data(), t.size(), NULL, 0,
+                                                   Label("[1]"), &note));
+  test::ExpectStrEq("all its paragraphs", Str(note).c_str(),
+                    "[1] First paragraph. 2. a list item inside it Last "
+                    "paragraph.");
+  // A list item that reads like the label is not where the note starts.
+  test::ExpectTrue("second docx note",
+                   footnote_utils::ExtractDocxNote(t.data(), t.size(), NULL, 0,
+                                                   Label("[2]"), &note));
+  test::ExpectStrEq("stops at an endnote", Str(note).c_str(),
+                    "[2] Second note.");
+  test::ExpectTrue("endnote",
+                   footnote_utils::ExtractDocxNote(t.data(), t.size(), NULL, 0,
+                                                   Label("[e1]"), &note));
+  test::ExpectStrEq("endnote text", Str(note).c_str(), "[e1] An endnote.");
+  test::ExpectFalse("note not on this page",
+                    footnote_utils::ExtractDocxNote(t.data(), t.size(), NULL, 0,
+                                                    Label("[7]"), &note));
+}
+
+static void TestDocxNoteAcrossPages() {
+  Tokens page = Utf("[3] Starts here and\n\n");
+  Tokens more = Utf("goes on overleaf.\n\n[4] Next.\n\n");
+  Tokens other = Utf("\n[4] Next.\n\n");
+  Tokens note;
+  footnote_utils::ExtractDocxNote(page.data(), page.size(), more.data(),
+                                  more.size(), Label("[3]"), &note);
+  test::ExpectEqU("continues: ellipsis", note.empty() ? 0 : note.back(),
+                  0x2026);
+  footnote_utils::ExtractDocxNote(page.data(), page.size(), other.data(),
+                                  other.size(), Label("[3]"), &note);
+  test::ExpectStrEq("next page is another note", Str(note).c_str(),
+                    "[3] Starts here and");
+  std::string longnote = "[5] ";
+  for (int i = 0; i < 300; ++i)
+    longnote += "word\n\nmore ";
+  Tokens big = Utf(longnote.c_str());
+  test::ExpectTrue("long note",
+                   footnote_utils::ExtractDocxNote(big.data(), big.size(), NULL,
+                                                   0, Label("[5]"), &note));
+  test::ExpectEqU("capped", note.size(), footnote_utils::kMarkedMaxChars + 1);
+  test::ExpectEqU("cap ellipsis", note.back(), 0x2026);
+}
+
 static void TestContainsRtl() {
   Tokens latin = Utf("hello");
   Tokens arabic;
@@ -310,6 +360,8 @@ int main() {
   TestExtractNoteShortBlockLimit();
   TestExtractNoteFallbacks();
   TestExtractNoteLabelAloneOnLine();
+  TestDocxNoteKeepsItsParagraphs();
+  TestDocxNoteAcrossPages();
   TestContainsRtl();
   TestWrapNote();
   TestClampScroll();
