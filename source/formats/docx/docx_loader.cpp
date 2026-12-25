@@ -821,8 +821,10 @@ static void DocxEmitImage(DocxState *s, const PictureRef &picture) {
   if (!DocxPrepareRun(s))
     return;
   DocxBeginContent(s);
-  DocxFlush(s);
+  if (s->pending_space && !s->last_ws)
+    DocxEmitRaw(s, " ", 1);
   s->pending_space = false;
+  DocxFlush(s);
   // The width means what it does in EPUB: it can only shrink the picture.
   char width[16];
   snprintf(width, sizeof(width), "%d", picture.width);
@@ -836,6 +838,8 @@ static void DocxEmitImage(DocxState *s, const PictureRef &picture) {
   epub_css_class_map::CssClassMargins css;
   HandleInlineImageStart(p, p->ts, attr, css, fns);
   parse_pop(p);
+  // A block picture ended the line; after an inline one a space still counts.
+  s->last_ws = !p->linebegan;
 }
 
 static void DocxBeginParagraph(DocxState *s) {

@@ -291,6 +291,14 @@ def block_docs(folder, base):
         ('word/media/image1.png', png(24, 24, (30, 90, 200))),
         ('word/document.xml', doc((p('Before.') + p(raw=drawing('rId5')) + p('After.')) * 12))])
     # Headings at every distance from the bottom of a screen.
+    # Pictures inside a sentence, small and block sized.
+    write(folder / 'sentencepicture.docx', base + [
+        ('word/_rels/document.xml.rels', DOC_RELS),
+        ('word/media/image1.png', png(16, 12, (200, 30, 30))),
+        ('word/media/image2.jpeg', png(300, 200, (30, 30, 200))),
+        ('word/document.xml', doc(
+            p(raw=run('Press the ') + drawing('rId5') + run(' button.')) +
+            p(raw=run('Look at ') + drawing('rId6', 2857500, 1905000) + run(' this.'))))])
     write(folder / 'keep.docx', base + [('word/document.xml', doc(''.join(
         p('filler ' * (3 + i % 11)) + p('Head%02d' % i, 'Heading1') + p('body%02d text' % i)
         for i in range(80))))])

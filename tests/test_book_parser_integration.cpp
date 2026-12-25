@@ -1395,6 +1395,36 @@ void TestDocxBlocks() {
 }
 
 // Parts are found through the package relationships, not by their usual names.
+// The spaces around a picture stay on their own side of it, and a line under a
+// block picture does not start with one.
+void TestDocxPictureInSentence() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("sentence picture DOCX opens", OpenDocx(&book, "sentencepicture.docx"), 0);
+  std::string flat;
+  for (int pg = 0; pg < book.GetPageCount(); ++pg) {
+    Page *page = book.GetPage(pg);
+    for (int i = 0; i < page->GetLength(); ++i) {
+      const u32 c = page->GetBuffer()[i];
+      if (c == TEXT_IMAGE) {
+        flat += '@';
+        ++i;
+      } else if (c == TEXT_IMAGE_AUTHOR_WIDTH || c == TEXT_IMAGE_ALIGN) {
+        ++i;
+      } else if (c == '\n' || (c >= 32 && c < 128)) {
+        flat += (char)c;
+      }
+    }
+  }
+  test::ExpectStrContains("spaces around an inline picture", flat.c_str(),
+                          "Press the @ button.");
+  test::ExpectTrue("text under a block picture is not indented",
+                   flat.find("@this.") != std::string::npos ||
+                       flat.find("\nthis.") != std::string::npos);
+}
+
 void TestDocxPackageParts() {
   Text text;
   BookContext ctx;
@@ -3930,7 +3960,8 @@ int main(int argc, char **argv) {
       TestDocxChapterIndex();
       TestSharedWrapping();
       TestDocxBlocks();
-      TestDocxPackageParts();
+      TestDocxPictureInSentence();
+  TestDocxPackageParts();
       TestDocxPictureSizes();
       TestDocxTables();
       TestDocxPageBreaks();
