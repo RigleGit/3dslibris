@@ -168,13 +168,9 @@ bool Book::HasPendingMuPdfDeferredWork() const {
          MuPdfMosaicWantsIdleWork(mupdf_state);
 }
 
-void Book::DrawCurrentMuPdfView(Text *ts) {
-  if (!ts || !IsPdf())
-    return;
-  if (!mupdf_state || !mupdf_state->ctx || !mupdf_state->doc || mupdf_state->page_count == 0)
-    return;
-
-  const bool wide = ts->IsWideTopScreenActive();
+// Pictures made for another screen shape cannot be reused.
+static void SyncMuPdfTargets(Book::MuPdfState *mupdf_state,
+                             unsigned char orientation, bool wide) {
   if (mupdf_state->wide_top_screen != wide) {
     ResetBitmapCache(&mupdf_state->current_interactive_tile);
     mupdf_state->mosaic.Clear();
@@ -183,9 +179,9 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
   }
 
   const fixed_layout_screen::TargetDimensions top_dims =
-      fixed_layout_screen::TargetDims((unsigned char)GetOrientation(), true);
+      fixed_layout_screen::TargetDims(orientation, true);
   const fixed_layout_screen::TargetDimensions bottom_dims =
-      fixed_layout_screen::TargetDims((unsigned char)GetOrientation(), false);
+      fixed_layout_screen::TargetDims(orientation, false);
   if (mupdf_state->target_top_width != top_dims.width ||
       mupdf_state->target_top_height != top_dims.height ||
       mupdf_state->target_bottom_width != bottom_dims.width ||
@@ -201,6 +197,154 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
     mupdf_state->target_bottom_width = bottom_dims.width;
     mupdf_state->target_bottom_height = bottom_dims.height;
   }
+}
+
+// Makes the overview, or leaves it for idle time. False: the page cannot be
+// shown at all.
+static bool PrepareMuPdfOverview(Book::MuPdfState *mupdf_state, Text *ts,
+                                 int page_index, bool use_mosaic) {
+  const mupdf_preview_policy::Action preview_action =
+      fixed_layout_mosaic::kDeferPreview
+          ? mupdf_preview_policy::Resolve(
+                use_mosaic,
+                BitmapCacheValid(mupdf_state->current_preview, page_index),
+                mupdf_state->draw.HasOverviewFailed(page_index),
+                mupdf_state->mosaic.page == page_index &&
+                    mupdf_state->mosaic.HasTiles())
+          : mupdf_preview_policy::Ensure;
+  if (preview_action != mupdf_preview_policy::Ensure) {
+    // Present the sharp top screen first: the overview (display list walk at
+    // 221x312) is rendered by the idle pump and drawn with a placeholder until
+    // then. The complexity gate still runs now.
+    const bool allowed = !IsMuPdfPageRenderBlocked(mupdf_state, page_index);
+    mupdf_state->draw.SetOverviewPending(
+        allowed && preview_action == mupdf_preview_policy::Defer);
+    return allowed;
+  }
+  mupdf_state->draw.SetOverviewPending(false);
+  return EnsureCurrentMuPdfPreviewCache(mupdf_state, page_index, ts);
+}
+
+static bool DrawMuPdfTopWithGpu(
+    Book::MuPdfState *mupdf_state, Text *ts, int page_index, bool use_mosaic,
+    bool has_interactive_tile, const pdf_view_utils::NormalizedRect &viewport,
+    const pdf_view_utils::PreviewLayout &top_layout) {
+  bool gpu_drawn = false;
+  if (use_mosaic && !mupdf_state->draw.HasGpuFailed()) {
+    mupdf_state->mosaic.reporter = mupdf_state->reporter;
+    gpu_drawn = DrawMuPdfMosaic(mupdf_state, ts, page_index, viewport, top_layout);
+    // A mosaic that cannot draw hands the page back to the classic raster.
+    if (!gpu_drawn)
+      mupdf_state->draw.GpuFailed();
+  }
+  if (!gpu_drawn && has_interactive_tile && !mupdf_state->draw.HasGpuFailed()) {
+    Book::MuPdfState::BitmapCache &cache =
+        mupdf_state->current_interactive_tile;
+    if (cache.gpu.Upload(ts, cache.PixelData(), cache.PixelCount(),
+                         cache.bitmap_width, cache.bitmap_height,
+                         cache.bitmap_width, cache.generation)) {
+      gpu_drawn = fixed_layout_gpu::Queue(
+          ts, cache.gpu, {cache.left, cache.top, cache.width, cache.height},
+          {viewport.left, viewport.top, viewport.width, viewport.height},
+          {(float)top_layout.x, (float)top_layout.y, (float)top_layout.width,
+           (float)top_layout.height});
+      if (gpu_drawn) {
+        std::vector<u16>().swap(cache.pixels);
+        cache.native_pixels.reset();
+      } else {
+        cache.gpu.Reset();
+        if (!cache.PixelData() || !cache.PixelCount()) {
+          ResetBitmapCache(&cache);
+          EnsureCurrentMuPdfInteractiveTile(mupdf_state, page_index);
+        }
+        // Reset/reconstruction clears render failures. Latch this queue failure
+        // afterwards so a retained fallback cannot retry on every pan.
+        mupdf_state->draw.GpuFailed();
+      }
+    }
+  }
+  return gpu_drawn;
+}
+
+// Best picture at hand: the sharp one, else the overview enlarged.
+static void DrawMuPdfTopWithCpu(
+    Book::MuPdfState *mupdf_state, Text *ts, int page_index,
+    bool has_interactive_tile, const pdf_view_utils::NormalizedRect &viewport,
+    const pdf_view_utils::PreviewLayout &top_layout) {
+  const bool high_quality_viewport = !mupdf_state->viewport.interaction_active;
+  ts->SetScreen(ts->screenleft);
+  ts->ClearScreen();
+  DBG_LOGF_CAT(mupdf_state->reporter, DBG_LEVEL_TRACE, DBG_CAT_RENDER,
+               "MUPDF draw: left-screen-blit-begin page=%d "
+               "interactive=%d",
+               page_index, has_interactive_tile ? 1 : 0);
+
+  bool ok = false;
+  if (has_interactive_tile) {
+    ok = BlitBitmapCacheViewport(
+        ts, ts->screenleft, mupdf_state->target_top_height,
+        top_layout.width, top_layout.height,
+        mupdf_state->current_interactive_tile, viewport,
+        high_quality_viewport, top_layout.x, top_layout.y);
+  }
+  if (!ok && BitmapCacheValid(mupdf_state->current_preview, page_index)) {
+    ok = BlitBitmapCacheViewport(
+        ts, ts->screenleft, mupdf_state->target_top_height,
+        top_layout.width, top_layout.height, mupdf_state->current_preview,
+        viewport, high_quality_viewport, top_layout.x, top_layout.y);
+  }
+  if (!ok) {
+    ts->SetPen(18, 28);
+    ts->PrintString("MuPDF render unavailable");
+  }
+}
+
+static void DrawMuPdfOverview(Book *book, Book::MuPdfState *mupdf_state,
+                              Text *ts, int page_index, bool wide,
+                              const pdf_view_utils::NormalizedRect &viewport) {
+  // Until the deferred overview exists, lay the frame out from page geometry.
+  const bool preview_ready =
+      BitmapCacheValid(mupdf_state->current_preview, page_index);
+  const float preview_source_width = std::max(
+      1.0f, preview_ready ? (float)mupdf_state->current_preview.bitmap_width
+                          : mupdf_state->page_width);
+  const float preview_source_height = std::max(
+      1.0f, preview_ready ? (float)mupdf_state->current_preview.bitmap_height
+                          : mupdf_state->page_height);
+  const pdf_view_utils::PreviewLayout preview_layout =
+      pdf_view_utils::ComputePreviewLayoutInBounds(
+          preview_source_width, preview_source_height, kPdfPreviewPadding,
+          kPdfPreviewPadding,
+          mupdf_state->target_bottom_width - 2 * kPdfPreviewPadding,
+          mupdf_state->target_bottom_height - 2 * kPdfPreviewPadding);
+  const int viewport_x = preview_layout.x +
+                         (int)(std::max(0.0f, viewport.left) * preview_layout.width + 0.5f);
+  const int viewport_y = preview_layout.y +
+                         (int)(std::max(0.0f, viewport.top) * preview_layout.height + 0.5f);
+  const int viewport_w = std::max(
+      1, (int)(std::min(1.0f, viewport.width) * preview_layout.width + 0.5f));
+  const int viewport_h = std::max(
+      1, (int)(std::min(1.0f, viewport.height) * preview_layout.height + 0.5f));
+  const fixed_layout_preview_panel::Rect viewport_rect = {
+      viewport_x, viewport_y, viewport_w, viewport_h};
+  fixed_layout_preview_panel::Draw(
+      book, ts, &mupdf_state->preview_panel,
+      mupdf_state->current_preview.PixelData(),
+      mupdf_state->current_preview.PixelCount(),
+      mupdf_state->current_preview.bitmap_width,
+      mupdf_state->current_preview.bitmap_height,
+      page_index, mupdf_state->viewport.zoom_index, wide,
+      preview_layout, viewport_rect);
+}
+
+void Book::DrawCurrentMuPdfView(Text *ts) {
+  if (!ts || !IsPdf())
+    return;
+  if (!mupdf_state || !mupdf_state->ctx || !mupdf_state->doc || mupdf_state->page_count == 0)
+    return;
+
+  const bool wide = ts->IsWideTopScreenActive();
+  SyncMuPdfTargets(mupdf_state, (unsigned char)GetOrientation(), wide);
 
   const int page_index = ClampMuPdfPageIndex(position, mupdf_state->page_count);
   position = page_index;
@@ -234,27 +378,8 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
   const bool use_mosaic = UseMuPdfMosaic(mupdf_state);
   if (!use_mosaic && mupdf_state->mosaic.HasTiles())
     mupdf_state->mosaic.Clear();
-  bool preview_ok;
-  const mupdf_preview_policy::Action preview_action =
-      fixed_layout_mosaic::kDeferPreview
-          ? mupdf_preview_policy::Resolve(
-                use_mosaic,
-                BitmapCacheValid(mupdf_state->current_preview, page_index),
-                mupdf_state->draw.HasOverviewFailed(page_index),
-                mupdf_state->mosaic.page == page_index &&
-                    mupdf_state->mosaic.HasTiles())
-          : mupdf_preview_policy::Ensure;
-  if (preview_action != mupdf_preview_policy::Ensure) {
-    // Present the sharp top screen first: the overview (display list walk at
-    // 221x312) is rendered by the idle pump and drawn with a placeholder until
-    // then. The complexity gate still runs now.
-    preview_ok = !IsMuPdfPageRenderBlocked(mupdf_state, page_index);
-    mupdf_state->draw.SetOverviewPending(
-        preview_ok && preview_action == mupdf_preview_policy::Defer);
-  } else {
-    preview_ok = EnsureCurrentMuPdfPreviewCache(mupdf_state, page_index, ts);
-    mupdf_state->draw.SetOverviewPending(false);
-  }
+  const bool preview_ok =
+      PrepareMuPdfOverview(mupdf_state, ts, page_index, use_mosaic);
   fixed_perf::ViewStage("pdf.ensure_preview", fixed_perf::Now() - perf_phase,
                         preview_ok ? 1 : 0);
   if (!preview_ok) {
@@ -292,112 +417,21 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
           mupdf_state->target_top_width, mupdf_state->target_top_height);
   const bool has_interactive_tile =
       BitmapCacheValid(mupdf_state->current_interactive_tile, page_index);
-  const bool high_quality_viewport =
-      !mupdf_state->viewport.interaction_active;
-  // Until the deferred overview exists, lay the frame out from page geometry.
-  const bool preview_ready =
-      BitmapCacheValid(mupdf_state->current_preview, page_index);
-  const float preview_source_width = std::max(
-      1.0f, preview_ready ? (float)mupdf_state->current_preview.bitmap_width
-                          : mupdf_state->page_width);
-  const float preview_source_height = std::max(
-      1.0f, preview_ready ? (float)mupdf_state->current_preview.bitmap_height
-                          : mupdf_state->page_height);
-  const pdf_view_utils::PreviewLayout preview_layout =
-      pdf_view_utils::ComputePreviewLayoutInBounds(
-          preview_source_width, preview_source_height, kPdfPreviewPadding,
-          kPdfPreviewPadding,
-          mupdf_state->target_bottom_width - 2 * kPdfPreviewPadding,
-          mupdf_state->target_bottom_height - 2 * kPdfPreviewPadding);
-
   const ScopedTextState saved_state(ts);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->margin.bottom = 0;
 
   fixed_perf::ViewStage("pdf.view_setup", fixed_perf::Now() - perf_phase);
   perf_phase = fixed_perf::Now();
-  bool gpu_drawn = false;
-  if (use_mosaic && !mupdf_state->draw.HasGpuFailed()) {
-    mupdf_state->mosaic.reporter = GetStatusReporter();
-    gpu_drawn = DrawMuPdfMosaic(mupdf_state, ts, page_index, viewport, top_layout);
-    // A mosaic that cannot draw hands the page back to the classic raster.
-    if (!gpu_drawn)
-      mupdf_state->draw.GpuFailed();
-  }
-  if (!gpu_drawn && has_interactive_tile && !mupdf_state->draw.HasGpuFailed()) {
-    Book::MuPdfState::BitmapCache &cache =
-        mupdf_state->current_interactive_tile;
-    if (cache.gpu.Upload(ts, cache.PixelData(), cache.PixelCount(),
-                         cache.bitmap_width, cache.bitmap_height,
-                         cache.bitmap_width, cache.generation)) {
-      gpu_drawn = fixed_layout_gpu::Queue(
-          ts, cache.gpu, {cache.left, cache.top, cache.width, cache.height},
-          {viewport.left, viewport.top, viewport.width, viewport.height},
-          {(float)top_layout.x, (float)top_layout.y, (float)top_layout.width,
-           (float)top_layout.height});
-      if (gpu_drawn) {
-        std::vector<u16>().swap(cache.pixels);
-        cache.native_pixels.reset();
-      } else {
-        cache.gpu.Reset();
-        if (!cache.PixelData() || !cache.PixelCount()) {
-          ResetBitmapCache(&cache);
-          EnsureCurrentMuPdfInteractiveTile(mupdf_state, page_index);
-        }
-        // Reset/reconstruction clears render failures. Latch this queue failure
-        // afterwards so a retained fallback cannot retry on every pan.
-        mupdf_state->draw.GpuFailed();
-      }
-    }
-  }
-  if (!gpu_drawn) {
-    ts->SetScreen(ts->screenleft);
-    ts->ClearScreen();
-    DBG_LOGF_CAT(GetStatusReporter(), DBG_LEVEL_TRACE, DBG_CAT_RENDER,
-                 "MUPDF draw: left-screen-blit-begin page=%d "
-                 "interactive=%d",
-                 page_index, has_interactive_tile ? 1 : 0);
-
-    // Best available full-page source.
-    bool ok = false;
-    if (has_interactive_tile) {
-      ok = BlitBitmapCacheViewport(
-          ts, ts->screenleft, mupdf_state->target_top_height,
-          top_layout.width, top_layout.height,
-          mupdf_state->current_interactive_tile, viewport,
-          high_quality_viewport, top_layout.x, top_layout.y);
-    }
-    if (!ok && BitmapCacheValid(mupdf_state->current_preview, page_index)) {
-      ok = BlitBitmapCacheViewport(
-          ts, ts->screenleft, mupdf_state->target_top_height,
-          top_layout.width, top_layout.height, mupdf_state->current_preview,
-          viewport, high_quality_viewport, top_layout.x, top_layout.y);
-    }
-    if (!ok) {
-      ts->SetPen(18, 28);
-      ts->PrintString("MuPDF render unavailable");
-    }
-  }
+  const bool gpu_drawn =
+      DrawMuPdfTopWithGpu(mupdf_state, ts, page_index, use_mosaic,
+                          has_interactive_tile, viewport, top_layout);
+  if (!gpu_drawn)
+    DrawMuPdfTopWithCpu(mupdf_state, ts, page_index, has_interactive_tile,
+                        viewport, top_layout);
   fixed_perf::ViewStage("pdf.blit_main", fixed_perf::Now() - perf_phase);
   perf_phase = fixed_perf::Now();
-  const int viewport_x = preview_layout.x +
-                         (int)(std::max(0.0f, viewport.left) * preview_layout.width + 0.5f);
-  const int viewport_y = preview_layout.y +
-                         (int)(std::max(0.0f, viewport.top) * preview_layout.height + 0.5f);
-  const int viewport_w = std::max(
-      1, (int)(std::min(1.0f, viewport.width) * preview_layout.width + 0.5f));
-  const int viewport_h = std::max(
-      1, (int)(std::min(1.0f, viewport.height) * preview_layout.height + 0.5f));
-  const fixed_layout_preview_panel::Rect viewport_rect = {
-      viewport_x, viewport_y, viewport_w, viewport_h};
-  fixed_layout_preview_panel::Draw(
-      this, ts, &mupdf_state->preview_panel,
-      mupdf_state->current_preview.PixelData(),
-      mupdf_state->current_preview.PixelCount(),
-      mupdf_state->current_preview.bitmap_width,
-      mupdf_state->current_preview.bitmap_height,
-      page_index, mupdf_state->viewport.zoom_index, wide,
-      preview_layout, viewport_rect);
+  DrawMuPdfOverview(this, mupdf_state, ts, page_index, wide, viewport);
   fixed_perf::ViewStage("pdf.preview_panel", fixed_perf::Now() - perf_phase);
   perf_phase = fixed_perf::Now();
   fixed_perf::ViewStage("pdf.overlay", fixed_perf::Now() - perf_phase);
