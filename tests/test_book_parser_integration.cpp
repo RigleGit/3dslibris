@@ -1728,6 +1728,25 @@ void TestSharedWrapping() {
                    PageContaining(&book, c.title.c_str()));
 }
 
+// An ODT chapter title has spaces only where the heading has them.
+void TestOdtChapterTitles() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  book.SetFolderName(getenv("TEST_ODT_READING_DIR"));
+  book.SetFileName("titles.odt");
+  test::ExpectEq("titles ODT opens", book_parser::Open(&book), 0);
+  const char *titles[] = {"R & D",        "Intro",
+                          "Two words",    "Tab stop",
+                          "Broken title", "Spaced out title",
+                          "Note1 body end"};
+  test::ExpectEq("titles ODT chapters", (int)book.GetChapters().size(), 7);
+  for (size_t i = 0; i < book.GetChapters().size(); ++i)
+    test::ExpectStrEq("ODT chapter title", book.GetChapters()[i].title.c_str(),
+                      titles[i]);
+}
+
 // A small picture alone keeps its own line, and a heading is never left alone
 // at the foot of a screen.
 void TestDocxBlocks() {
@@ -4985,6 +5004,7 @@ int main(int argc, char **argv) {
       TestDocxNothingPastTheEdge();
       TestOdtLayout();
     }
+    else if(std::string(argv[1])=="odt-titles") TestOdtChapterTitles();
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
     else if(std::string(argv[1])=="opening-metadata") TestOpeningKeepsLibraryMetadata();
     else if(std::string(argv[1])=="fb2-notes") TestFb2NoteLinks();
@@ -5040,6 +5060,7 @@ int main(int argc, char **argv) {
   TestDispatchContentAndCloseBetweenFormats();
   TestDisableEbookImages();
   TestOdtSearch();
+  TestOdtChapterTitles();
   TestDocxReading();
   TestDocxPreparation();
   TestDocxWrapsAfterStyleChange();

@@ -168,6 +168,13 @@ odt(odt_folder / 'spans.odt', ''.join(
 odt(odt_folder / 'headings.odt', ''.join(
     '<text:h text:outline-level="1">Head%02d</text:h>' % i +
     '<text:p>%s</text:p>' % ('filler words <text:span>here</text:span> ' * (20 + i)) for i in range(20)))
+odt(odt_folder / 'titles.odt', ''.join(
+    '<text:h text:outline-level="1">%s</text:h><text:p>body</text:p>' % t
+    for t in ('R &amp; D', 'I<text:span>ntro</text:span>', 'Two<text:s/>words',
+              'Tab<text:tab/>stop', 'Broken<text:line-break/>title',
+              '  Spaced   <text:span> out </text:span> title ',
+              'Note<text:note><text:note-citation>1</text:note-citation>'
+              '<text:note-body><text:p>body</text:p></text:note-body></text:note> end')))
 cover_folder = folder / 'covers'
 cover_folder.mkdir()
 red = png((255, 0, 0))

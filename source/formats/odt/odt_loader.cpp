@@ -276,6 +276,13 @@ static bool ParsedataEndsWhitespace(parsedata_t *p) {
   return c == ' ' || c == '\n' || c == '\r' || c == '\t';
 }
 
+// A break, tab or block inside a heading separates words in its index title.
+static void OdtHeadingSpace(OdtParseState *s) {
+  if (s->heading_depth > 0 && !s->heading_text.empty() &&
+      s->heading_text.back() != ' ')
+    s->heading_text.push_back(' ');
+}
+
 static void OdtEmit(OdtParseState *s, const char *txt, int len) {
   if (!s || !s->parsedata || !txt || len <= 0)
     return;
@@ -356,6 +363,9 @@ static void odt_start(void *userdata, const char *el, const char **attr) {
     return;
 
   const char *local = XmlLocalName(el);
+  if (!strcmp(local, "p") || !strcmp(local, "line-break") ||
+      !strcmp(local, "tab") || !strcmp(local, "s") || !strcmp(local, "image"))
+    OdtHeadingSpace(s);
   if (!strcmp(local, "p") || !strcmp(local, "h")) {
     OdtCloseFlow(s); // a note or text box interrupts the paragraph around it
     const char *name = OdtAttr(attr, "style-name");
@@ -458,11 +468,9 @@ static void odt_chardata(void *userdata, const char *txt, int txtlen) {
     }
     OdtEmit(s, out.c_str(), (int)out.size());
   }
-  if (s->heading_depth > 0 && !out.empty()) {
-    if (!s->heading_text.empty() && s->heading_text.back() != ' ')
-      s->heading_text.push_back(' ');
+  // out carries the spaces of the source: add none between its pieces.
+  if (s->heading_depth > 0)
     s->heading_text += out;
-  }
 }
 
 static void odt_end(void *userdata, const char *el) {
@@ -471,6 +479,8 @@ static void odt_end(void *userdata, const char *el) {
     return;
 
   const char *local = XmlLocalName(el);
+  if (s->office_text_depth > 0 && !strcmp(local, "p"))
+    OdtHeadingSpace(s);
   if (s->office_text_depth > 0 && !strcmp(local, "h") && s->heading_depth > 0) {
     s->heading_depth--;
     if (s->heading_depth == 0 && s->book) {
