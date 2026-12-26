@@ -6,13 +6,11 @@
 #include "book/cover_layout_constants.h"
 #include "formats/cbz/cbz_archive.h"
 #include "formats/cbz/cbz_decode.h"
-#include "formats/cbz/cbz_worker.h"
 #include "formats/djvu/djvu_document.h"
 #include "formats/common/book_error.h"
 #include "formats/common/format_limits.h"
 #include "formats/common/pdf_view_utils.h"
 #include "shared/debug_log.h"
-#include "shared/debug_runtime_mode.h"
 #include "shared/aspect_fit_utils.h"
 
 #include <3ds.h>
@@ -121,7 +119,6 @@ void Book::ResetCbzState() {
   if (!cbz_state)
     return;
 
-  ShutdownCbzWorker(cbz_state);
   ResetCbzDecodeContext(&cbz_state->decode_context);
   delete cbz_state->djvu;
   delete cbz_state;
@@ -151,8 +148,6 @@ void Book::InitCbzView(const std::string &archive_path,
   cbz_state->viewport.zoom_index = policy.default_zoom_index;
   cbz_state->viewport.center_x = 0.5f;
   cbz_state->viewport.center_y = 0.5f;
-
-  InitCbzWorker(cbz_state);
 }
 
 uint8_t ParseCbzFile(Book *book, const char *path) {
@@ -179,12 +174,6 @@ uint8_t ParseCbzFile(Book *book, const char *path) {
   LoadCbzChaptersFromComicInfo(book, entries, bookmarks);
 
   book->InitCbzView(path, entries, DetectCbzNew3ds(), &reader);
-
-#ifdef DSLIBRIS_DEBUG
-  if (debug_runtime::ForceSynchronousCbzDecode() && book->GetStatusReporter()) {
-    DBG_LOG(book->GetStatusReporter(), "CBZ decode path: synchronous");
-  }
-#endif
 
   fixed_perf::Document(book, "CBZ_OPEN", path);
   fixed_perf::Record(book, -1, -1, "cbz.index_zip", perf_index_us, 1);

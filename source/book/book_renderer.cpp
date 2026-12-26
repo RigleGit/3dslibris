@@ -130,8 +130,6 @@ bool HasPendingFixedLayoutDeferredWork(const Book *book) {
     return false;
   if (book->IsPdf())
     return book->HasPendingMuPdfDeferredWork();
-  if (book->IsCbz())
-    return book->HasPendingCbzDeferredWork();
   return false;
 }
 
@@ -140,8 +138,6 @@ u32 GetFixedLayoutDeferredDelayMs(const Book *book) {
     return 0;
   if (book->IsPdf())
     return book->GetMuPdfDeferredDelayMs();
-  if (book->IsCbz())
-    return book->GetCbzDeferredDelayMs();
   return 0;
 }
 
@@ -150,20 +146,14 @@ bool PumpDeferredFixedLayoutWork(Book *book, u32 budget_ms) {
     return false;
   if (book->IsPdf())
     return book->PumpDeferredMuPdfWork(budget_ms);
-  if (book->IsCbz())
-    return book->PumpDeferredCbzWork(budget_ms);
   return false;
 }
 
 void CancelFixedLayoutDeferredWork(Book *book) {
   if (!book)
     return;
-  if (book->IsPdf()) {
+  if (book->IsPdf())
     book->CancelMuPdfIncrementalRender();
-    return;
-  }
-  if (book->IsCbz())
-    book->CancelCbzDeferredWork();
 }
 
 } // namespace book_renderer

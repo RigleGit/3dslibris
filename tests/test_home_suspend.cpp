@@ -46,8 +46,8 @@ struct Book {
   bool IsFixedLayout() const { return format != Reflowable; }
   void SuspendFixedLayoutWorkers();
   void ResumeFixedLayoutWorkers();
-  void ResetCbzTransientViewState(bool restart) {
-    assert(restart); events.push_back("cbz-restart");
+  void ResetCbzTransientViewState() {
+    events.push_back("cbz-reset");
   }
   void ReleaseMuPdfMemoryForSuspend() {
     assert(!pdf.worker && "resources must survive until worker join");
@@ -55,7 +55,6 @@ struct Book {
   }
 };
 void SignalMuPdfWorkerShutdown(Book::MuPdfState *) { events.push_back("pdf-signal"); }
-void SignalCbzWorkerShutdown(Book::CbzState *) { events.push_back("cbz-signal"); }
 void ShutdownMuPdfWorker(Book::MuPdfState *s) {
   events.push_back("pdf-join"); s->worker=nullptr;
 }
@@ -114,12 +113,12 @@ int main() {
 
   events.clear(); b.format=Book::Cbz;
   app.HandleAppletHook(APTHOOK_ONSLEEP);
-  assert((events == std::vector<std::string>{"cbz-signal"}));
+  assert(events.empty());
   app.HandleAppletHook(APTHOOK_ONWAKEUP);
   assert(!app.lifecycle_state_.suspended && app.lifecycle_state_.resume);
   reader.OnAppletResumed();
   assert(!reader.preparation_->paused && app.deferred == 0);
-  assert((events == std::vector<std::string>{"cbz-signal", "cbz-restart"}));
+  assert((events == std::vector<std::string>{"cbz-reset"}));
   events.clear();
   b.format=Book::Reflowable;
   reader.image_viewer_.reset(new ReaderImageViewerSession);

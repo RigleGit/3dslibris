@@ -467,11 +467,7 @@ public:
   bool MoveCbzViewportToPreview(int touch_x, int touch_y);
   bool TranslateCbzViewport(float dx, float dy);
   bool JumpCbzChapter(int delta);
-  bool HasPendingCbzDeferredWork() const;
-  u32 GetCbzDeferredDelayMs() const;
-  bool PumpDeferredCbzWork(u32 budget_ms);
-  void CancelCbzDeferredWork();
-  void ResetCbzTransientViewState(bool restart_worker = false);
+  void ResetCbzTransientViewState();
   void SetMuPdfViewportInteraction(bool active);
   void ResetMuPdfViewport();
   bool ChangeMuPdfZoom(int delta);

@@ -2542,14 +2542,14 @@ void TestCbzReadPageZoomCloseAndReopen() {
   assert(top[1 + 200 * 240 + 120] == 0xf800);
   // Suspend-style reset must close the retained ZIP handle. A subsequent
   // read observes the missing path rather than the still-open old descriptor.
-  book.ResetCbzTransientViewState(true);
+  book.ResetCbzTransientViewState();
   const std::string original=std::string(folder) + "/first.cbz", moved=original + ".moved";
   assert(rename(original.c_str(), moved.c_str()) == 0);
   text.printed_strings.clear();
   book.SetPosition(1); book_renderer::DrawCurrentView(&book, &text);
   assert(std::find(text.printed_strings.begin(), text.printed_strings.end(), "CBZ page unavailable") != text.printed_strings.end());
   assert(rename(moved.c_str(), original.c_str()) == 0);
-  book.ResetCbzTransientViewState(true); book_renderer::DrawCurrentView(&book, &text);
+  book.ResetCbzTransientViewState(); book_renderer::DrawCurrentView(&book, &text);
   assert(top[1 + 200 * 240 + 120] == 0x001f);
   assert(top.front() == 0xbeef && top.back() == 0xbeef);
   assert(bottom.front() == 0xbeef && bottom.back() == 0xbeef);
@@ -2605,14 +2605,14 @@ void TestDjvuReadPageZoomCloseAndReopen() {
   assert(top[1 + 250 * 240 + 120] == 0xffff && "page 3 window is white");
   // Suspend-style reset drops the document; a missing file is reported on the
   // next draw instead of reusing an old handle, and recovers once it is back.
-  book.ResetCbzTransientViewState(true);
+  book.ResetCbzTransientViewState();
   const std::string original=std::string(folder) + "/multipage.djvu", moved=original + ".moved";
   assert(rename(original.c_str(), moved.c_str()) == 0);
   text.printed_strings.clear();
   book.SetPosition(1); book_renderer::DrawCurrentView(&book, &text);
   assert(std::find(text.printed_strings.begin(), text.printed_strings.end(), "DjVu page unavailable") != text.printed_strings.end());
   assert(rename(moved.c_str(), original.c_str()) == 0);
-  book.ResetCbzTransientViewState(true); book_renderer::DrawCurrentView(&book, &text);
+  book.ResetCbzTransientViewState(); book_renderer::DrawCurrentView(&book, &text);
   assert(channel(120,120,11,5) > 20 && "page 2 renders again after the file returns");
   assert(top.front() == 0xbeef && top.back() == 0xbeef);
   assert(bottom.front() == 0xbeef && bottom.back() == 0xbeef);

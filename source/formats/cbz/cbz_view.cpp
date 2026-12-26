@@ -4,7 +4,6 @@
 #include "formats/cbz/cbz_state.h"
 #include "formats/cbz/cbz_archive.h"
 #include "formats/cbz/cbz_decode.h"
-#include "formats/cbz/cbz_worker.h"
 #include "formats/djvu/djvu_document.h"
 #include "formats/common/format_limits.h"
 #include "formats/common/fixed_layout_blit_utils.h"
@@ -13,7 +12,6 @@
 #include "formats/common/fixed_layout_viewport_utils.h"
 #include "formats/common/pdf_view_utils.h"
 #include "settings/prefs.h"
-#include "shared/debug_runtime_mode.h"
 #include "ui/text.h"
 #include "shared/debug_log.h"
 
@@ -22,9 +20,6 @@
 #include <cstdio>
 
 namespace {
-
-static const u32 kCbzInteractiveDeferredDelayMs = 180;
-static const u32 kCbzPreloadDeferredDelayMs = 600;
 
 inline bool CbzSourceRenderable(const Book::CbzState::PageBitmap &page_bitmap,
                            int page_index, int zoom_index,
@@ -73,12 +68,6 @@ inline int ClampCbzPageIndex(int page_index, u16 page_count) {
   return page_index;
 }
 
-enum CbzWorkerQueueState {
-  CBZ_WORKER_IDLE,
-  CBZ_WORKER_PENDING,
-  CBZ_WORKER_READY_TO_INTEGRATE
-};
-
 struct ScopedTextRenderState {
   explicit ScopedTextRenderState(Text *text)
       : ts(text),
@@ -106,23 +95,6 @@ private:
   ScopedTextRenderState(const ScopedTextRenderState &);
   ScopedTextRenderState &operator=(const ScopedTextRenderState &);
 };
-
-CbzWorkerQueueState GetCbzWorkerQueueState(
-    const Book::CbzState *cbz_state) {
-  if (!cbz_state || !cbz_state->worker)
-    return CBZ_WORKER_IDLE;
-
-  const bool job_pending =
-      __atomic_load_n(&cbz_state->worker->job_pending, __ATOMIC_ACQUIRE);
-
-  if (job_pending)
-    return CBZ_WORKER_PENDING;
-
-  if (cbz_state->worker->job_submitted)
-    return CBZ_WORKER_READY_TO_INTEGRATE;
-
-  return CBZ_WORKER_IDLE;
-}
 
 void ResetCbzPageBitmap(Book::CbzState::PageBitmap *page_bitmap) {
   if (!page_bitmap)
@@ -208,31 +180,6 @@ pdf_view_utils::NormalizedRect ComputeCurrentCbzViewport(
       cbz_state ? cbz_state->viewport.center_y : 0.5f);
 }
 
-bool PromoteCbzAdjacentSlotIfMatching(Book::CbzState *cbz_state,
-                                      int page_index) {
-  if (!cbz_state)
-    return false;
-
-  Book::CbzState::AdjacentSlot *slot = NULL;
-  if (cbz_state->prev_slot.page == page_index)
-    slot = &cbz_state->prev_slot;
-  else if (cbz_state->next_slot.page == page_index)
-    slot = &cbz_state->next_slot;
-  if (!slot)
-    return false;
-
-  ResetCbzPageBitmap(&cbz_state->current_source);
-  ResetCbzBitmapCache(&cbz_state->current_preview);
-  ResetCbzBitmapCache(&cbz_state->current_interactive);
-  cbz_state->page_width = std::max(1.0f, slot->page_width);
-  cbz_state->page_height = std::max(1.0f, slot->page_height);
-  cbz_state->current_preview = slot->preview;
-  cbz_state->current_interactive = slot->interactive;
-  ResetCbzAdjacentSlot(slot);
-  cbz_state->preload_pending = false;
-  return true;
-}
-
 bool EnsureCbzSourceLoaded(Book::CbzState *cbz_state, int page_index,
                            int zoom_index, Text *gpu_text = NULL) {
   if (!cbz_state || page_index < 0 || page_index >= (int)cbz_state->entries.size())
@@ -275,11 +222,9 @@ bool EnsureCbzSourceLoaded(Book::CbzState *cbz_state, int page_index,
       &cbz_state->current_source.gpu);
   const auto sink = upload.Sink();
   // At low zoom, a JPEG decoded close to the displayed size makes fine comic
-  // text blurry. Keep the synchronous source at least at the 2x-fit preset;
-  // the existing fallback still permits smaller decodes if one fails.
-  const int decode_zoom_index = debug_runtime::ForceSynchronousCbzDecode()
-                                    ? std::max(zoom_index, 4)
-                                    : zoom_index;
+  // text blurry. Keep the source at least at the 2x-fit preset; the existing
+  // fallback still permits smaller decodes if one fails.
+  const int decode_zoom_index = std::max(zoom_index, 4);
   const bool decoded_ok =
       cbz_state->djvu
           ? DecodeDjvuPage(cbz_state->djvu, page_index, decode_zoom_index,
@@ -290,8 +235,7 @@ bool EnsureCbzSourceLoaded(Book::CbzState *cbz_state, int page_index,
                 bytes, decode_zoom_index, cbz_state->target_top_width,
                 cbz_state->target_top_height, &decoded, &used_zoom_index,
                 &cbz_state->decode_context,
-                gpu_text && debug_runtime::ForceSynchronousCbzDecode() ? &sink
-                                                                       : NULL);
+                gpu_text ? &sink : NULL);
   if (!decoded_ok) {
     perf_decode.End(0, bytes.size());
     cbz_state->last_error = cbz_state->djvu ? cbz_state->djvu->LastError()
@@ -332,15 +276,12 @@ bool EnsureCbzPreviewCache(Book::CbzState *cbz_state, int page_index,
                            Text *gpu_text = NULL) {
   if (!cbz_state)
     return false;
-  PromoteCbzAdjacentSlotIfMatching(cbz_state, page_index);
   if (CbzPreviewCacheValid(cbz_state->current_preview, page_index))
     return true;
   cbz_state->preview_panel.valid = false;
-  // Synchronous drawing needs both caches before presenting. Decode once at
-  // the requested zoom so the preview and interactive view share the source.
-  const int source_zoom = debug_runtime::ForceSynchronousCbzDecode()
-                              ? cbz_state->viewport.zoom_index : 0;
-  if (!EnsureCbzSourceLoaded(cbz_state, page_index, source_zoom, gpu_text))
+  // Decode once at the requested zoom: the preview and the page share it.
+  if (!EnsureCbzSourceLoaded(cbz_state, page_index,
+                             cbz_state->viewport.zoom_index, gpu_text))
     return false;
 
   if (CbzPreviewCacheValid(cbz_state->current_preview, page_index))
@@ -367,60 +308,6 @@ bool EnsureCbzPreviewCache(Book::CbzState *cbz_state, int page_index,
   cbz_state->current_preview.bitmap_width = scaled.width;
   cbz_state->current_preview.bitmap_height = scaled.height;
   cbz_state->current_preview.pixels.swap(scaled.pixels);
-  return true;
-}
-
-bool EnsureCbzInteractiveCache(Book::CbzState *cbz_state, int page_index,
-                               Text *gpu_text = NULL) {
-  if (!cbz_state)
-    return false;
-  PromoteCbzAdjacentSlotIfMatching(cbz_state, page_index);
-  if (CbzBitmapCacheValid(cbz_state->current_interactive, page_index,
-                          cbz_state->viewport.zoom_index)) {
-    return true;
-  }
-  if (!EnsureCbzSourceLoaded(cbz_state, page_index, cbz_state->viewport.zoom_index, gpu_text))
-    return false;
-
-  // Draw the decoded source directly, including an accepted lower-resolution
-  // memory fallback, instead of allocating and scaling a second bitmap.
-  if (debug_runtime::ForceSynchronousCbzDecode() &&
-      CbzSourceValid(cbz_state->current_source, page_index,
-                     cbz_state->viewport.zoom_index,
-                     cbz_state->target_top_width,
-                     cbz_state->target_top_height))
-    return true;
-
-  const float fit_scale =
-      std::min((float)cbz_state->target_top_width /
-                   std::max(1.0f, cbz_state->page_width),
-               (float)cbz_state->target_top_height /
-                   std::max(1.0f, cbz_state->page_height));
-  const float zoom = pdf_view_utils::ZoomForIndex(cbz_state->viewport.zoom_index);
-  const int target_width = std::max(
-      1, std::min(cbz_state->current_source.bitmap.width,
-                  (int)(cbz_state->page_width * fit_scale * zoom + 0.5f)));
-  const int target_height = std::max(
-      1, std::min(cbz_state->current_source.bitmap.height,
-                  (int)(cbz_state->page_height * fit_scale * zoom + 0.5f)));
-
-  fixed_perf::Timer perf_scale(&cbz_state->entries, page_index, cbz_state->viewport.zoom_index, "cbz.scale_interactive");
-  CbzBitmap scaled;
-  // The interactive cache is for drag/page-turn responsiveness, not final
-  // quality. Use the fast scaler here and keep HQ filtering only at blit time
-  // when the viewer is idle.
-  if (!ScaleCbzBitmap(cbz_state->current_source.bitmap, target_width,
-                      target_height, false, &scaled)) {
-    perf_scale.End(0);
-    return false;
-  }
-  perf_scale.End(1, scaled.pixels.size()*sizeof(u16), scaled.width, scaled.height);
-
-  cbz_state->current_interactive.page = page_index;
-  cbz_state->current_interactive.zoom_index = cbz_state->viewport.zoom_index;
-  cbz_state->current_interactive.bitmap_width = scaled.width;
-  cbz_state->current_interactive.bitmap_height = scaled.height;
-  cbz_state->current_interactive.pixels.swap(scaled.pixels);
   return true;
 }
 
@@ -459,16 +346,6 @@ bool BlitCbzViewport(Text *ts, u16 *screen, int logical_height,
   return true;
 }
 
-bool BlitCbzCacheViewport(Text *ts, u16 *screen, int logical_height,
-                          int draw_width, int draw_height,
-                          const Book::CbzState::BitmapCache &cache,
-                          const pdf_view_utils::NormalizedRect &viewport,
-                          bool high_quality_filter) {
-  return BlitCbzViewport(ts, screen, logical_height, draw_width, draw_height,
-                         cache.pixels, cache.bitmap_width, cache.bitmap_height,
-                         viewport, high_quality_filter);
-}
-
 void DrawCbzPreviewPanel(Book *book, Text *ts,
                          Book::CbzState *cbz_state,
                          int page_index,
@@ -497,56 +374,25 @@ void DrawCbzPreviewPanel(Book *book, Text *ts,
       ts->IsWideTopScreenActive(), preview_layout, viewport_rect);
 }
 
-bool HasCbzNeighborPending(const Book::CbzState *cbz_state, int page_index) {
-  if (!cbz_state || cbz_state->page_count == 0)
-    return false;
-  const int next = page_index + 1;
-  if (next < (int)cbz_state->page_count && cbz_state->failed_page != next &&
-      !(cbz_state->next_slot.page == next &&
-        CbzPreviewCacheValid(cbz_state->next_slot.preview, next) &&
-        CbzBitmapCacheValid(cbz_state->next_slot.interactive, next,
-                            cbz_state->viewport.zoom_index))) {
-    return true;
-  }
-  const int prev = page_index - 1;
-  if (prev >= 0 && cbz_state->failed_page != prev &&
-      !(cbz_state->prev_slot.page == prev &&
-        CbzPreviewCacheValid(cbz_state->prev_slot.preview, prev) &&
-        CbzBitmapCacheValid(cbz_state->prev_slot.interactive, prev,
-                            cbz_state->viewport.zoom_index))) {
-    return true;
-  }
-  return false;
-}
-
 } // namespace
 
-void Book::ResetCbzTransientViewState(bool restart_worker) {
+void Book::ResetCbzTransientViewState() {
   if (!IsCbz() || !cbz_state)
     return;
 
   cbz_state->preview_panel.valid = false;
   cbz_state->viewport.interaction_active = false;
-  cbz_state->preload_pending = false;
   cbz_state->viewport.center_x = 0.5f;
   cbz_state->viewport.center_y = 0.5f;
   ResetCbzFailureState();
   ResetCbzPageBitmap(&cbz_state->current_source);
   ResetCbzBitmapCache(&cbz_state->current_preview);
-  ResetCbzBitmapCache(&cbz_state->current_interactive);
-  ResetCbzAdjacentSlot(&cbz_state->prev_slot);
-  ResetCbzAdjacentSlot(&cbz_state->next_slot);
 
-  if (!restart_worker)
-    return;
-
-  ShutdownCbzWorker(cbz_state);
   ResetCbzDecodeContext(&cbz_state->decode_context);
   // Reopen lazily after HOME/resume instead of reusing an old SD handle.
   cbz_state->archive_reader.Close();
   if (cbz_state->djvu)
     cbz_state->djvu->Suspend();
-  InitCbzWorker(cbz_state);
 }
 
 void Book::DrawCurrentCbzView(Text *ts) {
@@ -572,18 +418,13 @@ void Book::DrawCurrentCbzView(Text *ts) {
       cbz_state->target_bottom_height != bottom_dims.height) {
     fixed_layout_viewport_utils::ResetViewportForTargetChange(
         &cbz_state->viewport, pdf_view_utils::DefaultZoomIndex());
-    ShutdownCbzWorker(cbz_state);
     ResetCbzPageBitmap(&cbz_state->current_source);
     ResetCbzBitmapCache(&cbz_state->current_preview);
-    ResetCbzBitmapCache(&cbz_state->current_interactive);
-    ResetCbzAdjacentSlot(&cbz_state->prev_slot);
-    ResetCbzAdjacentSlot(&cbz_state->next_slot);
     cbz_state->gpu_draw_failed = false;
     cbz_state->target_top_width = top_dims.width;
     cbz_state->target_top_height = top_dims.height;
     cbz_state->target_bottom_width = bottom_dims.width;
     cbz_state->target_bottom_height = bottom_dims.height;
-    InitCbzWorker(cbz_state);
   }
 
   const int page_index = ClampCbzPageIndex(GetPosition(), cbz_state->page_count);
@@ -594,8 +435,6 @@ void Book::DrawCurrentCbzView(Text *ts) {
 
   if (cbz_state->current_preview.page != page_index)
     ResetCbzBitmapCache(&cbz_state->current_preview);
-  if (cbz_state->current_interactive.page != page_index)
-    ResetCbzBitmapCache(&cbz_state->current_interactive);
 
   if (!CbzPreviewCacheValid(cbz_state->current_preview, page_index))
     cbz_state->preview_panel.valid = false;
@@ -620,17 +459,15 @@ void Book::DrawCurrentCbzView(Text *ts) {
     return;
   }
 
-  // The synchronous source includes an accepted lower-resolution memory
-  // fallback. Let the GPU scale it without a second full bitmap allocation.
-  bool use_source = debug_runtime::ForceSynchronousCbzDecode() &&
-      CbzSourceRenderable(cbz_state->current_source, page_index,
+  // The source includes an accepted lower-resolution memory fallback. Let the
+  // GPU scale it without a second full bitmap allocation.
+  bool use_source = CbzSourceRenderable(cbz_state->current_source, page_index,
                      cbz_state->viewport.zoom_index,
                      cbz_state->target_top_width,
                      cbz_state->target_top_height);
-  if (debug_runtime::ForceSynchronousCbzDecode() && !use_source &&
-      !CbzBitmapCacheValid(cbz_state->current_interactive, page_index,
-                           cbz_state->viewport.zoom_index)) {
-    EnsureCbzInteractiveCache(cbz_state, page_index, ts);
+  if (!use_source) {
+    EnsureCbzSourceLoaded(cbz_state, page_index,
+                          cbz_state->viewport.zoom_index, ts);
     use_source = CbzSourceRenderable(cbz_state->current_source, page_index,
                                 cbz_state->viewport.zoom_index,
                                 cbz_state->target_top_width,
@@ -641,8 +478,6 @@ void Book::DrawCurrentCbzView(Text *ts) {
       ComputeCurrentCbzViewport(cbz_state);
   cbz_state->viewport.center_x = viewport.left + viewport.width * 0.5f;
   cbz_state->viewport.center_y = viewport.top + viewport.height * 0.5f;
-  const bool has_interactive = CbzBitmapCacheValid(
-      cbz_state->current_interactive, page_index, cbz_state->viewport.zoom_index);
   const bool high_quality_viewport = !cbz_state->viewport.interaction_active;
   const pdf_view_utils::PreviewLayout preview_layout =
       pdf_view_utils::ComputePreviewLayoutInBounds(
@@ -695,21 +530,17 @@ void Book::DrawCurrentCbzView(Text *ts) {
                       cbz_state->target_top_width, cbz_state->target_top_height,
                       source.pixels, source.width, source.height, viewport,
                       high_quality_viewport);
-    } else if (has_interactive) {
-      BlitCbzCacheViewport(
-          ts, ts->screenleft, cbz_state->target_top_height,
-          cbz_state->target_top_width, cbz_state->target_top_height,
-          cbz_state->current_interactive, viewport, high_quality_viewport);
     } else {
-      BlitCbzCacheViewport(
-          ts, ts->screenleft, cbz_state->target_top_height,
-          cbz_state->target_top_width, cbz_state->target_top_height,
-          cbz_state->current_preview, viewport, high_quality_viewport);
+      const Book::CbzState::BitmapCache &preview = cbz_state->current_preview;
+      BlitCbzViewport(ts, ts->screenleft, cbz_state->target_top_height,
+                      cbz_state->target_top_width, cbz_state->target_top_height,
+                      preview.pixels, preview.bitmap_width,
+                      preview.bitmap_height, viewport, high_quality_viewport);
     }
   }
   DrawCbzPreviewPanel(this, ts, cbz_state, page_index, preview_layout,
                       viewport);
-  fixed_perf::Drawn(use_source || has_interactive ? 2 : 1);
+  fixed_perf::Drawn(use_source ? 2 : 1);
 }
 
 void Book::SetCbzViewportInteraction(bool active) {
@@ -744,10 +575,6 @@ bool Book::ChangeCbzZoom(int delta) {
     return false;
 
   cbz_state->viewport.zoom_index = next;
-  ResetCbzBitmapCache(&cbz_state->current_interactive);
-  ResetCbzAdjacentSlot(&cbz_state->prev_slot);
-  ResetCbzAdjacentSlot(&cbz_state->next_slot);
-  cbz_state->preload_pending = false;
   return true;
 }
 
@@ -804,89 +631,3 @@ bool Book::JumpCbzChapter(int delta) {
   return true;
 }
 
-bool Book::HasPendingCbzDeferredWork() const {
-  if (!IsCbz() || !cbz_state || cbz_state->page_count == 0)
-    return false;
-  if (debug_runtime::ForceSynchronousCbzDecode())
-    return false;
-
-  const int page_index = ClampCbzPageIndex(position, cbz_state->page_count);
-  if (cbz_state->failed_page == page_index)
-    return false;
-  if (!CbzPreviewCacheValid(cbz_state->current_preview, page_index))
-    return true;
-  if (!CbzBitmapCacheValid(cbz_state->current_interactive, page_index,
-                           cbz_state->viewport.zoom_index)) {
-    return true;
-  }
-  switch (GetCbzWorkerQueueState(cbz_state)) {
-    case CBZ_WORKER_READY_TO_INTEGRATE:
-      return true;
-    case CBZ_WORKER_PENDING:
-      return false;
-    case CBZ_WORKER_IDLE:
-      break;
-  }
-  return HasCbzNeighborPending(cbz_state, page_index);
-}
-
-u32 Book::GetCbzDeferredDelayMs() const {
-  if (!IsCbz() || !cbz_state || cbz_state->page_count == 0)
-    return 0;
-  if (debug_runtime::ForceSynchronousCbzDecode())
-    return 0;
-
-  const int page_index = ClampCbzPageIndex(position, cbz_state->page_count);
-  if (!CbzPreviewCacheValid(cbz_state->current_preview, page_index) ||
-      !CbzBitmapCacheValid(cbz_state->current_interactive, page_index,
-                           cbz_state->viewport.zoom_index)) {
-    return kCbzInteractiveDeferredDelayMs;
-  }
-  switch (GetCbzWorkerQueueState(cbz_state)) {
-    case CBZ_WORKER_READY_TO_INTEGRATE:
-    case CBZ_WORKER_PENDING:
-      return 0;
-    case CBZ_WORKER_IDLE:
-      break;
-  }
-  return HasCbzNeighborPending(cbz_state, page_index)
-             ? kCbzPreloadDeferredDelayMs
-             : 0;
-}
-
-bool Book::PumpDeferredCbzWork(u32 budget_ms) {
-  (void)budget_ms;
-  if (!IsCbz() || !cbz_state || cbz_state->page_count == 0)
-    return false;
-  if (debug_runtime::ForceSynchronousCbzDecode())
-    return false;
-
-  const int page_index = ClampCbzPageIndex(position, cbz_state->page_count);
-  const u64 start_ms = osGetTime();
-  bool worked = false;
-
-  if (!CbzPreviewCacheValid(cbz_state->current_preview, page_index)) {
-    const bool preview_worked = EnsureCbzPreviewCache(cbz_state, page_index);
-    worked = preview_worked || worked;
-    if (budget_ms > 0 && osGetTime() - start_ms >= budget_ms)
-      return worked;
-  }
-
-  if (!CbzBitmapCacheValid(cbz_state->current_interactive, page_index,
-                           cbz_state->viewport.zoom_index)) {
-    if (EnsureCbzInteractiveCache(cbz_state, page_index))
-      worked = true;
-    if (budget_ms > 0 && osGetTime() - start_ms >= budget_ms)
-      return worked;
-  }
-
-  const CbzPreloadPumpResult preload_result =
-      PumpCbzPreloadWorker(cbz_state, page_index);
-  return worked || preload_result == CbzPreloadPumpResult::Integrated;
-}
-
-void Book::CancelCbzDeferredWork() {
-  if (!IsCbz() || !cbz_state)
-    return;
-  cbz_state->preload_pending = false;
-}

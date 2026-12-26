@@ -175,7 +175,7 @@ bool ReuseParsedBook(App *app) {
     return false;
   if (selected->IsCbz()) {
     selected->ResetCbzFailureState();
-    selected->ResetCbzTransientViewState(true);
+    selected->ResetCbzTransientViewState();
     DBG_LOG(app, "BOOK reopen: state reset complete");
   } else if (selected->IsFixedLayout()) {
     selected->CancelMuPdfIncrementalRender();

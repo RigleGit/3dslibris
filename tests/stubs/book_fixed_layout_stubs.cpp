@@ -24,7 +24,7 @@ void Book::ResetCbzState() {
   cbz_state = nullptr;
 }
 
-void Book::ResetCbzTransientViewState(bool) {}
+void Book::ResetCbzTransientViewState() {}
 
 void Book::DrawCurrentCbzView(Text *) {}
 void Book::SetCbzViewportInteraction(bool) {}
@@ -33,8 +33,6 @@ bool Book::ChangeCbzZoom(int) { return false; }
 bool Book::MoveCbzViewportToPreview(int, int) { return false; }
 bool Book::TranslateCbzViewport(float, float) { return false; }
 bool Book::JumpCbzChapter(int) { return false; }
-bool Book::HasPendingCbzDeferredWork() const { return false; }
-u32 Book::GetCbzDeferredDelayMs() const { return 0; }
 
 void Book::InitCbzView(const std::string &, const std::vector<CbzPageEntry> &,
                        bool, CbzArchiveReader *, DjvuDocument *) {}
@@ -64,8 +62,4 @@ void Book::CancelMuPdfIncrementalRender() {}
 u32 Book::GetMuPdfDeferredDelayMs() const { return 0; }
 void Book::DrawCurrentMuPdfView(Text *) {}
 
-#ifndef DSLIBRIS_REAL_CBZ_TEST
-bool Book::PumpDeferredCbzWork(u32) { return false; }
-void Book::CancelCbzDeferredWork() {}
-#endif
 bool Book::PumpDeferredMuPdfWork(u32) { return false; }

@@ -2,7 +2,6 @@
 
 #include "book/page.h"
 #include "formats/mupdf/mupdf_worker.h"
-#include "formats/cbz/cbz_worker.h"
 #include "shared/debug_log.h"
 
 void Book::SuspendFixedLayoutWorkers() {
@@ -10,8 +9,6 @@ void Book::SuspendFixedLayoutWorkers() {
   // and never wait for a decoder here. Resume/close performs the joins.
   if (IsPdf() && mupdf_state && mupdf_state->worker)
     SignalMuPdfWorkerShutdown(mupdf_state);
-  if (IsCbz() && cbz_state)
-    SignalCbzWorkerShutdown(cbz_state);
 }
 
 void Book::ReleaseMuPdfMemoryForSuspend() {
@@ -40,10 +37,11 @@ void Book::ResumeFixedLayoutWorkers() {
              mupdf_state->worker ? "ok" : "null (n/a)", GetFileName() ? GetFileName() : "");
   }
   if (IsCbz()) {
-    DBG_LOGF(GetStatusReporter(), "[APT][RESUME] CBZ worker restart book=%s",
+    // Old SD handles do not survive HOME; the page reloads from a new one.
+    DBG_LOGF(GetStatusReporter(), "[APT][RESUME] CBZ view reset book=%s",
              GetFileName() ? GetFileName() : "");
-    ResetCbzTransientViewState(true);
-    DBG_LOGF(GetStatusReporter(), "[APT][RESUME] CBZ worker restart done book=%s",
+    ResetCbzTransientViewState();
+    DBG_LOGF(GetStatusReporter(), "[APT][RESUME] CBZ view reset done book=%s",
              GetFileName() ? GetFileName() : "");
   }
 }

@@ -337,7 +337,6 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/cbz/cbz_archive.cpp" \
   "$TEST_ROOT/source/formats/cbz/cbz_decode.cpp" \
   "$TEST_ROOT/source/formats/cbz/cbz_view.cpp" \
-  "$TEST_ROOT/source/formats/cbz/cbz_worker.cpp" \
   "$TEST_ROOT/source/formats/djvu/djvu_parser.cpp" \
   "$TEST_ROOT/source/formats/djvu/djvu_document.cpp" \
   "$TEST_ROOT/source/formats/common/pdf_view_utils.cpp" \
