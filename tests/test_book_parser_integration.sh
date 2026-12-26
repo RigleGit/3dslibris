@@ -63,6 +63,8 @@ python3 "$TEST_ROOT/tests/fixtures/generate_image_viewer_books.py" "$TEST_IMAGE_
 export TEST_EPUB_RECOVERY_DIR="$CBZ_TMP/epub"
 export TEST_ODT_READING_DIR="$CBZ_TMP/odt"
 export TEST_DOCX_READING_DIR="$CBZ_TMP/docx"
+export TEST_OPENING_METADATA_DIR="$CBZ_TMP/opening-metadata"
+python3 "$TEST_ROOT/tests/fixtures/generate_opening_metadata.py" "$TEST_OPENING_METADATA_DIR"
 python3 "$TEST_ROOT/tests/fixtures/generate_docx_reading.py" "$TEST_DOCX_READING_DIR"
 export TEST_COVER_READING_DIR="$CBZ_TMP/covers"
 export TEST_INLINE_IMAGE_READING_DIR="$CBZ_TMP/inline-images"

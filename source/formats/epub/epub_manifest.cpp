@@ -385,14 +385,6 @@ void epub_rootfile_start(void *data, const char *el, const char **attr) {
     }
   }
 
-  else if (elem == "dc:title") {
-    d->title.clear();
-  }
-
-  else if (elem == "dc:creator") {
-    d->creator.clear();
-  }
-
   else if (elem == "dc:language") {
     d->language.clear();
   }
@@ -405,7 +397,8 @@ void epub_rootfile_start(void *data, const char *el, const char **attr) {
     d->published.clear();
   }
 
-  else if (elem == "dc:subject") {
+  else if (elem == "dc:title" || elem == "dc:creator" ||
+           elem == "dc:subject") {
     d->subject_current.clear();
   }
 
@@ -442,12 +435,17 @@ void epub_rootfile_end(void *data, const char *el) {
   if (d->ctx.empty())
     return;
 
-  if (!strcmp(el, "dc:subject")) {
-    const std::string subject = Trim(d->subject_current);
-    if (!subject.empty()) {
-      if (!d->subjects.empty())
-        d->subjects += ", ";
-      d->subjects += subject;
+  // As in the library: the first title, every author and every subject.
+  if (!strcmp(el, "dc:title") || !strcmp(el, "dc:creator") ||
+      !strcmp(el, "dc:subject")) {
+    const std::string value = Trim(d->subject_current);
+    std::string &field = !strcmp(el, "dc:title")     ? d->title
+                         : !strcmp(el, "dc:creator") ? d->creator
+                                                     : d->subjects;
+    if (!value.empty() && (&field != &d->title || field.empty())) {
+      if (!field.empty())
+        field += "; ";
+      field += value;
     }
     d->subject_current.clear();
   }
@@ -466,18 +464,14 @@ void epub_rootfile_char(void *data, const XML_Char *txt, int len) {
   if (!ctx)
     return;
 
-  if (*ctx == "dc:title") {
-    d->title.append((char *)txt, len);
-  } else if (*ctx == "dc:creator") {
-    d->creator.append((char *)txt, len);
+  if (*ctx == "dc:title" || *ctx == "dc:creator" || *ctx == "dc:subject") {
+    d->subject_current.append((char *)txt, len);
   } else if (*ctx == "dc:language") {
     d->language.append((char *)txt, len);
   } else if (*ctx == "dc:publisher") {
     d->publisher.append((char *)txt, len);
   } else if (*ctx == "dc:date") {
     d->published.append((char *)txt, len);
-  } else if (*ctx == "dc:subject") {
-    d->subject_current.append((char *)txt, len);
   } else if (*ctx == "dc:description") {
     d->description.append((char *)txt, len);
   }
@@ -814,15 +808,18 @@ void ApplyEpubMetadataOnlyResult(Book *book, epub_data_t &parsedata,
                                  const std::string &folder) {
   if (!book)
     return;
-  if (parsedata.title.length())
-    book->SetTitle(parsedata.title.c_str());
-  if (parsedata.creator.length())
-    book->SetAuthor(parsedata.creator);
+  // What the library indexed is what the book shows.
+  if (!book->metadataIndexed) {
+    if (parsedata.title.length())
+      book->SetTitle(parsedata.title.c_str());
+    if (parsedata.creator.length())
+      book->SetAuthor(parsedata.creator);
+    book->SetSubjects(Trim(parsedata.subjects));
+  }
   book->SetPublisher(Trim(parsedata.publisher));
   book->SetSeries(Trim(parsedata.series));
   book->SetLanguage(Trim(parsedata.language));
   book->SetPublished(Trim(parsedata.published));
-  book->SetSubjects(Trim(parsedata.subjects));
   book->SetDescription(Trim(parsedata.description));
   std::string coverpath;
   if (epub_cover::FindLikelyImagePath(parsedata, folder, coverpath)) {

@@ -277,7 +277,7 @@ reflow_block_cache::Result LegacyLoader::Step() {
       }
     } else if(s.phase==State::Title) {
       std::string title;ok=page_cache_utils::ReadRawString(s.fp,s.header.title_len,&title);
-      if(ok){s.book->SetTitle(title.c_str());s.Advance();}
+      if(ok){if(!s.book->TryLoadMetadataFromCache()) s.book->SetTitle(title.c_str());s.Advance();}
     } else if(s.phase==State::Pages || s.phase==State::Search) {
       if(s.next==s.header.page_count){s.Advance();continue;}
       u16 count=0;ok=fread(&count,1,2,s.fp)==2;
@@ -471,7 +471,7 @@ bool TryLoad(Book *book, const char *book_path,
     return false;
   }
 
-  if (!title.empty())
+  if (!title.empty() && !book->TryLoadMetadataFromCache())
     book->SetTitle(title.c_str());
 
   TocQuality q = TOC_QUALITY_UNKNOWN;

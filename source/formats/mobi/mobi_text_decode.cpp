@@ -2,6 +2,7 @@
     3dslibris - mobi_text_decode.cpp
 */
 
+#include "formats/common/library_metadata.h"
 #include "formats/mobi/mobi_text_decode.h"
 #include "formats/common/cache_memory_utils.h"
 
@@ -475,8 +476,7 @@ bool Session::Step(size_t bytes) {
 
 void ApplyEmbeddedTitle(Book *book, const std::string &raw,
                         const mobi_parser_core::MobiHeaderInfo &header) {
-  if (!book || header.mobi_full_name_len == 0 ||
-      header.mobi_full_name_len >= 2048)
+  if (!book)
     return;
 
   const u8 *data = (const u8 *)raw.data();
@@ -491,8 +491,21 @@ void ApplyEmbeddedTitle(Book *book, const std::string &raw,
 void ApplyEmbeddedTitleFromRecord0(
     Book *book, const u8 *rec0, size_t rec0_len,
     const mobi_parser_core::MobiHeaderInfo &header) {
-  if (!book || !rec0 || rec0_len < 16 || header.mobi_full_name_len == 0 ||
-      header.mobi_full_name_len >= 2048)
+  // What the library indexed is what the book shows.
+  if (!book || !rec0 || rec0_len < 16 || book->metadataIndexed)
+    return;
+
+  book_meta_cache::MetaEntry entry;
+  if (library_metadata::ReadMobiRecord0(rec0, rec0_len, &entry)) {
+    if (!entry.title.empty())
+      book->SetTitle(entry.title.c_str());
+    if (!entry.author.empty())
+      book->SetAuthor(entry.author);
+    return;
+  }
+
+  // A header the library rejects may still have a readable full name.
+  if (header.mobi_full_name_len == 0 || header.mobi_full_name_len >= 2048)
     return;
 
   std::string title_raw;

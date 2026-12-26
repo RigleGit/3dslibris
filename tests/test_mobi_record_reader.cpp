@@ -18,6 +18,7 @@
 
 static std::string g_title;
 void Book::SetTitle(const char *title) { g_title = title ? title : ""; }
+void Book::SetAuthor(const std::string &) {}
 
 namespace {
 std::string ReadAll(const std::string &path) {
@@ -103,8 +104,8 @@ void CheckFile(const std::string &path) {
     test::ExpectEqU("encoding", part.encoding, whole.encoding);
     test::ExpectEqU("trailing", part.trailing_flags, whole.trailing_flags);
     test::ExpectEqU("ncx", part.ncx_index, whole.ncx_index);
-    // SetTitle is stubbed and never touches the object.
-    static char storage[1];
+    // The setters are stubbed; only metadataIndexed (zero) is read.
+    alignas(Book) static char storage[sizeof(Book)];
     Book *book = reinterpret_cast<Book *>(storage);
     g_title.clear();
     mobi_text_decode::ApplyEmbeddedTitle(book, raw, whole);

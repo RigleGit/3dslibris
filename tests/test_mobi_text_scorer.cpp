@@ -8,6 +8,7 @@
 #include <vector>
 
 void Book::SetTitle(const char *) {}
+void Book::SetAuthor(const std::string &) {}
 
 namespace {
 unsigned g_seed = 12345;

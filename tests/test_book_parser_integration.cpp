@@ -4874,6 +4874,87 @@ void TestTocTitleSearchSkipsLayoutTokens() {
   test::ExpectEq("heading with a link is on its page", (int)page, 2);
 }
 
+// Opening a book, also from its page cache, shows what the library shows.
+struct BibliographicCase {
+  const char *file;
+  const char *title, *author, *subjects;
+};
+
+static void ExpectBibliography(Book &book, const BibliographicCase &c,
+                               const std::string &when) {
+  const std::string name = std::string(c.file) + " " + when;
+  test::ExpectStrEq((name + ": title").c_str(), book.GetTitle(), c.title);
+  test::ExpectStrEq((name + ": author").c_str(), book.GetAuthor().c_str(),
+                    c.author);
+  test::ExpectStrEq((name + ": subjects").c_str(), book.GetSubjects().c_str(),
+                    c.subjects);
+}
+
+static void OpenAs(const BibliographicCase &c, const std::string &dir,
+                   bool index, const std::string &when) {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  book.SetFolderName(dir);
+  book.SetFileName(c.file);
+  book.SetTitle(c.file); // the library's placeholder
+  book.format = app_flow_utils::DetectBookFormat(c.file);
+  if (index) {
+    test::ExpectEq((std::string(c.file) + " indexes").c_str(),
+                   book_parser::Index(&book), 0);
+    ExpectBibliography(book, c, when + ", indexed");
+  }
+  test::ExpectEq((std::string(c.file) + " opens").c_str(),
+                 book_parser::Open(&book), 0);
+  test::ExpectGt("opening paginates", (int)book.GetPageCount(), 0);
+  ExpectBibliography(book, c, when);
+  book.Close();
+}
+
+void TestOpeningKeepsLibraryMetadata() {
+  const char *env = getenv("TEST_OPENING_METADATA_DIR");
+  test::ExpectTrue("metadata fixture folder supplied", env != nullptr);
+  const std::string dir = env;
+  char previous[4096];
+  test::ExpectTrue("working directory", getcwd(previous, sizeof(previous)));
+  const BibliographicCase cases[] = {
+      {"two.epub", "First title", "Ann Alpha; Bob Beta",
+       "History; Travel"},
+      {"two.mobi", "Updated title", "Ann Alpha; Bob Beta", ""}};
+  for (int index = 1; index >= 0; --index) {
+    const std::string work = dir + (index ? "/indexed" : "/plain");
+    mkdir(work.c_str(), 0700);
+    test::ExpectEq("isolated SD", chdir(work.c_str()), 0);
+    mkdir("sdmc:", 0700);
+    mkdir("sdmc:/3ds", 0700);
+    mkdir("sdmc:/3ds/3dslibris", 0700);
+    mkdir("sdmc:/3ds/3dslibris/cache", 0700);
+    mkdir("sdmc:/3ds/3dslibris/cache/meta", 0700);
+    mobi_page_cache::SetCacheDirForTest((work + "/mobi").c_str());
+    for (const BibliographicCase &c : cases) {
+      OpenAs(c, dir, index != 0, "first opening");
+      BibliographicCase cached = c;
+      // A MOBI page cache holds no author and opening from it does not read
+      // the book again, so an unindexed one has none until it is indexed.
+      if (!index && std::string(c.file) == "two.mobi")
+        cached.author = "";
+      OpenAs(cached, dir, false, "reopened from the cache");
+      if (index)
+        OpenAs(c, dir, true, "indexed again");
+    }
+  }
+  // Cached before the library ever read the book: the cache holds the file name.
+  fb2_page_cache::SetCacheDirForTest((dir + "/plain/fb2").c_str());
+  const BibliographicCase before = {"late.fb2", "late.fb2", "", ""};
+  const BibliographicCase after = {"late.fb2", "Real title", "", ""};
+  OpenAs(before, dir, false, "first opening");
+  OpenAs(after, dir, true, "indexed afterwards");
+  mobi_page_cache::SetCacheDirForTest(nullptr);
+  fb2_page_cache::SetCacheDirForTest(nullptr);
+  test::ExpectEq("working directory restored", chdir(previous), 0);
+}
+
 int main(int argc, char **argv) {
   if(argc==2) {
     if(std::string(argv[1])=="mobi-lookahead") TestMobiLookaheadEnd();
@@ -4905,6 +4986,7 @@ int main(int argc, char **argv) {
       TestOdtLayout();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
+    else if(std::string(argv[1])=="opening-metadata") TestOpeningKeepsLibraryMetadata();
     else if(std::string(argv[1])=="fb2-notes") TestFb2NoteLinks();
     else if(std::string(argv[1])=="fb2-language") TestFb2LanguageOnFirstOpen();
     else if(std::string(argv[1])=="pre-margins") TestPreWrapKeepsBlockMargins();
@@ -4992,6 +5074,7 @@ int main(int argc, char **argv) {
   TestSecondFb2BodyStartsOnTheFirstScreen();
   TestFb2NoteLinks();
   TestFb2LanguageOnFirstOpen();
+  TestOpeningKeepsLibraryMetadata();
   TestPreWrapKeepsBlockMargins();
   TestEveryWordIsDrawn();
   TestMobiParseCloseCachedReopenAndRecovery();

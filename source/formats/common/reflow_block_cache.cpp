@@ -772,7 +772,9 @@ struct Reader::State {
       book->ReservePageCapacity(header.pages);
       for (unsigned i = 0; i < header.pages; ++i)
         book->AppendPage();
-      book->SetTitle(title.c_str());
+      // The library's title wins over the one cached with the pages.
+      if (!book->TryLoadMetadataFromCache())
+        book->SetTitle(title.c_str());
       book->SetTocConfidence((TocQuality)quality, direct, heuristic,
                              unresolved);
     }

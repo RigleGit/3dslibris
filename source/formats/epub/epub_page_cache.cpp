@@ -165,7 +165,7 @@ struct LoadSession::State {
       std::string title;
       if (!ReadRawString(&r, header.title_len, &title))
         return false;
-      if (!title.empty())
+      if (!title.empty() && !book->TryLoadMetadataFromCache())
         book->SetTitle(title.c_str());
       Advance();
       return true;
