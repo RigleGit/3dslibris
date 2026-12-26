@@ -61,8 +61,12 @@ public:
 
   // Layout metrics
   u8 GetHeight() const { return (u8)pixelsize; }
-  u8 GetAdvance(u32) const { ++advance_calls; return (u8)(pixelsize * 8 / 14); }
-  u8 GetAdvance(u32, u8) const { ++advance_calls; return (u8)(pixelsize * 8 / 14); }
+  // U+00AD (soft hyphen) measures 0, as in the real Text.
+  u8 GetAdvance(u32 c) const {
+    ++advance_calls;
+    return c == 0x00AD ? 0 : (u8)(pixelsize * 8 / 14);
+  }
+  u8 GetAdvance(u32 c, u8) const { return GetAdvance(c); }
   u16 GetBgColor() const { return ((bgcolor.r >> 3) << 11) | ((bgcolor.g >> 2) << 5) | (bgcolor.b >> 3); }
   u8 GetPixelSize() const { return (u8)pixelsize; }
   u32 GetFontRevision() const { return font_revision; }
@@ -73,7 +77,12 @@ public:
   int string_advance_per_byte = 0;
   int GetStringAdvance(const char *s) {
     int n = 0;
-    while (s && s[n]) ++n;
+    for (int i = 0; s && s[i]; ++i) {
+      if ((unsigned char)s[i] == 0xC2 && (unsigned char)s[i + 1] == 0xAD)
+        ++i; // soft hyphen
+      else
+        ++n;
+    }
     return n * string_advance_per_byte;
   }
 
@@ -171,7 +180,7 @@ public:
   void ClearScreen() {}
   void PrintChar(u32 c) { PrintChar(c, TEXT_STYLE_REGULAR); }
   void PrintChar(u32 c, u8 style) {
-    if (!capture_rendered_text) return;
+    if (!capture_rendered_text || c == 0x00AD) return; // never drawn
     if (c >= 32)
       rendered_glyphs.push_back({c, pen_x, pen_y, screen, style, GetAdvance(c), GetHeight(), usefgcolor, fgcolor});
     if (c > 32 && c < 127) {
