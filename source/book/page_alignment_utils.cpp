@@ -1,5 +1,6 @@
 #include "book/page_alignment_utils.h"
 
+#include "book/inline_image_layout.h"
 #include "shared/text_token_constants.h"
 #include "shared/text_token_utils.h"
 
@@ -36,6 +37,16 @@ unsigned char ResolveTextStyle(bool bold, bool italic, bool mono) {
   return kTextStyleRegular;
 }
 
+// Width of the picture whose TEXT_IMAGE_PLAN is at `at`, when it shares the
+// line with text; -1 for a picture on rows of its own.
+int InlinePictureWidth(const uint32_t *buf, size_t length, size_t at) {
+  if (at + 3 >= length)
+    return -1;
+  InlineImageLayoutPlan plan{};
+  DecodeInlineImagePlan(buf + at + 1, 0, &plan);
+  return plan.mode == INLINE_IMAGE_LAYOUT_INLINE ? plan.draw_width : -1;
+}
+
 } // namespace
 
 int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
@@ -45,6 +56,9 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
     return 0;
 
   int line_width = 0;
+  // Space the pen leaves after a picture, counted once something follows it.
+  int picture_gap = 0;
+  bool in_line_picture = false;
   bool scan_bold = bold;
   bool scan_italic = italic;
   bool scan_mono = mono;
@@ -100,7 +114,21 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
     case TEXT_PARAGRAPH_LTR:
     case TEXT_PARAGRAPH_RTL:
       return line_width;
+    case TEXT_IMAGE_PLAN: {
+      const int width = InlinePictureWidth(buf, length, scan);
+      if (width < 0)
+        return line_width;
+      line_width += picture_gap + width;
+      picture_gap =
+          measure(' ', ResolveTextStyle(scan_bold, scan_italic, scan_mono), ctx);
+      in_line_picture = true;
+      continue;
+    }
     case TEXT_IMAGE:
+      if (!in_line_picture)
+        return line_width;
+      in_line_picture = false;
+      continue;
     case TEXT_HR:
     case TEXT_HR_BOUNDS:
       return line_width;
@@ -118,7 +146,9 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
       if (sc < 32)
         return line_width;
       line_width +=
+          picture_gap +
           measure(sc, ResolveTextStyle(scan_bold, scan_italic, scan_mono), ctx);
+      picture_gap = 0;
       break;
     }
   }
@@ -135,6 +165,8 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
 
   int line_width = 0;
   int last_word_end_width = 0;
+  int picture_gap = 0;
+  bool in_line_picture = false;
   bool at_word_boundary = true;
   bool scan_bold = bold;
   bool scan_italic = italic;
@@ -188,7 +220,22 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
     case TEXT_PARAGRAPH_LTR:
     case TEXT_PARAGRAPH_RTL:
       return line_width;
+    case TEXT_IMAGE_PLAN: {
+      const int width = InlinePictureWidth(buf, length, scan);
+      if (width < 0 || line_width + picture_gap + width > available_width)
+        return line_width;
+      line_width += picture_gap + width;
+      picture_gap =
+          measure(' ', ResolveTextStyle(scan_bold, scan_italic, scan_mono), ctx);
+      in_line_picture = true;
+      at_word_boundary = false;
+      continue;
+    }
     case TEXT_IMAGE:
+      if (!in_line_picture)
+        return line_width;
+      in_line_picture = false;
+      continue;
     case TEXT_HR:
     case TEXT_HR_BOUNDS:
       return line_width;
@@ -205,6 +252,8 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
         continue;
       if (sc < 32)
         return line_width;
+      line_width += picture_gap;
+      picture_gap = 0;
       {
         const int glyph_w =
             measure(sc, ResolveTextStyle(scan_bold, scan_italic, scan_mono), ctx);

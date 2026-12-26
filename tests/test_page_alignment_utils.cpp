@@ -1,4 +1,6 @@
 #include "book/page_alignment_utils.h"
+#include "book/inline_image_layout.h"
+#include <vector>
 
 #include "shared/text_token_constants.h"
 #include "test_assert.h"
@@ -69,15 +71,6 @@ void TestColorTokensAreSkippedWithPayload() {
                      buf, sizeof(buf) / sizeof(buf[0]), 0, false, false, false,
                      MeasureGlyph, NULL),
                  3);
-}
-
-void TestIgnoresImagePlanTokenAndPayload() {
-  const uint32_t buf[] = {'A', TEXT_IMAGE_PLAN, 2, 'x', 'y', 'B', '\n'};
-  test::ExpectEq("image-plan token ignored",
-                 page_alignment_utils::MeasureAlignedLineWidth(
-                     buf, sizeof(buf) / sizeof(buf[0]), 0, false, false, false,
-                     MeasureGlyph, NULL),
-                 2);
 }
 
 void TestIgnoresLineStartXTokenAndPayload() {
@@ -335,15 +328,42 @@ void TestHashIsAnOrdinaryGlyph() {
                  4);
 }
 
-void TestIgnoresImagePlanAndScreenBreakTokens() {
-  const uint32_t buf[] = {TEXT_SCREEN_BREAK, 'A', TEXT_IMAGE_PLAN, 'z', 'z', 'z',
+// A picture in the line is part of its width; one on rows of its own ends it.
+void TestLineWidthCountsInlinePictures() {
+  InlineImageLayoutPlan plan{};
+  plan.mode = INLINE_IMAGE_LAYOUT_INLINE;
+  plan.draw_width = 40;
+  uint32_t picture[INLINE_IMAGE_TOKEN_WORDS];
+  EncodeInlineImageTokens(plan, 0, 7, picture);
+  std::vector<uint32_t> buf = {'A'};
+  buf.insert(buf.end(), picture, picture + INLINE_IMAGE_TOKEN_WORDS);
+  const auto measure = [&buf]() {
+    return page_alignment_utils::MeasureAlignedLineWidth(
+        buf.data(), buf.size(), 0, false, false, false, MeasureGlyph, NULL);
+  };
+  const int letter = MeasureGlyph('A', 0, NULL);
+  const int gap = MeasureGlyph(' ', 0, NULL);
+  test::ExpectEq("text then picture", measure(), letter + 40);
+  buf.insert(buf.end(), picture, picture + INLINE_IMAGE_TOKEN_WORDS);
+  buf.push_back('B');
+  test::ExpectEq("two pictures and text", measure(),
+                 letter + 40 + gap + 40 + gap + letter);
+  plan.mode = INLINE_IMAGE_LAYOUT_BAND;
+  EncodeInlineImageTokens(plan, 0, 7, picture);
+  buf.assign(1, 'A');
+  buf.insert(buf.end(), picture, picture + INLINE_IMAGE_TOKEN_WORDS);
+  test::ExpectEq("a band ends the line", measure(), letter);
+}
+
+void TestIgnoresStyleArgumentAndScreenBreakTokens() {
+  const uint32_t buf[] = {TEXT_SCREEN_BREAK, 'A', TEXT_UNDERLINE_STYLE, 'z',
                           'B', TEXT_SCREEN_BREAK, 'C', '\n'};
   const size_t n = sizeof(buf) / sizeof(buf[0]);
-  test::ExpectEq("image plan and screen break are not glyphs",
+  test::ExpectEq("style argument and screen break are not glyphs",
                  page_alignment_utils::MeasureAlignedLineWidth(
                      buf, n, 0, false, false, false, MeasureGlyph, NULL),
                  2);
-  test::ExpectEq("image plan and screen break are not glyphs (visual line)",
+  test::ExpectEq("style argument and screen break are not glyphs (visual line)",
                  page_alignment_utils::MeasureFirstVisualLineWidth(
                      buf, n, 0, false, false, false, 100, MeasureGlyph, NULL),
                  2);
@@ -351,7 +371,8 @@ void TestIgnoresImagePlanAndScreenBreakTokens() {
 
 int main() {
   TestHashIsAnOrdinaryGlyph();
-  TestIgnoresImagePlanAndScreenBreakTokens();
+  TestIgnoresStyleArgumentAndScreenBreakTokens();
+  TestLineWidthCountsInlinePictures();
   TestJustifyScanCountsGapsAndIgnoresTrailingSpace();
   TestJustifyScanSkipsLastLineAndBr();
   TestJustifyScanRejectsUnsafeLines();
@@ -365,7 +386,6 @@ int main() {
   TestTracksStyleChangesWhileMeasuring();
   TestStopsAtBlockTokens();
   TestIgnoresFontSizeTokenAndPayload();
-  TestIgnoresImagePlanTokenAndPayload();
   TestIgnoresLineStartXTokenAndPayload();
   TestVisualLineWidthFitsCompletely();
   TestVisualLineWidthBreaksAtWordBoundary();

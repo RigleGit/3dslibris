@@ -520,6 +520,77 @@ void TestPictureStaysOnTheRowItWasPaginated() {
                  heading_y + rows * (text.GetHeight() + text.linespacing));
 }
 
+// A centred or right-aligned line is placed by everything on it, pictures
+// included, so none leaves the screen and both margins come out as intended.
+void TestAlignedLineCountsItsPictures() {
+  const char *ornament =
+      "iVBORw0KGgoAAAANSUhEUgAAACgAAAAOCAAAAAB4YAGaAAAAEklEQVR42mNwIBIw"
+      "jCocVYgOAP9ijAFMxvfYAAAAAElFTkSuQmCC";
+  const std::string words(20, 'A');
+  struct Case { const char *align, *before; int pictures; const char *after; };
+  const Case cases[] = {{"center", words.c_str(), 1, ""},
+                        {"center", "", 1, words.c_str()},
+                        {"center", "", 2, ""},
+                        {"center", "AAAA", 1, "AAAA"},
+                        {"right", "", 1, words.c_str()},
+                        {"right", words.c_str(), 1, ""}};
+  for (const Case &c : cases) {
+    Text text;
+    text.capture_rendered_text = true;
+    text.SetPixelSize(14);
+    std::vector<u16> top(400 * 400), bottom(400 * 400);
+    text.screentop = top.data();
+    text.screenbottom = bottom.data();
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    test::ExpectTrue("store ornament",
+                     book.StoreFb2InlineImage("ornament", ornament));
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const std::string style =
+        std::string("margin:0;text-align:") + c.align;
+    const char *aligned[] = {"style", style.c_str(), nullptr};
+    const char *image[] = {"src", "#ornament", nullptr};
+    xml::book::start(&parsed, "p", aligned);
+    if (*c.before)
+      xml::book::chardata(&parsed, c.before, (int)strlen(c.before));
+    for (int n = 0; n < c.pictures; ++n) {
+      xml::book::start(&parsed, "img", image);
+      xml::book::end(&parsed, "img");
+    }
+    if (*c.after)
+      xml::book::chardata(&parsed, c.after, (int)strlen(c.after));
+    xml::book::end(&parsed, "p");
+    Page *page = book.AppendPage();
+    page->SetBuffer(parsed.buf, parsed.buflen);
+    page->Draw(&text);
+    int left = 1000, right = 0;
+    for (const Text::RenderedGlyph &g : text.rendered_glyphs)
+      if (g.codepoint == 'A') {
+        left = std::min(left, g.x);
+        right = std::max(right, g.x + g.width);
+      }
+    for (const auto &entry : page->GetRenderedSelectables())
+      if (entry.kind == Page::IMAGE) {
+        left = std::min(left, (int)entry.bounds.x0);
+        right = std::max(right, (int)entry.bounds.x1);
+      }
+    const int screen_right = text.display.width - text.margin.right;
+    test::ExpectTrue("aligned line stays inside its margins",
+                     left >= text.margin.left && right <= screen_right);
+    const int slack = !strcmp(c.align, "right")
+                          ? screen_right - right
+                          : (screen_right - right) - (left - text.margin.left);
+    test::ExpectTrue("aligned line is placed by its whole width",
+                     slack >= -1 && slack <= 1);
+  }
+}
+
 void TestReadingGeometryParserBoundaries() {
   for (unsigned char orientation : {0, 1, 2}) {
     for (int reading_screen = 0; reading_screen < 2; ++reading_screen) {
@@ -5298,6 +5369,7 @@ int main(int argc, char **argv) {
   TestDocxBlocks();
   TestDocxPackageParts();
   TestPictureStaysOnTheRowItWasPaginated();
+  TestAlignedLineCountsItsPictures();
   TestDocxPictureSizes();
   TestDocxTables();
   TestDocxPageBreaks();

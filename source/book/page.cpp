@@ -387,7 +387,7 @@ struct Page::DrawState {
   void DrawInlineImage();
   void AlignGlyph();
   void PrepareJustifiedLine();
-  int MeasureAlignedWidth();
+  int MeasureAlignedWidth(size_t offset);
   void DrawGlyph(u32 c);
   void ResolvePublisherColors();
   void DrawHighlights();
@@ -850,10 +850,12 @@ void Page::DrawState::DrawInlineImage() {
         (!ts->linebegan || line_alignment_pending) &&
         (paragraph_align == book_xml_css_style_utils::TextAlign::Center ||
          paragraph_align == book_xml_css_style_utils::TextAlign::Right)) {
+      // The picture starts its line: place the whole line, from its plan.
+      const int line_width =
+          MeasureAlignedWidth((size_t)image_token - 4);
       ts->SetPen((u16)page_alignment_utils::ComputeAlignedLineStartX(
                      ts->margin.left, ts->margin.right, ts->GetPenX(),
-                     ts->LogicalWidth(), image_plan.draw_width,
-                     (int)paragraph_align),
+                     ts->LogicalWidth(), line_width, (int)paragraph_align),
                  ts->GetPenY());
     }
 
@@ -930,11 +932,11 @@ void Page::DrawState::DrawInlineImage() {
   }
 }
 
-int Page::DrawState::MeasureAlignedWidth() {
+// Width of the line from `offset`, its first glyph or picture, to its end.
+int Page::DrawState::MeasureAlignedWidth(size_t offset) {
   AlignedLineWidthCache &cache = aligned_line_width_cache;
   const unsigned int revision = book ? book->GetLayoutRevision() : 0;
   cache.Prepare(page_owner, ts, revision);
-  const size_t offset = (size_t)(i - 1);
   const u8 pixel_size = ts->GetPixelSize();
   const u8 style = (ts->bold ? 1 : 0) | (ts->italic ? 2 : 0) | (mono ? 4 : 0);
   for (size_t entry = 0; entry < cache.count; ++entry) {
@@ -1038,7 +1040,7 @@ void Page::DrawState::AlignGlyph() {
   } else if ((!ts->linebegan || line_alignment_pending) &&
              (paragraph_align == book_xml_css_style_utils::TextAlign::Center ||
               paragraph_align == book_xml_css_style_utils::TextAlign::Right)) {
-    const int line_width = MeasureAlignedWidth();
+    const int line_width = MeasureAlignedWidth((size_t)(i - 1));
     ts->SetPen((u16)page_alignment_utils::ComputeAlignedLineStartX(
                    ts->margin.left, ts->margin.right, ts->GetPenX(),
                    ts->LogicalWidth(), line_width,
