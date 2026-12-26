@@ -48,6 +48,10 @@ private:
   uint64_t cache_top_ms_ = 0;
   uint64_t cache_page_started_ms_ = 0;
   void ReportPageCacheError();
+  // Drops a failed opening; unless it was cancelled, its error stays on screen
+  // until B or START. Returns `err`.
+  unsigned char FailOpen(Book *book, unsigned int session_id,
+                         unsigned char err, const char *reason);
   bool AdvanceCachePreparation(const FrameInput &input);
   void DrawImageViewer();
   bool LoadImageViewer(int zoom);

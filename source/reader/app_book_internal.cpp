@@ -333,13 +333,7 @@ u8 OpenSelectedBook(App *app, unsigned int session_id) {
   if (int err = book_parser::Open(selected)) {
     DBG_LOGF(app, "BOOK open fail session=%u rc=%d book=%s", session_id, err,
              SafeBookName(selected));
-    if (const char *desc = DescribeBookOpenError(err)) {
-      app->PrintStatus(desc);
-    } else {
-      char msg[64];
-      snprintf(msg, sizeof(msg), "error (%d)", err);
-      app->PrintStatus(msg);
-    }
+    app->PrintStatus(BookOpenErrorText(err).c_str());
     return (u8)err;
   }
   DBG_LOGF(app, "BOOK open success session=%u book=%s", session_id,

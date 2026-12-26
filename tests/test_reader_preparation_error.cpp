@@ -1,3 +1,5 @@
+#include "formats/common/book_error.h"
+
 #include <cassert>
 #include <cstdint>
 #include <memory>
@@ -7,6 +9,7 @@
 #include <cstdlib>
 
 typedef uint64_t u64;
+typedef uint8_t u8;
 static u64 osGetTime() {
   return 1000;
 }
@@ -131,6 +134,10 @@ static void DrawOpeningSplashImpl(App *app, unsigned, unsigned,
                                   const char *label, bool = true) {
   app->displays.push_back(label);
 }
+static unsigned failed_closes = 0;
+static void CloseFailedOpenBook(App *, Book *, unsigned, const char *) {
+  ++failed_closes;
+}
 struct ReaderController {
   App &app_;
   std::unique_ptr<ReflowPreparation> preparation_{
@@ -141,11 +148,13 @@ struct ReaderController {
   u64 cache_top_ms_ = 0;
   ReaderController(App &app, Book &book) : app_(app), cache_preparing_(&book) {}
   bool AdvanceCachePreparation(const FrameInput &);
+  u8 FailOpen(Book *, unsigned, u8, const char *);
   void OpenBook() {
     std::abort();
   }
 };
 #include "back_to_library.inc"
+#include "fail_open.inc"
 #include "preparation_error_owner.inc"
 
 int main() {
@@ -217,6 +226,34 @@ int main() {
              app.resets == 1);
       assert(!reader.cache_preparing_ && !reader.preparation_);
     }
+  }
+  // Formats opened in one go (ODT, TXT, PDF, comics) show their error too, and
+  // wait for B/START; a cancelled opening goes straight back.
+  for (u8 err : {BOOK_ERR_CORRUPT, (u8)1, BOOK_ERR_CANCELLED}) {
+    failed_closes = 0;
+    App app;
+    Book book;
+    ReaderController reader(app, book);
+    reader.preparation_.reset();
+    reader.cache_preparing_ = nullptr;
+    app.mode = AppMode::Browser;
+    app.current = &book;
+    assert(reader.FailOpen(&book, 7, err, "test") == err);
+    assert(failed_closes == 1 && !app.current);
+    if (err == BOOK_ERR_CANCELLED) {
+      assert(app.mode == AppMode::Browser && app.displays.empty());
+      continue;
+    }
+    assert(app.mode == AppMode::Opening);
+    assert(app.displays.back() == (err == BOOK_ERR_CORRUPT
+                                       ? "error: corrupt or empty book; B: back"
+                                       : "error (1); B: back"));
+    assert(reader.AdvanceCachePreparation({}));
+    assert(app.mode == AppMode::Opening);
+    FrameInput back;
+    back.keys_down = 1;
+    assert(reader.AdvanceCachePreparation(back));
+    assert(app.mode == AppMode::Browser && app.browser_dirty);
   }
   puts("PASS: opening errors release resources, stay visible and wait for "
        "B/START");

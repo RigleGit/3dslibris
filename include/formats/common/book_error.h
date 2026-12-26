@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <string>
 
 static const uint8_t BOOK_ERR_UNSUPPORTED = 247;
 static const uint8_t BOOK_ERR_PASSWORD = 248;
@@ -37,4 +38,10 @@ inline const char *DescribeBookOpenError(int err) {
   default:
     return 0;
   }
+}
+
+// The same, with the number when there is no text for it.
+inline std::string BookOpenErrorText(int err) {
+  const char *text = DescribeBookOpenError(err);
+  return text ? text : "error (" + std::to_string(err) + ")";
 }

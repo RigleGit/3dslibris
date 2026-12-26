@@ -69,6 +69,21 @@ static void ApplyEffectiveTextLayoutSettings(App *app, Book *book) {
 
 } // namespace
 
+u8 ReaderController::FailOpen(Book *book, unsigned int session_id, u8 err,
+                              const char *reason) {
+  AbandonOpen(&app_, book, session_id, reason);
+  if (err == BOOK_ERR_CANCELLED)
+    return err;
+  // Same screen and keys as a failed preparation (AdvanceCachePreparation).
+  cache_label_ = BookOpenErrorText(err) + "; B: back";
+  preparation_.reset();
+  cache_preparing_ = book;
+  cache_draw_ms_ = 0;
+  app_.SetMode(AppMode::Opening);
+  DrawOpeningSplashImpl(&app_, 0, 0, cache_label_.c_str());
+  return err;
+}
+
 u8 ReaderController::OpenBook()
 {
   sd_space_monitor::Dismiss();
@@ -195,9 +210,8 @@ u8 ReaderController::OpenBook()
   if (u8 err = OpenSelectedBook(&app_, session_id))
   {
     boot_trace::Boot("open book sync parse failed");
-    AbandonOpen(&app_, selected_book, session_id,
-                err == BOOK_ERR_CANCELLED ? "cancelled" : "sync-open-failed");
-    return err;
+    return FailOpen(selected_book, session_id, err,
+                    err == BOOK_ERR_CANCELLED ? "cancelled" : "sync-open-failed");
   }
   boot_trace::Boot("open book sync parse done");
   if (app_.ShouldAbortWork() || selected_book->IsOpenAbortRequested())
@@ -221,8 +235,7 @@ u8 ReaderController::OpenBook()
   {
     boot_trace::Boot("open book pages zero");
     app_.PrintStatus("error: book has no parsed pages");
-    AbandonOpen(&app_, bookcurrent_, session_id, "pages-zero");
-    return 253;
+    return FailOpen(bookcurrent_, session_id, BOOK_ERR_CORRUPT, "pages-zero");
   }
 
   // Keep the reader roughly in the same part of the book after repagination.
