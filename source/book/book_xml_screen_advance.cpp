@@ -49,6 +49,30 @@ static void LinefeedRLocal(parsedata_t *p, const char *tag,
   book_xml_screen_advance::Linefeed(p);
 }
 
+// Height of the first row of the screen just opened. Page::Draw places the pen
+// of a page before it reads the page's first token, so with the size of the
+// book, even when the page opens inside smaller or larger letters. The second
+// screen starts with the letters in use.
+static int FirstRowHeight(const parsedata_t *p, int lineheight) {
+  if (p->screen != 0)
+    return lineheight;
+  for (u8 i = 0; i < p->stacksize; ++i) {
+    const ElementState &e = p->elements[i];
+    const u8 book_size = e.font_size_restore ? e.font_size_restore
+                         : e.heading_font_size_emitted
+                             ? e.heading_saved_font_size
+                             : 0;
+    if (!book_size)
+      continue;
+    const u8 size = p->ts->GetPixelSize();
+    p->ts->SetPixelSize(book_size);
+    const int height = p->ts->GetHeight();
+    p->ts->SetPixelSize(size);
+    return height;
+  }
+  return lineheight;
+}
+
 static int CountRenderableLineSlots(int pen_y, int max_height,
                                     int bottom_margin, int line_step) {
   if (line_step <= 0)
@@ -225,7 +249,7 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
   }
 
   p->pen.x = ts->margin.left;
-  p->pen.y = ts->margin.top + lineheight;
+  p->pen.y = ts->margin.top + FirstRowHeight(p, lineheight);
   p->linebegan = false;
   p->current_screen_has_drawable_content = false;
   // Pending spacing accumulated before the overflow is no longer relevant;
@@ -260,7 +284,7 @@ void AdvanceParsedScreen(parsedata_t *p) {
 
   p->current_screen_has_drawable_content = false;
   p->pen.x = ts->margin.left;
-  p->pen.y = ts->margin.top + ts->GetHeight();
+  p->pen.y = ts->margin.top + FirstRowHeight(p, ts->GetHeight());
   p->linebegan = false;
 }
 
@@ -339,7 +363,7 @@ bool HoldPageForSpreadBreak(parsedata_t *p, bool barrier) {
   book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
   ClearPendingBlockSpacing(p);
   p->pen.x = p->ts->margin.left;
-  p->pen.y = p->ts->margin.top + p->ts->GetHeight();
+  p->pen.y = p->ts->margin.top + FirstRowHeight(p, p->ts->GetHeight());
   p->linebegan = false;
   p->current_screen_has_drawable_content = false;
   return true;

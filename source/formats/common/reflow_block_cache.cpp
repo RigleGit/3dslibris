@@ -37,7 +37,9 @@ unsigned Version(Format f) {
   // across pages are laid out differently.
   // MOBI 34, FB2 6, EPUB 32: rows of monospace text count their drawn height.
   // FB2 6 also opens the notes body on the first screen of its page.
-  return f == Mobi ? 34 : f == Fb2 ? 6 : 32;
+  // MOBI 35, FB2 7, EPUB 33: pages that open inside smaller or larger letters
+  // count their first row, and place a picture there, as drawing does.
+  return f == Mobi ? 35 : f == Fb2 ? 7 : 33;
 }
 namespace {
 struct Resource {

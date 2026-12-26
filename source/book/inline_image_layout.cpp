@@ -43,9 +43,11 @@ static void FitWithinBoxNoUpscale(int src_w, int src_h, int max_w, int max_h,
   *out_h = draw_h;
 }
 
+// True while the pen is on the first row. The row was placed with the letters
+// in use when the screen opened, which may not be the current ones.
 static bool IsAtScreenStart(const InlineImageLayoutRequest &req) {
   return !req.line_began && req.pen_x == req.margin_left &&
-         req.pen_y == (req.margin_top + req.line_height);
+         req.pen_y < req.margin_top + 2 * req.line_height;
 }
 
 static void FillPageMode(const InlineImageLayoutRequest &req,

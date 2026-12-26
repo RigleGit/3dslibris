@@ -108,6 +108,27 @@ def generate(folder):
             for name, data in images.items():
                 archive.writestr('OEBPS/' + name,
                                  width_image if name == 'tiny.png' else data)
+    # Small portrait icons in a list with smaller letters: some pages open with
+    # an icon while the letters are not at the size of the book.
+    icon = png(48, 82, b''.join(b'\0' + bytes((0, 0, 255, 255)) * 48
+                                for _ in range(82)))
+    items = ''.join('<li class="small">Entry number %d <img src="tiny.png"/></li>' % i +
+                    '<li class="small">plain entry</li>' * (i % 7 * 6)
+                    for i in range(30))
+    with zipfile.ZipFile(folder / 'icon-list.epub', 'w',
+                         compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('mimetype', 'application/epub+zip',
+                         compress_type=zipfile.ZIP_STORED)
+        archive.writestr('META-INF/container.xml', container)
+        archive.writestr('OEBPS/content.opf', package)
+        archive.writestr('OEBPS/nav.xhtml', nav)
+        archive.writestr('OEBPS/book.xhtml',
+                         '<html xmlns="http://www.w3.org/1999/xhtml"><head><style>'
+                         '.small{font-size:0.9em}</style></head><body><p>' +
+                         'Introduction to the list of entries. ' * 5 + '</p><ol>' +
+                         items + '</ol></body></html>')
+        for name, data in images.items():
+            archive.writestr('OEBPS/' + name, icon if name == 'tiny.png' else data)
     mobile = document
     for index,name in enumerate(images,1): mobile = mobile.replace('src="'+name+'"','recindex="%d"' % index)
     (folder/'images.mobi').write_bytes(mobi(mobile,images))
