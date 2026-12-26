@@ -382,8 +382,9 @@ struct Page::DrawState {
   void BeginDrawing();
   void DrawTokens();
   void DrawNewLine();
+  void MovePenToNextRow();
   void DrawScreenBreak();
-  bool DrawInlineImage();
+  void DrawInlineImage();
   void AlignGlyph();
   void PrepareJustifiedLine();
   int MeasureAlignedWidth();
@@ -391,8 +392,7 @@ struct Page::DrawState {
   void ResolvePublisherColors();
   void DrawHighlights();
   void DrawDecorations(int glyph_x0, int glyph_x1);
-  bool AdvanceToNextScreen();
-  text_render_layout_utils::ReadingScreenMetrics CurrentReadingMetrics() const;
+  void AdvanceToNextScreen();
   void AppendRenderChar(u32 cp);
   void FlushRenderLine(const char *event);
   void TraceFooter();
@@ -438,13 +438,6 @@ void Page::DrawState::BeginDrawing() {
     ts->ClearScreen();
   }
   ts->SetScreen(first_screen);
-}
-
-text_render_layout_utils::ReadingScreenMetrics
-Page::DrawState::CurrentReadingMetrics() const {
-  return text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-      orientation, on_first_screen ? 0 : 1, leftBottomMargin,
-      rightBottomMargin);
 }
 
 void Page::DrawState::AppendRenderChar(u32 cp) {
@@ -515,7 +508,7 @@ void Page::DrawState::TraceFooter() {
 #endif
 }
 
-bool Page::DrawState::AdvanceToNextScreen() {
+void Page::DrawState::AdvanceToNextScreen() {
   FlushRenderLine("advance-screen-before");
   if (ts->GetScreen() == first_screen) {
 #ifdef OFFSCREEN
@@ -548,9 +541,7 @@ bool Page::DrawState::AdvanceToNextScreen() {
         on_first_screen ? 0 : 1, (int)ts->GetPenX(), (int)ts->GetPenY(),
         ts->margin.bottom);
 #endif
-    return true;
   }
-  return false;
 }
 
 void Page::DrawState::DrawTokens() {
@@ -755,12 +746,7 @@ void Page::DrawState::DrawTokens() {
                              ts->GetPenY() - std::max(1, ts->GetHeight() / 3));
       ts->ClearTextColorOverride();
       ts->FillRect(x0, y, x1, y + 1, ts->GetFgColor());
-      if (!ts->PrintNewLine()) {
-        // Screen 0 is full; advance to screen 1 so that any content the
-        // parser placed there is actually rendered, rather than stopping here.
-        if (!AdvanceToNextScreen())
-          break;
-      }
+      MovePenToNextRow();
       ts->linebegan = false;
     } else if (c == TEXT_HR_BOUNDS) {
       i++;
@@ -771,10 +757,7 @@ void Page::DrawState::DrawTokens() {
                              ts->GetPenY() - std::max(1, ts->GetHeight() / 3));
       ts->ClearTextColorOverride();
       ts->FillRect(x0, y, x1, y + 1, ts->GetFgColor());
-      if (!ts->PrintNewLine()) {
-        if (!AdvanceToNextScreen())
-          break;
-      }
+      MovePenToNextRow();
       ts->linebegan = false;
     } else if (c == TEXT_IMAGE_CONTEXT_DEFAULT) {
       i++;
@@ -786,8 +769,7 @@ void Page::DrawState::DrawTokens() {
       i++;
       next_image_context = INLINE_IMAGE_CONTEXT_FIGURE_WITH_CAPTION;
     } else if (c == TEXT_IMAGE) {
-      if (!DrawInlineImage())
-        break;
+      DrawInlineImage();
     } else {
       DrawGlyph(c);
     }
@@ -816,6 +798,10 @@ void Page::DrawState::DrawNewLine() {
                  "Page::Draw: row at y=%d does not fit its screen (token %u "
                  "of %u)",
                  (int)ts->GetPenY(), (unsigned)i, (unsigned)length);
+  MovePenToNextRow();
+}
+
+void Page::DrawState::MovePenToNextRow() {
   ts->SetPen(ts->margin.left,
              (u16)(ts->GetPenY() + ts->GetHeight() + ts->linespacing));
 }
@@ -848,17 +834,17 @@ void Page::DrawState::DrawScreenBreak() {
       }
     }
   } else if (ts->linebegan)
-    ts->PrintNewLine();
+    MovePenToNextRow();
 }
 
-bool Page::DrawState::DrawInlineImage() {
+void Page::DrawState::DrawInlineImage() {
   if (i + 1 < length) {
     const u32 image_token = i;
     u16 image_id = (u16)buf[i + 1];
     i += 2;
 
     InlineImageLayoutPlan image_plan{};
-    int current_screen = on_first_screen ? 0 : 1;
+    const int current_screen = on_first_screen ? 0 : 1;
     const InlineImageContext image_context = next_image_context;
     const int image_author_width = next_image_author_width;
     // linebegan stays set across newlines here but not in the paginator: the
@@ -872,16 +858,9 @@ bool Page::DrawState::DrawInlineImage() {
     next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
     next_image_author_width = 0;
 
-    if (image_plan.advance_before) {
-      if (!AdvanceToNextScreen()) {
-        return false;
-      }
-      current_screen = on_first_screen ? 0 : 1;
-    }
+    // The paginator has already marked any screen change around the picture.
     if (image_plan.line_break_before && ts->linebegan) {
-      if (!ts->PrintNewLine()) {
-        return false;
-      }
+      MovePenToNextRow();
       ts->linebegan = false;
     }
 
@@ -949,7 +928,6 @@ bool Page::DrawState::DrawInlineImage() {
       rendered_selectables_.push_back(entry);
     }
 
-    bool stop_page_draw = false;
     switch (image_plan.mode) {
     case INLINE_IMAGE_LAYOUT_INLINE:
       line_alignment_pending = false;
@@ -963,29 +941,13 @@ bool Page::DrawState::DrawInlineImage() {
       ts->SetPen(ts->margin.left,
                  ts->GetPenY() + image_plan.vertical_space_after_draw);
       ts->linebegan = false;
-      {
-        const text_render_layout_utils::ReadingScreenMetrics metrics =
-            CurrentReadingMetrics();
-        if (text_render_layout_utils::ShouldAdvanceAfterBandImage(
-                ts->GetPenY(), metrics.max_height,
-                metrics.bottom_margin)) {
-          if (!AdvanceToNextScreen()) {
-            stop_page_draw = true;
-          }
-        }
-      }
       break;
 
     case INLINE_IMAGE_LAYOUT_PAGE:
     default:
-      if (!AdvanceToNextScreen()) {
-        stop_page_draw = true;
-      }
       ts->linebegan = false;
       break;
     }
-    if (stop_page_draw)
-      return false;
 #if defined(DSLIBRIS_DEBUG) && PAGE_RENDER_TRACE
     DBG_LOGF_CAT(
         ts->GetReporter(), DBG_LEVEL_DEBUG, DBG_CAT_EPUB,
@@ -1003,7 +965,6 @@ bool Page::DrawState::DrawInlineImage() {
     next_image_align = 0;
     next_image_author_width = 0;
   }
-  return true;
 }
 
 int Page::DrawState::MeasureAlignedWidth() {
