@@ -1090,6 +1090,79 @@ void TestOptionalCacheAllocationFailureKeepsReading() {
   ExpectTrue("allocation failure left no cache artifact", rmdir(cache_dir) == 0);
 }
 
+// A book whose last document has nothing visible (a back cover with images
+// turned off, a blank closing page) must still get a usable page cache.
+void TestEmptyLastDocumentKeepsCacheUsable() {
+  const char *fixture = getenv("TEST_EPUB_EMPTY_LAST_PATH");
+  ExpectTrue("empty last document fixture supplied", fixture != nullptr);
+  const std::string path(fixture);
+  const size_t slash = path.find_last_of('/');
+  char dir[] = "/tmp/3dslibris-empty-last-XXXXXX";
+  ExpectTrue("empty last document cache directory", mkdtemp(dir) != nullptr);
+  epub_page_cache::SetCacheDirForTest(dir);
+  epub_relayout_memo::Clear();
+  Book *book = MakeEpubBook(path.substr(0, slash).c_str(),
+                            path.substr(slash + 1).c_str());
+  const size_t window = 512 * 1024;
+  epub_parser::Preparation prep;
+
+  // Short book: opening it again must read the cache, not paginate again.
+  epub_parser::SetPageReleaseThresholdForTest(0);
+  ExpectTrue("empty last document: first open begins", prep.Begin(book, path));
+  while (prep.Step() == epub_parser::Preparation::Pending) {
+  }
+  ExpectTrue("empty last document: first open completes",
+             prep.GetResult() == epub_parser::Preparation::Complete);
+  const int pages = book->GetPageCount();
+  ExpectGt("empty last document: book has pages", pages, 3);
+  int chapters_past_end = 0;
+  for (const auto &chapter : book->GetChapters())
+    chapters_past_end += chapter.page >= pages;
+  book->Close();
+  epub_relayout_memo::Clear();
+  bool paginated_again = false;
+  ExpectTrue("empty last document: second open begins", prep.Begin(book, path));
+  while (prep.Step() == epub_parser::Preparation::Pending)
+    paginated_again |=
+        std::string(prep.Label()) == "saving cache... B: cancel";
+  const bool second_complete =
+      prep.GetResult() == epub_parser::Preparation::Complete &&
+      book->GetPageCount() == pages;
+  book->Close();
+  const std::string cache_file = CacheFilePath(dir);
+  remove(cache_file.c_str());
+  epub_relayout_memo::Clear();
+
+  // Long book: written pages are released, so the cache is the only copy.
+  epub_parser::SetPageReleaseThresholdForTest(1);
+  ExpectTrue("empty last document: long open begins",
+             prep.Begin(book, path, window));
+  while (prep.Step() == epub_parser::Preparation::Pending) {
+  }
+  epub_parser::SetPageReleaseThresholdForTest(0);
+  const bool long_complete =
+      prep.GetResult() == epub_parser::Preparation::Complete &&
+      book->GetPageCount() == pages;
+  fprintf(stderr,
+          "empty last document: pages=%d chapters_past_end=%d "
+          "second_open_ok=%d paginated_again=%d long_open_ok=%d result=%d\n",
+          pages, chapters_past_end, second_complete, paginated_again,
+          long_complete, (int)prep.GetResult());
+  book->Close();
+  delete book;
+  remove(cache_file.c_str());
+  epub_page_cache::SetCacheDirForTest(nullptr);
+  epub_relayout_memo::Clear();
+  rmdir(dir);
+
+  ExpectTrue("empty last document: chapters point to existing pages",
+             chapters_past_end == 0);
+  ExpectTrue("empty last document: second open works", second_complete);
+  ExpectFalse("empty last document: second open reuses the cache",
+              paginated_again);
+  ExpectTrue("empty last document: long book opens", long_complete);
+}
+
 } // namespace
 
 // H4: a relayout cancelled after it took the retained results must hand them
@@ -1607,6 +1680,7 @@ int main() {
   TestEpubPageCacheRoundtrip();
   TestEpubPageCacheHeaderValidation();
   TestEpubStreamCommitAndAbort();
+  TestEmptyLastDocumentKeepsCacheUsable();
 
   fprintf(stderr, "Results: %d/%d passed, %d failed\n", g_pass, g_pass + g_fail,
           g_fail);

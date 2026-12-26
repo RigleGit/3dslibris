@@ -239,6 +239,25 @@ with zipfile.ZipFile(sys.argv[3]) as generated:
     assert generated.testzip() is None
 PYFIXTURE
 
+export TEST_EPUB_EMPTY_LAST_PATH="$TEST_OUTDIR/empty-last-document.epub"
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_EMPTY_LAST_PATH" <<'PYEMPTY'
+import sys
+import zipfile
+
+# A normal chapter that fills several pages, then a listed document without
+# any visible content.
+with zipfile.ZipFile(sys.argv[1]) as original:
+    files = {name: original.read(name) for name in original.namelist()}
+head = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>%s</title></head><body>'
+paragraph = '<p>' + 'Words that fill the pages of the chapter. ' * 20 + '</p>'
+files['OEBPS/chapter1.xhtml'] = (
+    head % 'Chapter' + '<h1>Chapter</h1>' + paragraph * 30 + '</body></html>').encode()
+files['OEBPS/chapter2.xhtml'] = (head % 'Back cover' + '<div></div></body></html>').encode()
+with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
+    for name, contents in files.items():
+        generated.writestr(name, contents)
+PYEMPTY
+
 export TEST_EPUB_UNCLOSED_PATH="$TEST_OUTDIR/unclosed-tags.epub"
 python3 - "$TEST_EPUB_UNCLOSED_PATH" <<'PYUNCLOSED'
 import sys

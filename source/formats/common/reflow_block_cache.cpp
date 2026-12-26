@@ -294,8 +294,15 @@ struct Writer::State {
     w.Put<uint16_t>(book->GetTocDirectCount());
     w.Put<uint16_t>(book->GetTocHeuristicCount());
     w.Put<uint16_t>(book->GetTocUnresolvedCount());
-    w.Put<uint32_t>(book->GetChapters().size());
+    // The reader rejects the whole index if a chapter has no page.
+    unsigned chapters = 0;
+    for (const auto &c : book->GetChapters())
+      if (c.page < refs.size())
+        ++chapters;
+    w.Put<uint32_t>(chapters);
     for (const auto &c : book->GetChapters()) {
+      if (c.page >= refs.size())
+        continue;
       w.Put<uint16_t>(c.page);
       w.Put<uint8_t>(c.level);
       w.String(c.title, 2048, true);

@@ -95,6 +95,22 @@ static bool ResolveTocProxyTarget(
   return true;
 }
 
+// A document with nothing visible starts at the page that follows it. When it
+// closes the book that page does not exist, so its entries go to the last one.
+static void ClampChaptersToLastPage(Book *book) {
+  const u16 pages = book->GetPageCount();
+  bool past_end = false;
+  for (const auto &chapter : book->GetChapters())
+    past_end |= chapter.page >= pages;
+  if (!past_end || pages == 0)
+    return;
+  const std::vector<ChapterEntry> chapters = book->GetChapters();
+  book->ClearChapters();
+  for (const auto &chapter : chapters)
+    book->AddChapter(chapter.page < pages ? chapter.page : (u16)(pages - 1),
+                     chapter.title, chapter.level);
+}
+
 void ResolveEpubTocFromPackageData(
     unzFile uf, Book *book, epub_data_t &parsedata, const std::string &folder,
     const std::map<std::string, u16> &page_start_by_href,
@@ -102,6 +118,7 @@ void ResolveEpubTocFromPackageData(
   if (!epub_limits::kEnableRealTocResolve) {
     if (reporter)
       DBG_LOG(reporter, "EPUB: TOC resolve skipped (safe mode)");
+    ClampChaptersToLastPage(book);
     return;
   }
 
@@ -192,6 +209,7 @@ void ResolveEpubTocFromPackageData(
                                   5);
     }
   }
+  ClampChaptersToLastPage(book);
 
   if (reporter) {
     char msg[96];
@@ -600,6 +618,7 @@ int epub_resolve_toc(Book *book, std::string filepath) {
   for (size_t i = 0; i < resolved.size(); i++) {
     book->AddChapter(resolved[i].page, resolved[i].title, resolved[i].level);
   }
+  ClampChaptersToLastPage(book);
   if (reporter)
     LogResolvedChapterSamples(reporter, "TOC resolved chapters", resolved, 6);
 
