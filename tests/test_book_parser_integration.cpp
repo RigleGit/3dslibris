@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <cassert>
 #include <fstream>
+#include <ftw.h>
 #include <dirent.h>
 #include <cstdio>
 #include <cstdlib>
@@ -1362,8 +1363,7 @@ struct LayoutRun {
 // Host tests read the patterns where the console's SD card has them. Removed
 // again, with the folders this made, when the test ends.
 struct TestHyphenationPatterns {
-  TestHyphenationPatterns() {
-    mkdir("sdmc:", 0700);
+  TestHyphenationPatterns() : made(mkdir("sdmc:", 0700) == 0) {
     mkdir("sdmc:/3ds", 0700);
     mkdir("sdmc:/3ds/3dslibris", 0700);
     mkdir("sdmc:/3ds/3dslibris/hyph", 0700);
@@ -1375,12 +1375,13 @@ struct TestHyphenationPatterns {
     out << in.rdbuf();
   }
   ~TestHyphenationPatterns() {
-    unlink("sdmc:/3ds/3dslibris/hyph/es.hyb");
-    rmdir("sdmc:/3ds/3dslibris/hyph");
-    rmdir("sdmc:/3ds/3dslibris");
-    rmdir("sdmc:/3ds");
-    rmdir("sdmc:");
+    if (made)
+      nftw("sdmc:", Remove, 8, FTW_DEPTH | FTW_PHYS); // with the caches in it
   }
+  static int Remove(const char *path, const struct stat *, int, struct FTW *) {
+    return remove(path);
+  }
+  bool made;
 };
 
 void TestDocxAlignment() {
