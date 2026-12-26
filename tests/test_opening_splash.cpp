@@ -122,6 +122,7 @@ struct App {
   void SetHandedness(u8 value);
   void ShowCurrentBookView();
   void RequestStatusRedraw() {}
+  void SetMode(AppMode mode) { nav_.mode = mode; }
   Book *GetSelectedBook() {
     return &book;
   }

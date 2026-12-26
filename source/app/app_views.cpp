@@ -36,7 +36,7 @@ namespace
 void App::ShowFontView(AppMode app_font_mode)
 {
   ApplyRenderOrientation(portrait_orientation);
-  nav_.mode = AppMode::PrefsFont;
+  SetMode(AppMode::PrefsFont);
   ts->SetScreen(ts->screenright);
   ts->MarkScreenDirty(ts->screenright);
 #ifdef DSLIBRIS_DEBUG
@@ -84,7 +84,7 @@ void App::ShowLibraryView()
   ts->linespacing = reader_layout.line_spacing;
   ResetBrowserMarquee();
   ResetPageRepeat();
-  nav_.mode = AppMode::Browser;
+  SetMode(AppMode::Browser);
   ts->SetScreen(ts->screenright);
   ts->MarkAllScreensDirty();
   nav_.browser.wait_input_release = true;
@@ -145,7 +145,7 @@ bool App::BookNeedsRelayout(Book *book) const
 void App::ShowBookmarksView()
 {
   ApplyRenderOrientation(portrait_orientation);
-  nav_.mode = AppMode::Bookmarks;
+  SetMode(AppMode::Bookmarks);
   ts->SetScreen(ts->screenright);
   bookmarkmenu->Init();
 }
@@ -203,7 +203,7 @@ void App::ShowChaptersView()
     ShowSettingsView(true);
     return;
   }
-  nav_.mode = AppMode::Chapters;
+  SetMode(AppMode::Chapters);
   ts->SetScreen(ts->screenright);
   ts->MarkScreenDirty(ts->screenright);
 #ifdef DSLIBRIS_DEBUG
@@ -245,7 +245,7 @@ void App::ShowBookInfoView()
   buttonnext.SetIcon(UI_BUTTON_ICON_NEXT);
 
   nav_.book_info_page = 0;
-  nav_.mode = AppMode::BookInfo;
+  SetMode(AppMode::BookInfo);
   ts->SetScreen(ts->screenright);
   ts->MarkScreenDirty(ts->screenright);
 }
@@ -255,7 +255,7 @@ void App::ShowCurrentBookView()
   if (!reader_state_.bookcurrent)
     return;
   ApplyRenderOrientation(reader_layout.orientation);
-  nav_.mode = AppMode::Book;
+  SetMode(AppMode::Book);
   ts->SetScreen(ts->screenright);
   ts->MarkAllScreensDirty();
   RequestStatusRedraw();
