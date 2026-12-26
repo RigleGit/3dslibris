@@ -118,12 +118,30 @@ def record_stop(report, response):
         report["stop_error"] = f"Unclean emulator stop: {response}"
 
 
+def mark_release_notes_seen(sdmc):
+    """The release-notes window would otherwise take the first button press."""
+    prefs = Path(sdmc) / BASE / "3dslibris.xml"
+    if not prefs.is_file():
+        return
+    text = prefs.read_text(encoding="utf-8")
+    if "lastSeenVersion=" in text:
+        return
+    header = (ROOT / "include/app/version.h").read_text(encoding="utf-8")
+    version = re.search(r'#define VERSION "([^"]+)"', header).group(1)
+    seen = f'lastSeenVersion="{version}"'
+    text = (text.replace("<option ", f"<option {seen} ", 1) if "<option " in text
+            else text.replace("<books ", f"<option {seen}/><books ", 1))
+    prefs.write_text(text, encoding="utf-8")
+
+
 class Probe:
     def __init__(self, session, output, layout):
         self.session, self.output, self.layout = session, output, layout
         self.calls = []
 
     async def call(self, name, **arguments):
+        if name == "azahar_launch" and arguments.get("source_sdmc"):
+            mark_release_notes_seen(arguments["source_sdmc"])
         result = (await self.session.call_tool(name, arguments)).model_dump(by_alias=True, exclude_none=True)
         self.calls.append({"tool": name, "arguments": arguments, "result": result})
         if result.get("isError"):
