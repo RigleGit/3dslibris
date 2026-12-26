@@ -7,6 +7,7 @@
 #include "reader/book_page_nav.h"
 #include "reader/reader_controls.h"
 #include "shared/debug_log.h"
+#include "shared/menu_direction_utils.h"
 #include "shared/orientation_utils.h"
 #include "settings/prefs.h"
 #include "shared/text_unicode_utils.h"
@@ -242,8 +243,9 @@ void ReaderController::RunSearchFrame(const FrameInput &input) {
   if (s.editor) {
     if (s.keyboard_pending) { EditSearchText(); return; }
     bool activate = (keys & app_.key.a) != 0;
-    if (keys & (app_.key.dup | app_.key.up)) { s.selected = (s.selected + 3) % 4; s.dirty = true; }
-    if (keys & (app_.key.ddown | app_.key.down)) { s.selected = (s.selected + 1) % 4; s.dirty = true; }
+    const auto dir = menu_direction::Read(keys, app_.key, app_.portrait_orientation);
+    if (dir.up || dir.left) { s.selected = (s.selected + 3) % 4; s.dirty = true; }
+    if (dir.down || dir.right) { s.selected = (s.selected + 1) % 4; s.dirty = true; }
     if (keys & KEY_TOUCH) {
       TouchCandidates points;
       touch::BuildCandidates(app_.MapTouch(input), &points);

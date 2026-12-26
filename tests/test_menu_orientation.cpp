@@ -4,7 +4,9 @@
 #include "app/app_mode.h"
 #include "settings/prefs_button_ids.h"
 #include "settings/prefs_input_utils.h"
+#include "shared/menu_direction_utils.h"
 #include "shared/orientation_utils.h"
+#include "shared/touch_map_utils.h"
 #include "test_assert.h"
 
 static const u32 KEY_TOUCH = 1u << 20;
@@ -169,7 +171,43 @@ static void CheckDirections(Menu &menu,
   }
 }
 
+// The shared reading of the directions must be exactly the list menu's rule,
+// and its up/down/left/right must be those of the drawn screen.
+static void CheckSharedDirections() {
+  const KeyMap key = PhysicalKeys();
+  PagedListMenu list;
+  list.context_.keys = key;
+  // Physical direction of each key as a step on the raw touch panel.
+  const struct {
+    u32 bit;
+    int dx, dy;
+  } pad[] = {{key.up, 0, -1},   {key.dup, 0, -1},   {key.down, 0, 1},
+             {key.ddown, 0, 1}, {key.left, -1, 0},  {key.dleft, -1, 0},
+             {key.right, 1, 0}, {key.dright, 1, 0}};
+  for (u8 orientation : {orientation_utils::ORIENT_TURNED_LEFT,
+                         orientation_utils::ORIENT_TURNED_RIGHT}) {
+    list.text.orientation = orientation;
+    for (const auto &p : pad) {
+      const auto dir = menu_direction::Read(p.bit, key, orientation);
+      list.action = NONE;
+      list.HandleInput(FrameInput(p.bit, 0, false, 0, 0, 1000));
+      test::ExpectEq("previous as in list menus", dir.up || dir.left,
+                     list.action == PREVIOUS_ITEM);
+      test::ExpectEq("next as in list menus", dir.down || dir.right,
+                     list.action == NEXT_ITEM);
+      const auto from = touch_map_utils::MapRawTouch(orientation, 160, 120);
+      const auto to = touch_map_utils::MapRawTouch(orientation, 160 + p.dx,
+                                                   120 + p.dy);
+      test::ExpectEq("up on screen", dir.up, to.y < from.y);
+      test::ExpectEq("down on screen", dir.down, to.y > from.y);
+      test::ExpectEq("left on screen", dir.left, to.x < from.x);
+      test::ExpectEq("right on screen", dir.right, to.x > from.x);
+    }
+  }
+}
+
 int main() {
+  CheckSharedDirections();
   PagedListMenu list;
   CheckDirections(list, &PagedListMenu::HandleInput);
   FontMenu fonts;

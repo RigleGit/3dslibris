@@ -1,6 +1,7 @@
 #include "app/app_mode.h"
 #include "library/library_search_session.h"
 #include "app/frame_input.h"
+#include "shared/menu_direction_utils.h"
 #include "shared/orientation_utils.h"
 #include "shared/text_wrap_utils.h"
 #include <algorithm>
@@ -23,7 +24,11 @@ struct App {
   std::unique_ptr<Text> ts{new Text};
   Book book;
   std::vector<Book*> books{40,&book};
-  struct {u32 a=32,b=64,x=128,y=256,l=512,r=1024;} key;
+  struct {
+    u32 a=32,b=64,x=128,y=256,l=512,r=1024;
+    u32 dup=KEY_DUP,ddown=KEY_DDOWN,dleft=KEY_DLEFT,dright=KEY_DRIGHT;
+    u32 up=2048,down=4096,left=8192,right=16384; // Circle Pad
+  } key;
   u8 portrait_orientation=0;
   AppMode mode=AppMode::LibrarySearch;
   bool abort=false;
@@ -100,6 +105,27 @@ int main() {
   controller.RunLibrarySearchFrame(input);assert(session.result_selection==12);
   controller.RunLibrarySearchFrame(input);assert(session.result_selection==session.engine.Results().size()-1);
   input.keys_down=app.key.l;controller.RunLibrarySearchFrame(input);assert(session.result_selection==9);
+  // The console is held turned, so "down on screen" is physical left when
+  // turned left and physical right when turned right (D-pad and Circle Pad).
+  for(u8 hand : {orientation_utils::ORIENT_TURNED_LEFT,orientation_utils::ORIENT_TURNED_RIGHT}) {
+    app.portrait_orientation=hand;
+    const bool right=orientation_utils::IsTurnedRight(hand);
+    const auto &k=app.key;
+    const u32 down[]={right?k.dright:k.dleft,right?k.right:k.left};
+    const u32 up[]={right?k.dleft:k.dright,right?k.left:k.right};
+    const u32 across_next[]={right?k.dup:k.ddown,right?k.up:k.down};
+    const u32 across_previous[]={right?k.ddown:k.dup,right?k.down:k.up};
+    for(int editor=0;editor<2;++editor) for(int pad=0;pad<2;++pad) {
+      session.editor=editor;session.wait_release=false;
+      const u32 keys[]={down[pad],across_next[pad],up[pad],across_previous[pad]};
+      for(int i=0;i<4;++i) {
+        session.selected=1;session.result_selection=1;
+        input.keys_down=keys[i];controller.RunLibrarySearchFrame(input);
+        const int expected=i<2?2:0;
+        assert(editor ? session.selected==expected : (int)session.result_selection==expected);
+      }
+    }
+  }
   assert((int)AppMode::LibrarySearch==14);
   puts("PASS: real library-search input/editor, native keyboard cancel, name isolation and cooperative cancellation");
 }

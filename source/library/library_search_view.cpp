@@ -4,6 +4,7 @@
 #include "app/app.h"
 #include "book/book.h"
 #include "formats/common/fixed_layout_gpu_renderer.h"
+#include "shared/menu_direction_utils.h"
 #include "shared/path_utils.h"
 #include "shared/path_constants.h"
 #include "shared/debug_log.h"
@@ -279,9 +280,11 @@ void LibraryController::RunLibrarySearchFrame(const FrameInput &input) {
     else {CloseLibrarySearch();return;}
   }
   int action=-1;
+  const auto dir=menu_direction::Read(keys,app_.key,app_.portrait_orientation);
+  const bool previous=dir.up||dir.left,next=dir.down||dir.right;
   if(s.editor) {
-    if(keys&(KEY_DUP|KEY_DLEFT)) {s.selected=(s.selected+3)%4;s.dirty=true;}
-    if(keys&(KEY_DDOWN|KEY_DRIGHT)) {s.selected=(s.selected+1)%4;s.dirty=true;}
+    if(previous) {s.selected=(s.selected+3)%4;s.dirty=true;}
+    if(next) {s.selected=(s.selected+1)%4;s.dirty=true;}
     if(keys&app_.key.a) action=s.selected;
     if(keys&(app_.key.y|app_.key.x)) action=1;
     if(keys&KEY_TOUCH) for(int i=0;i<4;++i) if(s.editor_buttons[i].EnclosesPoint(touch.x,touch.y)) action=i;
@@ -294,8 +297,8 @@ void LibraryController::RunLibrarySearchFrame(const FrameInput &input) {
     const size_t count=s.engine.Results().size();
     if(count) {
       const size_t old=s.result_selection;
-      if(keys&KEY_DUP) s.result_selection=s.result_selection ? s.result_selection-1 : 0;
-      if(keys&KEY_DDOWN) s.result_selection=std::min(count-1,s.result_selection+1);
+      if(previous) s.result_selection=s.result_selection ? s.result_selection-1 : 0;
+      if(next) s.result_selection=std::min(count-1,s.result_selection+1);
       if(keys&app_.key.l) s.result_selection=JumpPage(s,-1);
       if(keys&app_.key.r) s.result_selection=JumpPage(s,1);
       s.dirty|=old!=s.result_selection;

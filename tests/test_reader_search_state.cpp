@@ -1,6 +1,7 @@
 #include "reader/search_session.h"
 #include "reader/reader_controls.h"
 #include "app/app_mode.h"
+#include "shared/menu_direction_utils.h"
 #include "shared/orientation_utils.h"
 #include <cassert>
 #include <algorithm>
@@ -75,6 +76,7 @@ bool TurnPage(Book*,Text*,uint16_t*,uint16_t,int,bool);
 }
 struct App {
   Book book;
+  u8 portrait_orientation=0;
   struct ScreenText : Text { void MarkAllScreensDirty() {} };
   std::unique_ptr<ScreenText> ts{new ScreenText};
   struct Keys {
@@ -239,11 +241,34 @@ void TestSearchConsumesMoreThanOnePendingPagePerFrame() {
   assert(s.engine.GetStatus() == text_search::NotFound);
   assert(app.book.cache_advances == 80);
 }
+// The console is held turned, so "down on screen" is physical left when turned
+// left and physical right when turned right (D-pad and Circle Pad).
+void TestEditorDirections() {
+  for(u8 hand : {orientation_utils::ORIENT_TURNED_LEFT,orientation_utils::ORIENT_TURNED_RIGHT}) {
+    App app;ReaderController reader(app);auto &s=*reader.search_;
+    app.portrait_orientation=hand;
+    app.key.up=1u<<13;app.key.down=1u<<14;app.key.left=1u<<15;app.key.right=1u<<16;
+    const bool right=orientation_utils::IsTurnedRight(hand);
+    const auto &k=app.key;
+    const u32 next[]={right?k.dright:k.dleft,right?k.right:k.left,
+                      right?k.dup:k.ddown,right?k.up:k.down};
+    const u32 previous[]={right?k.dleft:k.dright,right?k.left:k.right,
+                          right?k.ddown:k.dup,right?k.down:k.up};
+    for(int i=0;i<8;++i) {
+      s.editor=true;s.selected=1;
+      FrameInput input;input.keys_down=i<4?next[i]:previous[i-4];
+      reader.RunSearchFrame(input);
+      assert(s.selected==(i<4?2:0));
+    }
+  }
+}
+
 int main(int argc,char **argv) {
   struct Case {
     const char *name;
     void (*run)();
   } cases[] = {
+      {"editor-directions", TestEditorDirections},
       {"pending-pages", TestSearchConsumesMoreThanOnePendingPagePerFrame},
       {"existing", TestExistingSearchState},
       {"shoulders", TestMappedShoulders},
