@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <vector>
 
 #include <3ds.h>
 
@@ -47,6 +48,7 @@
 #include "ui/screen_layout_constants.h"
 #include "ui/text_limits.h"
 #include "ui/scoped_text_state.h"
+#include "ui/touch_utils.h"
 
 static const int PREFS_LIBRARY_BTN_X = 130;
 static const int PREFS_LIBRARY_BTN_Y = 286;
@@ -82,6 +84,16 @@ static void SyncLibraryButtonLayout(Button *button, bool paged, bool book_ctx) {
     button->Move(PREFS_LIBRARY_BTN_X, PREFS_LIBRARY_BTN_Y);
     button->Resize(PREFS_LIBRARY_BTN_W, PREFS_LIBRARY_BTN_H);
   }
+}
+
+// The control under the finger, or else the nearest one within a few pixels.
+static int TouchedPrefsTarget(const TouchCandidates &candidates,
+                              const std::vector<Button *> &targets) {
+  for (int slack = 0; slack <= 8; ++slack)
+    for (size_t i = 0; i < targets.size(); ++i)
+      if (touch::HitsButton(candidates, targets[i], slack))
+        return (int)i;
+  return -1;
 }
 
 static void ToggleClockFormatSetting(Prefs *prefs) {
@@ -681,8 +693,6 @@ void SettingsController::PrefsHandleEvent(const FrameInput &input) {
 void SettingsController::PrefsHandleTouch(const FrameInput &input) {
   const AppMode mode_before_touch = app_.GetMode();
   touchPosition coord = app_.MapTouch(input);
-  const int footerX = (int)coord.px;
-  const int footerY = (int)coord.py;
 
   const bool book_ctx_touch = app_.IsBookSettingsContext();
   const bool has_submenu =
@@ -698,56 +708,54 @@ void SettingsController::PrefsHandleTouch(const FrameInput &input) {
   if (!book_ctx_touch && prefs_general_page_ >= 2) {
     button_prefs_page_nav_.Move(screen_layout::kFooterLeftX, screen_layout::kFooterY);
   }
-  auto enclosesWithSlack = [&](Button &button, int x, int y) {
-    for (int dy = -8; dy <= 8; dy += 4) {
-      for (int dx = -8; dx <= 8; dx += 4) {
-        int tx = x + dx;
-        int ty = y + dy;
-        if (tx < 0 || ty < 0)
-          continue;
-        if (button.EnclosesPoint((u16)tx, (u16)ty))
-          return true;
-      }
-    }
-    return false;
-  };
+  u8 visibleCount = NormalizeVisibleCount(PrefsVisibleButtonCount());
+  std::vector<Button *> targets;
+  targets.push_back(&app_.buttonprefs);
+  if (book_ctx_touch)
+    targets.push_back(&button_prefs_library_);
+  if (!book_ctx_touch && prefs_general_page_ == 2)
+    targets.push_back(&button_prefs_page_next_);
+  if (has_submenu)
+    targets.push_back(&button_prefs_page_nav_);
+  for (u8 i = 0; i < visibleCount; i++)
+    targets.push_back(&app_.prefsButtons[settings::PrefsButtonIndexForAction(
+        EffectiveButtonForSlot(i))]);
 
-  if (enclosesWithSlack(app_.buttonprefs, footerX, footerY)) {
+  TouchCandidates candidates;
+  touch::BuildCandidates(coord, &candidates);
+  const int hit = TouchedPrefsTarget(candidates, targets);
+  Button *const target = hit < 0 ? nullptr : targets[hit];
+
+  if (target == &app_.buttonprefs) {
     app_.ReturnFromPrefs();
     return;
   }
 
-  if (book_ctx_touch &&
-      enclosesWithSlack(button_prefs_library_, footerX, footerY)) {
+  if (target == &button_prefs_library_) {
     app_.ShowLibraryView();
     return;
   }
 
-  if (book_ctx_touch && has_submenu &&
-      enclosesWithSlack(button_prefs_page_nav_, footerX, footerY)) {
+  if (target == &button_prefs_page_nav_ && book_ctx_touch) {
     const int pages = CurrentBookPrefsPageCount(app_.GetCurrentBook(), book_ctx_touch);
     GoToPrefsPage((prefs_general_page_ + 1) % pages);
     return;
   }
-  if (!book_ctx_touch && prefs_general_page_ == 2 &&
-      enclosesWithSlack(button_prefs_page_next_, footerX, footerY)) {
+  if (target == &button_prefs_page_next_) {
     GoToPrefsPage(3);
     return;
   }
-  if (!book_ctx_touch &&
-      enclosesWithSlack(button_prefs_page_nav_, footerX, footerY)) {
+  if (target == &button_prefs_page_nav_) {
     GoToPrefsPage(prefs_general_page_ == 0 ? 2 : prefs_general_page_ == 3 ? 2 : 0);
     return;
   }
 
-  u8 visibleCount = NormalizeVisibleCount(PrefsVisibleButtonCount());
   int selected_index = app_.GetPrefsSelectedIndex();
   ClampSelectedIndex(&selected_index, visibleCount);
   app_.SetPrefsSelectedIndex(selected_index);
   for (u8 i = 0; i < visibleCount; i++) {
     const int button_id = EffectiveButtonForSlot(i);
-    if (enclosesWithSlack(app_.prefsButtons[settings::PrefsButtonIndexForAction(button_id)], (int)coord.px,
-                          (int)coord.py)) {
+    if (target == &app_.prefsButtons[settings::PrefsButtonIndexForAction(button_id)]) {
       if (i != app_.GetPrefsSelectedIndex())
         app_.SetPrefsSelectedIndex(i);
 
