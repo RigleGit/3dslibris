@@ -47,6 +47,10 @@ int main() {
     assert(Prepare(path,&v)==Status::Ready && v.entry.language=="es");
     assert(Prepare(path,&v)==Status::Ready && !v.extracted && v.entry.language=="es");
   }
+  {
+    Value v;
+    assert(Prepare(base+"/no-exth.mobi",&v)==Status::Ready && v.entry.title=="Title");
+  }
   const std::string empty=base+"/empty.epub";
   struct stat st;assert(stat(empty.c_str(),&st)==0);
   book_meta_cache::MetaEntry legacy;legacy.title="empty.epub";

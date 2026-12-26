@@ -51,7 +51,7 @@ with zipfile.ZipFile(p/'nometa.docx','w') as z:
 (p/'bad.cbz').write_bytes(b'not zip')
 # Only record 0 is metadata; the following text record is deliberately invalid.
 b32=lambda n:struct.pack('>I',n)
-mobi=bytearray(0xE8);mobi[:4]=b'MOBI';mobi[4:8]=b32(len(mobi));mobi[12:16]=b32(65001);mobi[0x80:0x84]=b32(0x40)
+mobi=bytearray(0xE8);mobi[:4]=b'MOBI';mobi[4:8]=b32(len(mobi));mobi[12:16]=b32(65001);mobi[0x70:0x74]=b32(0x40) # EXTH flags, record 0 + 0x80
 pdb=bytearray(78);pdb[60:68]=b'BOOKMOBI';pdb[76:78]=struct.pack('>H',2)
 for name,extra in (('sample.mobi',((524,b'es'),)),('no-language.mobi',()),('bad-language.mobi',((524,b'\xff\xfe'),))):
  records=[]
@@ -63,6 +63,11 @@ for name,extra in (('sample.mobi',((524,b'es'),)),('no-language.mobi',()),('bad-
   f.write(pdb+b32(94)+bytes(4)+b32(94+len(rec0))+bytes(4)+rec0)
   f.seek(16*1024*1024);f.write(b'invalid compressed text')
 (p/'bad.mobi').write_bytes(b'bad')
+# No EXTH and no EXTH flag: what sits 16 bytes after the flags is not one.
+plain=bytearray(0xE8);plain[:4]=b'MOBI';plain[4:8]=b32(len(plain));plain[12:16]=b32(65001)
+plain[0x44:0x48]=b32(16+len(plain));plain[0x48:0x4C]=b32(5);plain[0x80:0x84]=b32(0x40)
+rec0=bytes(16)+plain+b'Title'
+(p/'no-exth.mobi').write_bytes(pdb+b32(94)+bytes(4)+b32(94+len(rec0))+bytes(4)+rec0)
 FIXTURES
 # A real KF8-only book made by calibre (record 0 is a KF8 header).
 cp "$TEST_ROOT/tests/fixtures/kf8/kf8-book.azw3" "$TASK_TMP/kf8.azw3"

@@ -1,5 +1,6 @@
 #include "formats/common/library_metadata.h"
 #include "formats/common/library_metadata_fields.h"
+#include "formats/mobi/mobi_cover_utils.h"
 #include "shared/utf8_utils.h"
 #include <cstring>
 #include <stdint.h>
@@ -26,7 +27,9 @@ bool ReadMobiRecord0(const unsigned char *record,size_t record_size,
   if(title_length && (title_offset>record_size || title_length>record_size-title_offset ||
      !MobiField(record+title_offset,title_length,encoding,&entry->title))) return false;
   const size_t offset=16+length,remain=record_size-offset;
-  const bool flagged=length>=0x84 && (Be32(mobi+0x80)&0x40);
+  uint32_t exth_flags=0;
+  mobi_cover_utils::ReadHeaderField(record,record_size,0x80,&exth_flags);
+  const bool flagged=exth_flags&0x40;
   if(flagged || (remain>=12 && !memcmp(record+offset,"EXTH",4))) {
     const auto exth=record+offset;
     if(remain<12 || memcmp(exth,"EXTH",4)) return false;
