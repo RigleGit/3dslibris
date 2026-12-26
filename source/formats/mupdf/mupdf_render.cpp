@@ -268,7 +268,7 @@ bool EstimateMuPdfPageRenderComplexity(fz_context *ctx, fz_document *doc,
       pdf_obj *contents = pdf_page_contents(ctx, page);
       *content_bytes = CountPdfContentBytes(
           ctx, contents,
-          mupdf_render_policy_utils::kOld3dsPdfPreviewMaxContentBytes + 1);
+          mupdf_render_policy_utils::kPdfPreviewMaxContentBytes + 1);
     }
     ok = true;
   }
@@ -278,7 +278,7 @@ bool EstimateMuPdfPageRenderComplexity(fz_context *ctx, fz_document *doc,
       *xobject_count = 0;
     if (content_bytes)
       *content_bytes =
-          mupdf_render_policy_utils::kOld3dsPdfPreviewMaxContentBytes + 1;
+          mupdf_render_policy_utils::kPdfPreviewMaxContentBytes + 1;
     ok = false;
   }
   return ok;

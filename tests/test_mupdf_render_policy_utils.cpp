@@ -26,12 +26,12 @@ void TestSkipPdfPageRenderDetectsComplexPages() {
   ExpectTrue("skips many xobjects",
              mupdf_render_policy_utils::ShouldSkipPdfPageRender(
                  MuPdfDocumentKind::Pdf,
-                 mupdf_render_policy_utils::kOld3dsPdfPreviewMaxXObjects + 1,
+                 mupdf_render_policy_utils::kPdfPreviewMaxXObjects + 1,
                  1024));
   ExpectTrue("skips large content stream",
              mupdf_render_policy_utils::ShouldSkipPdfPageRender(
                  MuPdfDocumentKind::Pdf, 1,
-                 mupdf_render_policy_utils::kOld3dsPdfPreviewMaxContentBytes +
+                 mupdf_render_policy_utils::kPdfPreviewMaxContentBytes +
                      1));
   ExpectFalse("keeps simple pdf",
               mupdf_render_policy_utils::ShouldSkipPdfPageRender(
@@ -42,8 +42,8 @@ void TestSkipPdfPageRenderDetectsComplexPages() {
   ExpectFalse("keeps exact complexity limits",
               mupdf_render_policy_utils::ShouldSkipPdfPageRender(
                   MuPdfDocumentKind::Pdf,
-                  mupdf_render_policy_utils::kOld3dsPdfPreviewMaxXObjects,
-                  mupdf_render_policy_utils::kOld3dsPdfPreviewMaxContentBytes));
+                  mupdf_render_policy_utils::kPdfPreviewMaxXObjects,
+                  mupdf_render_policy_utils::kPdfPreviewMaxContentBytes));
 
 }
 
