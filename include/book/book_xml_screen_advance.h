@@ -19,6 +19,10 @@ struct MarginTopResult;
 
 namespace book_xml_screen_advance {
 
+// The pen is at the top of a screen that shows nothing yet: no screen opens
+// with blank lines.
+bool OpensScreen(const parsedata_t *p);
+
 // Emit a '\n' token and advance pen to the next line.
 void Linefeed(parsedata_t *p);
 

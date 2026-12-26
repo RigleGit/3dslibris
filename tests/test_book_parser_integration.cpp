@@ -464,6 +464,84 @@ void TestLateFigureScreenTransition() {
   }
 }
 
+// Every newline moves the drawn pen as it moved the paginator's: after a
+// picture or a rule, and none is counted at the top of a screen.
+void TestDrawnPenFollowsThePaginator() {
+  // Before 'Z': a picture, a rule, or nothing (the top of the screen).
+  for (const char *before : {"img", "hr", ""}) {
+    Text text;
+    text.capture_rendered_text = true;
+    text.SetPixelSize(14);
+    std::vector<u16> top(400 * 400), bottom(400 * 400);
+    text.screentop = top.data();
+    text.screenbottom = bottom.data();
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    test::ExpectTrue("store block picture", book.StoreFb2InlineImage("block",
+        "iVBORw0KGgoAAAANSUhEUgAAAGQAAAA8CAAAAAC1VEASAAAAL0lEQVR42u3NMQEAAAwCIKMb3QR7d0EB0geRSCQSiUQikUgkEolEIpFIJBKJRHIZCLC4pocNrUQAAAAASUVORK5CYII="));
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const char *none[] = {nullptr};
+    const char *image[] = {"src", "#block", nullptr};
+    if (before[0]) {
+      xml::book::chardata(&parsed, "A", 1);
+      xml::book::start(&parsed, before, !strcmp(before, "img") ? image : none);
+      xml::book::end(&parsed, before);
+    }
+    for (int i = 0; i < 2; ++i) {
+      xml::book::start(&parsed, "br", none);
+      xml::book::end(&parsed, "br");
+    }
+    xml::book::start(&parsed, "p", none);
+    xml::book::chardata(&parsed, "Z", 1);
+    xml::book::end(&parsed, "p");
+    int paginated = 0;
+    // The pen is now below Z by the newlines written after it.
+    for (int i = parsed.buflen - 1; i >= 0 && parsed.buf[i] != 'Z'; --i)
+      if (parsed.buf[i] == '\n')
+        paginated -= text.GetHeight() + text.linespacing;
+    paginated += parsed.pen.y;
+    Page *page = book.AppendPage();
+    page->SetBuffer(parsed.buf, parsed.buflen);
+    page->Draw(&text);
+    int drawn = 0;
+    for (const Text::RenderedGlyph &g : text.rendered_glyphs)
+      if (g.codepoint == 'Z')
+        drawn = g.y;
+    test::ExpectEq(before[0] ? before : "top of screen", drawn, paginated);
+    if (!before[0])
+      test::ExpectEq("no gap at the top of a screen", drawn,
+                     text.margin.top + text.GetHeight());
+  }
+}
+
+// Preformatted text too: its blank lines do not open a screen.
+void TestPreformattedTextDoesNotOpenAScreenWithBlankLines() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.ts = &text;
+  parsed.book = &book;
+  parsed.pen.x = text.margin.left;
+  parsed.pen.y = text.margin.top + text.GetHeight();
+  const char *none[] = {nullptr};
+  xml::book::start(&parsed, "pre", none);
+  xml::book::chardata(&parsed, "\n\nZ", 3);
+  xml::book::end(&parsed, "pre");
+  int before = 0;
+  for (int i = 0; i < parsed.buflen && parsed.buf[i] != 'Z'; ++i)
+    before += parsed.buf[i] == '\n';
+  test::ExpectEq("blank lines written before the first text", before, 0);
+}
+
 // A picture is six words: on a nearly full page they go whole to the next one.
 void TestPictureWordsAreNeverCutByThePageLimit() {
   Text text;
@@ -5400,6 +5478,8 @@ int main(int argc, char **argv) {
   TestDocxPackageParts();
   TestPictureStaysOnTheRowItWasPaginated();
   TestPictureWordsAreNeverCutByThePageLimit();
+  TestDrawnPenFollowsThePaginator();
+  TestPreformattedTextDoesNotOpenAScreenWithBlankLines();
   TestAlignedLineCountsItsPictures();
   TestDocxPictureSizes();
   TestDocxTables();

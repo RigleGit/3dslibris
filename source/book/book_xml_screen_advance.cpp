@@ -19,6 +19,7 @@
 #include "shared/orientation_utils.h"
 #include "shared/text_render_layout_utils.h"
 #include "shared/text_screen_geometry.h"
+#include "shared/text_token_utils.h"
 #include "ui/text.h"
 
 #include <cstring>
@@ -99,8 +100,27 @@ static int CountFloorLineSlots(int pen_y, int max_height,
 
 namespace book_xml_screen_advance {
 
+bool OpensScreen(const parsedata_t *p) {
+  if (p->linebegan)
+    return false;
+  // Only the current screen, stopping at its first visible token: this runs on
+  // every blank line.
+  int start = 0;
+  if (p->screen != 0)
+    for (start = p->buflen;
+         start > 0 && p->buf[start - 1] != TEXT_SCREEN_BREAK; --start) {
+    }
+  for (int i = start; i < p->buflen;
+       i = (int)text_token_utils::NextToken(p->buf, p->buflen, i))
+    if (text_token_utils::ScreenShowsContent(p->buf + i, 1))
+      return false;
+  return true;
+}
+
 void Linefeed(parsedata_t *p) {
   if (!p || !p->ts)
+    return;
+  if (OpensScreen(p))
     return;
   parse_append_page_byte(p, '\n');
   p->pen.x = p->ts->margin.left;
@@ -109,7 +129,7 @@ void Linefeed(parsedata_t *p) {
 }
 
 bool Blankline(parsedata_t *p) {
-  if (p->buflen < 3)
+  if (p->buflen < 3 || p->buf[p->buflen - 3] == TEXT_HR_BOUNDS)
     return true;
   return (p->buf[p->buflen - 1] == '\n') && (p->buf[p->buflen - 2] == '\n');
 }

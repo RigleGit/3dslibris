@@ -782,12 +782,8 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
               p->book ? p->book->GetOrientation() : 0, p->screen).width);
       LogResolvedBlockMargin(p, "hr", "bottom", p->last_hr.style,
                              p->last_hr.klass, mbr, line_h, default_lf, lf_count);
-      if (ShouldRenderHrRule(p->last_hr.style, p->last_hr.klass)) {
-        // TEXT_HR_BOUNDS was emitted, so the renderer has linebegan=false.
-        // Emit \n bytes for overflow check only — do NOT advance pen.y.
-        for (int i = 0; i < lf_count; i++)
-          parse_append_page_byte(p, '\n');
-      } else {
+      // A drawn rule already took its row.
+      if (!ShouldRenderHrRule(p->last_hr.style, p->last_hr.klass)) {
         for (int i = 0; i < lf_count; i++)
           book_xml_screen_advance::Linefeed(p);
       }

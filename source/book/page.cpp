@@ -770,10 +770,6 @@ void Page::DrawState::DrawNewLine() {
   FlushRenderLine("newline-before");
   i++;
 
-  // A newline after a rule (or an empty block) does not move the pen.
-  if (!ts->linebegan)
-    return;
-
   // Only TEXT_SCREEN_BREAK changes screen: the paginator already decided which
   // rows belong here. A row it misjudged is clipped by the renderer, never
   // moved, so the rest of the page stays where the paginator put it.

@@ -1,6 +1,7 @@
 #include "formats/common/parse_start.h"
 #include "formats/common/plain_parser.h"
 
+#include "book/book_xml_screen_advance.h"
 #include "book/book_xml_inline_state.h"
 #include "book/heading_layout.h"
 #include "book/page.h"
@@ -223,6 +224,8 @@ static bool PlainForceAdvancePageForBufferLimit(parsedata_t *p, void *ctx) {
 
 static void PlainLinefeed(parsedata_t *p) {
   if (!p || !p->ts)
+    return;
+  if (book_xml_screen_advance::OpensScreen(p))
     return;
   parse_append_page_byte(p, '\n');
   p->pen.x = p->ts->margin.left;

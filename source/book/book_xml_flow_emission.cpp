@@ -316,11 +316,13 @@ static void EmitPreformattedUtf8Segment(
         continue;
       }
       if (cp == '\n') {
-        parse_append_page_byte(p, '\n');
-        p->pen.x = ts->margin.left;
-        p->pen.y += (lineheight + linespacing);
-        p->linebegan = false;
-        fns.advance_page_overflow(p, lineheight);
+        if (!book_xml_screen_advance::OpensScreen(p)) {
+          parse_append_page_byte(p, '\n');
+          p->pen.x = ts->margin.left;
+          p->pen.y += (lineheight + linespacing);
+          p->linebegan = false;
+          fns.advance_page_overflow(p, lineheight);
+        }
         offset += step;
         continue;
       }
@@ -377,11 +379,13 @@ static void EmitPreformattedUtf8Segment(
       continue;
     }
     if (unit.text.codepoint == '\n') {
-      parse_append_page_byte(p, '\n');
-      p->pen.x = ts->margin.left;
-      p->pen.y += (lineheight + linespacing);
-      p->linebegan = false;
-      fns.advance_page_overflow(p, lineheight);
+      if (!book_xml_screen_advance::OpensScreen(p)) {
+        parse_append_page_byte(p, '\n');
+        p->pen.x = ts->margin.left;
+        p->pen.y += (lineheight + linespacing);
+        p->linebegan = false;
+        fns.advance_page_overflow(p, lineheight);
+      }
       unit_index++;
       continue;
     }

@@ -82,7 +82,7 @@ static bool AttrNameEqualsLocal(const char *name, const char *needle) {
 }
 
 static bool BlankLineLocal(const parsedata_t *p) {
-  if (!p || p->buflen < 3)
+  if (!p || p->buflen < 3 || p->buf[p->buflen - 3] == TEXT_HR_BOUNDS)
     return true;
   return (p->buf[p->buflen - 1] == '\n') && (p->buf[p->buflen - 2] == '\n');
 }
