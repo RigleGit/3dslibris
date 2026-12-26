@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shows which pages change between a commit and this tree.
 # Usage: layout_compare.sh [COMMIT]   (default: HEAD, against uncommitted work)
+# Exit: 0 identical, 1 pages differ, 2 not valid, 3 the reopen check failed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
@@ -16,13 +17,22 @@ if grep -h '^tool failed on ' "$WORK/before" "$WORK/after"; then
   exit 2
 fi
 echo "pages compared: $(grep -c ' tokens=' "$WORK/after")"
-if cmp -s "$WORK/before" "$WORK/after"; then
+for side in before after; do
+  grep -v '^REOPEN DIFFERS ' "$WORK/$side" > "$WORK/$side.pages" || true
+done
+status=0
+if cmp -s "$WORK/before.pages" "$WORK/after.pages"; then
   echo "IDENTICAL"
-  exit 0
+else
+  diff "$WORK/before.pages" "$WORK/after.pages" | grep '^[<>]' > "$WORK/diff" || true
+  echo "books that changed:"
+  awk '{print $2}' "$WORK/diff" | sort | uniq -c
+  echo "first changes:"
+  head -"${LAYOUT_LINES:-12}" "$WORK/diff"
+  status=1
 fi
-diff "$WORK/before" "$WORK/after" | grep '^[<>]' > "$WORK/diff" || true
-echo "books that changed:"
-awk '{print $2}' "$WORK/diff" | sort | uniq -c
-echo "first changes:"
-head -"${LAYOUT_LINES:-12}" "$WORK/diff"
-exit 1
+if grep '^REOPEN DIFFERS ' "$WORK/after"; then
+  echo "FAIL: a book does not reopen with the pages of its first opening" >&2
+  status=3
+fi
+exit $status

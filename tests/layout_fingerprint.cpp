@@ -1,5 +1,7 @@
 // Prints one line per page: a hash of its tokens and of both drawn screens.
 // Two builds that print the same lines lay out and draw every page alike.
+// It also reopens each book and prints REOPEN DIFFERS if the tokens or
+// chapters change.
 // Run through layout_fingerprint.sh; compare with layout_compare.sh.
 #include "book/book.h"
 #include "book/book_context.h"
@@ -74,6 +76,27 @@ struct Config {
   bool images;
 };
 
+std::vector<unsigned long long> Stored(Book &book) {
+  std::vector<unsigned long long> out;
+  for (const ChapterEntry &ch : book.GetChapters()) {
+    out.push_back(ch.page);
+    out.push_back(ch.level);
+    out.push_back(Hash(ch.title.data(), ch.title.size()));
+  }
+  out.push_back(book.GetChapters().size());
+  for (int i = 0; i < book.GetPageCount(); ++i) {
+    Page *page = book.GetPage(i);
+    out.push_back(Hash(page->GetBuffer(), (size_t)page->GetLength() * 4));
+  }
+  return out;
+}
+
+void SetCacheDir(const std::string &dir) {
+  epub_page_cache::SetCacheDirForTest(dir.c_str());
+  mobi_page_cache::SetCacheDirForTest(dir.c_str());
+  fb2_page_cache::SetCacheDirForTest(dir.c_str());
+}
+
 void Print(const std::string &folder, const std::string &name,
            const Config &c, const char *fonts) {
   Text text;
@@ -127,6 +150,22 @@ void Print(const std::string &folder, const std::string &name,
            i, Hash(page->GetBuffer(), (size_t)page->GetLength() * 4),
            Hash(text.screentop, bytes), Hash(text.screenbottom, bytes));
   }
+  // The second opening reads the cache the first one wrote, where there is one.
+  const std::vector<unsigned long long> first = Stored(book);
+  book.Close();
+  const int again = book_parser::Open(&book);
+  if (again) {
+    printf("REOPEN DIFFERS %s rc=%d\n", label, again);
+    return;
+  }
+  const std::vector<unsigned long long> second = Stored(book);
+  if (second != first) {
+    size_t i = 0;
+    while (i < first.size() && i < second.size() && first[i] == second[i])
+      ++i;
+    printf("REOPEN DIFFERS %s pages=%d item=%u\n", label, book.GetPageCount(),
+           (unsigned)i);
+  }
 }
 
 } // namespace
@@ -136,9 +175,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "usage: %s FONT_DIR CACHE_DIR FOLDER NAME\n", argv[0]);
     return 2;
   }
-  epub_page_cache::SetCacheDirForTest(argv[2]);
-  mobi_page_cache::SetCacheDirForTest(argv[2]);
-  fb2_page_cache::SetCacheDirForTest(argv[2]);
+  SetCacheDir(argv[2]);
   const Config configs[] = {
       {12, 0, 0, 1, true},  {16, 0, 2, 3, true}, {20, 1, 0, 0, true},
       {14, 2, 2, 2, true},  {9, 2, 1, 1, false}, {18, 0, 1, 5, false},
