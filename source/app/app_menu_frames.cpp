@@ -21,6 +21,7 @@
 #include "menus/bookmark_menu.h"
 #include "menus/chapter_menu.h"
 #include "menus/chapter_menu_utils.h"
+#include "shared/book_format_label.h"
 #include "shared/string_utils.h"
 #include "stats/reading_stats.h"
 #include "shared/orientation_utils.h"
@@ -32,22 +33,6 @@
 #include "ui/text.h"
 
 namespace {
-
-static const char *FormatLabel(format_t format) {
-  switch (format) {
-  case FORMAT_EPUB:
-    return "EPUB";
-  case FORMAT_PDF:
-    return "PDF";
-  case FORMAT_CBZ:
-    return "CBZ";
-  case FORMAT_XHTML:
-    return "XHTML";
-  case FORMAT_UNDEF:
-  default:
-    return "Unknown";
-  }
-}
 
 static std::vector<std::string> WrapToWidth(Text *ts, const std::string &text,
                                             int max_width, int max_lines) {
@@ -839,7 +824,7 @@ void App::RunBookInfoFrame(const FrameInput &input)
          {"author", author},
          {"series", book->GetSeries()},
          {"language", book->GetLanguage()},
-         {"format", FormatLabel(book->format)},
+         {"format", BookFormatLabel(book->GetFileName())},
          {"page", pos},
          {"pages", pages},
          {"chapters", chapters},
