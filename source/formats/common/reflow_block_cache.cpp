@@ -42,7 +42,10 @@ unsigned Version(Format f) {
   // A tall picture under a few rows of text no longer covers them.
   // MOBI 36, FB2 8, EPUB 34: a wide picture is no longer squeezed into the last
   // rows, and code keeps the margins of its paragraph. FB2 8 has note links.
-  return f == Mobi ? 36 : f == Fb2 ? 8 : 34;
+  // MOBI 37, FB2 9, EPUB 35: pages carry the plan of each picture and the
+  // right margin of a block, and no screen opens with blank lines. EPUB 35
+  // also resolves escaped picture and index paths.
+  return f == Mobi ? 37 : f == Fb2 ? 9 : 35;
 }
 namespace {
 struct Resource {
