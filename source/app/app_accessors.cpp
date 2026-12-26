@@ -310,15 +310,6 @@ void App::SetPdfStickActiveFrames(int frames)
   reader_state_.pdf_stick_active_frames = frames;
 }
 
-u64 App::GetPdfDeferredReadyAtMs() const
-{
-  return reader_state_.pdf_deferred_ready_at_ms;
-}
-
-void App::SetPdfDeferredReadyAtMs(u64 ready_at_ms)
-{
-  reader_state_.pdf_deferred_ready_at_ms = ready_at_ms;
-}
 
 bool App::IsInlineLinkFocusActive() const
 {

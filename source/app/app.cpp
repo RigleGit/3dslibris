@@ -178,7 +178,6 @@ App::App()
   reader_state_.pdf_touch_drag_active = false;
   reader_state_.pdf_touch_last_x = -1;
   reader_state_.pdf_touch_last_y = -1;
-  reader_state_.pdf_deferred_ready_at_ms = 0;
 
   // Initialize status log.
   status_log_file_ = nullptr;

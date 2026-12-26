@@ -95,8 +95,6 @@ bool GoToPageDialog::Confirm() {
   const int target_page =
       settings::ClampGoToPageTarget(target_page_, book->GetPageCount());
 
-  if (book->IsFixedLayout())
-    book_renderer::CancelFixedLayoutDeferredWork(book);
   book->SetPosition(target_page);
   if (book->IsFixedLayout())
     book_renderer::ResetFixedLayoutViewportForNavigation(book);
@@ -118,12 +116,6 @@ bool GoToPageDialog::Confirm() {
   }
   app_.ShowCurrentBookView();
   book_renderer::DrawCurrentView(book, app_.ts.get());
-  app_.SetPdfDeferredReadyAtMs(
-      (book->IsFixedLayout() &&
-       book_renderer::HasPendingFixedLayoutDeferredWork(book))
-          ? (osGetTime() +
-             book_renderer::GetFixedLayoutDeferredDelayMs(book))
-          : 0);
   app_.RequestStatusRedraw();
   open_ = false;
   return true;

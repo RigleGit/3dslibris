@@ -133,27 +133,12 @@ bool HasPendingFixedLayoutDeferredWork(const Book *book) {
   return false;
 }
 
-u32 GetFixedLayoutDeferredDelayMs(const Book *book) {
-  if (!book)
-    return 0;
-  if (book->IsPdf())
-    return book->GetMuPdfDeferredDelayMs();
-  return 0;
-}
-
 bool PumpDeferredFixedLayoutWork(Book *book, u32 budget_ms) {
   if (!book)
     return false;
   if (book->IsPdf())
     return book->PumpDeferredMuPdfWork(budget_ms);
   return false;
-}
-
-void CancelFixedLayoutDeferredWork(Book *book) {
-  if (!book)
-    return;
-  if (book->IsPdf())
-    book->CancelMuPdfIncrementalRender();
 }
 
 } // namespace book_renderer

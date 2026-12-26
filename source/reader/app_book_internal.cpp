@@ -177,8 +177,6 @@ bool ReuseParsedBook(App *app) {
     selected->ResetCbzFailureState();
     selected->ResetCbzTransientViewState();
     DBG_LOG(app, "BOOK reopen: state reset complete");
-  } else if (selected->IsFixedLayout()) {
-    selected->CancelMuPdfIncrementalRender();
   }
   app->SetCurrentBook(selected);
   if (app->GetMode() == AppMode::Browser) {
@@ -319,7 +317,6 @@ void DetachCurrentBookForSwitch(App *app, Book *next_book,
            next_session_id, SafeBookName(next_book), reason ? reason : "");
   app->SetCurrentBook(NULL);
   app->SetCurrentBookSessionId(0);
-  app->SetPdfDeferredReadyAtMs(0);
   // Retained EPUB relayout results belong to the book being left.
   epub_relayout_memo::Clear();
   current->Close();

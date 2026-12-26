@@ -34,8 +34,6 @@ bool SetPage(Book *book, Text *ts, uint16_t page, bool draw) {
     return false;
   if (book->IsCbz())
     book->ResetCbzFailureState();
-  if (book->IsFixedLayout())
-    book_renderer::CancelFixedLayoutDeferredWork(book);
   book->SetPosition(page);
   book->ClearFocusedInlineLink();
   if (book->IsFixedLayout())

@@ -112,50 +112,39 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
   bool status_dirty = false;
   bool viewport_drawn = false;
 
-  const auto delay_deferred = [&]() {
-    const uint32_t delay_ms = book_renderer::GetFixedLayoutDeferredDelayMs(book);
-    app.SetPdfDeferredReadyAtMs(delay_ms ? (osGetTime() + delay_ms) : 0);
-  };
   const auto draw_viewport = [&]() {
     book_nav::DrawPage(book, ts);
     viewport_drawn = true;
     status_dirty = ViewportDrawOverwroteHud(ts) || status_dirty;
-    delay_deferred();
   };
 
   if (keys & ctrl.zoom_in) {
     if (book_renderer::ChangeFixedLayoutZoom(book, 1)) {
       book_nav::DrawPage(book, ts);
       status_dirty = true;
-      delay_deferred();
     }
   } else if (keys & ctrl.zoom_out) {
     if (book_renderer::ChangeFixedLayoutZoom(book, -1)) {
       book_nav::DrawPage(book, ts);
       status_dirty = true;
-      delay_deferred();
     }
   } else if (reader_input_utils::FixedLayoutSupportsShoulderPageTurn(book->format) &&
              (keys & ctrl.fixed_shoulder_next)) {
     if (book_nav::TurnPage(book, ts, pagecurrent, pagecount, 1)) {
       status_dirty = true;
-      delay_deferred();
     }
   } else if (reader_input_utils::FixedLayoutSupportsShoulderPageTurn(book->format) &&
              (keys & ctrl.fixed_shoulder_prev)) {
     if (book_nav::TurnPage(book, ts, pagecurrent, pagecount, -1)) {
       status_dirty = true;
-      delay_deferred();
     }
   } else if (keys & ctrl.fixed_page_next) {
     if (book_nav::TurnPage(book, ts, pagecurrent, pagecount, 1)) {
       status_dirty = true;
-      delay_deferred();
     }
   } else if (keys & ctrl.fixed_page_prev) {
     if (book_nav::TurnPage(book, ts, pagecurrent, pagecount, -1)) {
       status_dirty = true;
-      delay_deferred();
     }
   } else if (keys & ctrl.fixed_chapter_next) {
     if (!book->GetChapters().empty()) {
@@ -163,11 +152,9 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
         book_renderer::ResetFixedLayoutViewportForNavigation(book);
         book_nav::DrawPage(book, ts);
         status_dirty = true;
-        delay_deferred();
       }
     } else if (book_nav::TurnPage(book, ts, pagecurrent, pagecount, 1)) {
       status_dirty = true;
-      delay_deferred();
     }
   } else if (keys & ctrl.fixed_chapter_prev) {
     if (!book->GetChapters().empty()) {
@@ -175,11 +162,9 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
         book_renderer::ResetFixedLayoutViewportForNavigation(book);
         book_nav::DrawPage(book, ts);
         status_dirty = true;
-        delay_deferred();
       }
     } else if (book_nav::TurnPage(book, ts, pagecurrent, pagecount, -1)) {
       status_dirty = true;
-      delay_deferred();
     }
   } else if (keys & KEY_TOUCH) {
     touchPosition mapped = app.MapTouch(input);
@@ -286,13 +271,10 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
 
   if (!status_dirty && !viewport_drawn &&
       !(held & KEY_TOUCH) && keys == 0 &&
-      book_renderer::HasPendingFixedLayoutDeferredWork(book) &&
-      osGetTime() >= app.GetPdfDeferredReadyAtMs()) {
+      book_renderer::HasPendingFixedLayoutDeferredWork(book)) {
     const uint32_t budget_ms = 4;
     const bool worked =
         book_renderer::PumpDeferredFixedLayoutWork(book, budget_ms);
-    const uint32_t delay_ms = book_renderer::GetFixedLayoutDeferredDelayMs(book);
-    app.SetPdfDeferredReadyAtMs(delay_ms ? (osGetTime() + delay_ms) : 0);
     if (worked) {
       book_nav::DrawPage(book, ts);
       status_dirty = true;

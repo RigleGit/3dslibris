@@ -301,11 +301,6 @@ u8 ReaderController::OpenBook()
     bookcurrent_->SetPosition(0);
   book_nav::DrawPage(bookcurrent_, ts);
   boot_trace::Boot("open book first page drawn");
-  if (bookcurrent_ && bookcurrent_->IsFixedLayout())
-    app_.SetPdfDeferredReadyAtMs(
-        book_renderer::HasPendingFixedLayoutDeferredWork(bookcurrent_)
-            ? (osGetTime() + book_renderer::GetFixedLayoutDeferredDelayMs(bookcurrent_))
-            : 0);
   app_.RequestStatusRedraw();
   app_.SetPrefsLayoutNoticePending(false);
   prefs->Write();

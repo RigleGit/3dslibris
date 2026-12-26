@@ -27,15 +27,11 @@ struct App {
   void PrintStatus(const char *) {}
   void ReturnFromPrefs() { returned = true; captured_position = book.position; }
   void ShowCurrentBookView() { assert(false); }
-  void SetPdfDeferredReadyAtMs(unsigned long long) { assert(false); }
   void RequestStatusRedraw() { assert(false); }
 };
 namespace book_renderer {
-void CancelFixedLayoutDeferredWork(Book *) { assert(false); }
 void ResetFixedLayoutViewportForNavigation(Book *) { assert(false); }
 void DrawCurrentView(Book *, Text *) { assert(false); }
-bool HasPendingFixedLayoutDeferredWork(Book *) { assert(false); return false; }
-unsigned GetFixedLayoutDeferredDelayMs(Book *) { assert(false); return 0; }
 }
 class GoToPageDialog {
 public:

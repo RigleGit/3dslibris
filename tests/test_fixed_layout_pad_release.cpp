@@ -25,7 +25,6 @@ struct App {
   bool touch=false, new3ds=true;
   reader::ReaderLayoutState reader_layout;
   int last_x=-1, last_y=-1;
-  uint64_t ready_at=0;
   struct { uint32_t r=0, l=0, zl=0, zr=0; } key;
   Prefs settings; Prefs *prefs=&settings;
   bool IsPdfTouchDragActive() const { return touch; }
@@ -35,8 +34,6 @@ struct App {
   void SetPdfTouchLastY(int v) { last_y=v; }
   int GetPdfTouchLastX() const { return last_x; }
   int GetPdfTouchLastY() const { return last_y; }
-  void SetPdfDeferredReadyAtMs(uint64_t v) { ready_at=v; }
-  uint64_t GetPdfDeferredReadyAtMs() const { return ready_at; }
   touchPosition MapTouch(const FrameInput &i) { return {(unsigned short)i.touch_raw_x, (unsigned short)i.touch_raw_y}; }
   int stick_frames=0;
   int GetPdfStickActiveFrames() const { return stick_frames; }
@@ -69,7 +66,6 @@ Controller *Instance() { return idle_instance; }
 static std::vector<bool> draw_interactions;
 static int pumps=0, pans=0, touch_moves=0;
 static float last_pan_x=0.0f, last_pan_y=0.0f;
-static uint32_t deferred_delay=20;
 static bool turn_succeeds=false, zoom_succeeds=false;
 static int turn_calls=0, turn_direction=0, zoom_step=0;
 namespace book_renderer {
@@ -77,7 +73,6 @@ bool TranslateFixedLayoutViewport(Book *b, float x, float y) {
   ++pans; last_pan_x=x; last_pan_y=y; return b->can_move;
 }
 void SetFixedLayoutViewportInteraction(Book *b, bool active) { b->interaction=active; }
-uint32_t GetFixedLayoutDeferredDelayMs(Book *) { return deferred_delay; }
 bool ChangeFixedLayoutZoom(Book *, int step) { zoom_step=step; return zoom_succeeds; }
 bool JumpFixedLayoutChapter(Book *, int) { return false; }
 void ResetFixedLayoutViewportForNavigation(Book *) {}
@@ -281,7 +276,7 @@ int main() {
   pad.dx=60;
   assert(Frame(app, book, text)); assert(Frame(app, book, text));
   assert((draw_interactions == std::vector<bool>{true, true}));
-  assert(app.ready_at == now + 20 && pumps == 0);
+  assert(pumps == 0);
   pad.dx=0;
   assert(Frame(app, book, text));
   assert((draw_interactions == std::vector<bool>{true, true, false}));
@@ -308,13 +303,10 @@ int main() {
   assert(!app.touch && app.last_x == -1 && app.last_y == -1 && !draw_interactions.back());
   const size_t after_release=draw_interactions.size();
   assert(!Frame(app, book, text) && draw_interactions.size() == after_release);
-  book.pending=true; now=app.ready_at-1;
-  assert(!Frame(app, book, text) && pumps == 0);
-  now=app.ready_at;
+  book.pending=true;
   assert(!Frame(app, book, text, 1u) && pumps == 0); // Input takes priority over idle work.
   assert(Frame(app, book, text) && pumps == 1 && !draw_interactions.back());
-  assert(app.ready_at == now + 20);
-  now=app.ready_at; pad.dx=60;
+  pad.dx=60;
   assert(Frame(app, book, text) && pumps == 1); // A pan redraw defers expensive work.
   TestPanPreservesUndamagedHud();
   puts("PASS: full input handler schedules interaction/release draws and eligible idle work");

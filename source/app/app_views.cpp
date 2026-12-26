@@ -78,9 +78,6 @@ void App::ShowLibraryView()
     // Keep recently-opened ordering in sync when returning from reader mode.
     if (prefs && prefs->library_sort_mode == LIBRARY_SORT_RECENT)
       ReSortLibraryBooks();
-    // Cancel any in-progress PDF/CBZ strip render so the worker thread is
-    // idle before browser warmup jobs can start touching MuPDF lock state.
-    book_renderer::CancelFixedLayoutDeferredWork(bookcurrent_);
   }
 
   ts->SetPixelSize((u8)reader_layout.font_size);

@@ -66,7 +66,6 @@ Source FromBook(Book *b) {
 }
 }
 namespace book_renderer {
-void CancelFixedLayoutDeferredWork(Book*) {}
 void ResetFixedLayoutViewportForNavigation(Book*) {}
 }
 namespace book_nav {

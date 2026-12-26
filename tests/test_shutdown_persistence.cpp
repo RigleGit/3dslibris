@@ -17,7 +17,6 @@ struct Book {
   void RequestAbortOpen() {}
   void Close() { ++close_calls; }
 };
-namespace book_renderer { void CancelFixedLayoutDeferredWork(Book *) {} }
 struct App;
 struct Prefs {
   App *app;
@@ -59,7 +58,6 @@ struct App {
   void SetInlineLinkHoldConsumed(bool) {}
   void SetInlineLinkHoldStartedAtMs(u64) {}
   void SetCurrentBookSessionId(unsigned) {}
-  void SetPdfDeferredReadyAtMs(u64) {}
   void CloseBook();
   void PrepareForShutdown();
 };

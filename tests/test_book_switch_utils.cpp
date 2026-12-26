@@ -18,19 +18,18 @@ struct Book {
   void Close();
 };
 struct App {
-  Book *current=nullptr; Book *selected=nullptr; unsigned int session=7; unsigned int ready_at=123;
+  Book *current=nullptr; Book *selected=nullptr; unsigned int session=7;
   std::string status;
   Book *GetCurrentBook() const { return current; }
   Book *GetSelectedBook() const { return selected; }
   void PrintStatus(const char *value) { status=value; }
   void SetCurrentBook(Book *value) { current=value; }
   void SetCurrentBookSessionId(unsigned int value) { session=value; }
-  void SetPdfDeferredReadyAtMs(unsigned int value) { ready_at=value; }
 };
 void Book::Close() {
   if (require_detached) {
     assert(owner && owner->current == nullptr);
-    assert(owner->session == 0 && owner->ready_at == 0);
+    assert(owner->session == 0);
   }
   ++closes;
 }
@@ -69,10 +68,10 @@ static void TestSwitchAndFailedOpenCleanup() {
   assert(current.closes == 0 && next.closes == 0);
   app.current=&current;
   DetachCurrentBookForSwitch(&app, &current, 8, "test");
-  assert(current.closes == 0 && app.current == &current && app.session == 7 && app.ready_at == 123);
+  assert(current.closes == 0 && app.current == &current && app.session == 7);
   DetachCurrentBookForSwitch(&app, &next, 8, "test");
   assert(current.closes == 1 && next.closes == 0 && app.current == nullptr);
-  app.current=&current; app.session=9; app.ready_at=456;
+  app.current=&current; app.session=9;
   DetachCurrentBookForSwitch(&app, nullptr, 0, "leave");
   assert(current.closes == 2 && app.current == nullptr);
   CloseFailedOpenBook(&app, nullptr, 8, "missing");

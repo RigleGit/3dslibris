@@ -101,7 +101,6 @@ void ReaderController::OnAppletSuspendRequested()
   app_.SetPdfTouchDragActive(false);
   app_.SetPdfTouchLastX(-1);
   app_.SetPdfTouchLastY(-1);
-  app_.SetPdfDeferredReadyAtMs(0);
   if (bookcurrent_)
     bookcurrent_->SuspendFixedLayoutWorkers();
 }
@@ -129,11 +128,7 @@ void ReaderController::OnAppletResumed()
            bookcurrent_->GetFileName() ? bookcurrent_->GetFileName() : "");
 #endif
   if (bookcurrent_->IsFixedLayout())
-  {
     bookcurrent_->ResumeFixedLayoutWorkers();
-    const u32 delay_ms = book_renderer::GetFixedLayoutDeferredDelayMs(bookcurrent_);
-    app_.SetPdfDeferredReadyAtMs(delay_ms ? (osGetTime() + delay_ms) : 0);
-  }
 }
 
 void ReaderController::MarkProgressDirty(Book *book)
@@ -597,9 +592,6 @@ void ReaderController::ToggleBookmark()
   TryPersistProgress(bookcurrent_, false);
 
   book_nav::DrawPage(bookcurrent_, ts);
-  const u32 delay_ms =
-      bookcurrent_ ? book_renderer::GetFixedLayoutDeferredDelayMs(bookcurrent_) : 0;
-  app_.SetPdfDeferredReadyAtMs(delay_ms ? (osGetTime() + delay_ms) : 0);
   app_.RequestStatusRedraw();
 }
 
@@ -633,7 +625,6 @@ void ReaderController::CloseBook(bool persist_progress)
     app_.SetCurrentBookSessionId(0);
   }
   ResetProgressAutosave(nullptr);
-  app_.SetPdfDeferredReadyAtMs(0);
   ResetOpeningState(&app_);
   ClearDeferredRelayoutState();
 }
