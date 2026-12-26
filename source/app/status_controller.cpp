@@ -25,7 +25,6 @@
 #include "shared/app_flow_utils.h"
 #include "shared/battery_utils.h"
 #include "shared/orientation_utils.h"
-#include "shared/text_access_lock.h"
 #include "settings/prefs.h"
 #include "ui/text.h"
 
@@ -173,14 +172,6 @@ void StatusController::UpdateStatus()
     return;
   }
 
-  // An async parse owns the shared Text (style, margins, screen). Drawing the
-  // HUD now would change what the parser measures. Skip, and keep the redraw
-  // pending so the next free frame paints it.
-  if (!text_access::TryLockForUi())
-  {
-    force_redraw_ = true;
-    return;
-  }
   u16 *screen = app_.ts->GetScreen();
 
   char tmsg[24];
@@ -419,5 +410,4 @@ void StatusController::UpdateStatus()
   last_minute_ = minute_of_day;
   last_display_token_ = display_token;
   force_redraw_ = false;
-  text_access::UnlockForUi();
 }

@@ -96,9 +96,6 @@ u8 ReaderController::OpenBook()
 
   ApplyEffectiveTextLayoutSettings(&app_, selected_book);
 
-  const bool use_async_reflow =
-      !debug_runtime::BackgroundWorkersDisabled() &&
-      selected_book->SupportsAsyncReflowOpen();
   const bool needs_relayout = app_.BookNeedsRelayout(selected_book);
   const bool switching_books =
       (bookcurrent_ && bookcurrent_ != selected_book);
@@ -108,10 +105,9 @@ u8 ReaderController::OpenBook()
                              ? app_.GetCurrentBookSessionId()
                              : app_.AllocateBookSessionId());
   DBG_LOGF(&app_,
-           "BOOK switch: request session=%u current_session=%u current=%s selected=%s needs_relayout=%u async=%u",
+           "BOOK switch: request session=%u current_session=%u current=%s selected=%s needs_relayout=%u",
            session_id, app_.GetCurrentBookSessionId(), SafeBookName(bookcurrent_),
-           SafeBookName(selected_book), needs_relayout ? 1u : 0u,
-           use_async_reflow ? 1u : 0u);
+           SafeBookName(selected_book), needs_relayout ? 1u : 0u);
 
   // Switching books closes the previous one in DetachCurrentBookForSwitch().
   // Persist first so Close() cannot reset/write it back as page 1.
@@ -147,18 +143,10 @@ u8 ReaderController::OpenBook()
   OpenBookRelayoutState relayout_state =
       CaptureRelayoutState(selected_book, needs_relayout);
   ClearDeferredRelayoutState();
-  if (app_.IsOpeningPending() && app_.GetOpeningBook())
-  {
-    DBG_LOGF(&app_, "BOOK open reset: cancelling stale opening session=%u book=%s",
-             app_.GetOpeningSessionId(), SafeBookName(app_.GetOpeningBook()));
-    app_.GetOpeningBook()->CancelAsyncReflowOpen();
-  }
   ResetOpeningState(&app_);
 
   // While parsing a new book, avoid displaying stale browser highlight state.
   DrawOpeningSplash(&app_);
-  app_.SetOpeningSpineProgress(0, 0);
-  app_.SetOpeningDrawnProgressSeq(0);
   if (app_.ShouldAbortWork())
   {
     app_.SetMode(AppMode::Browser);
@@ -204,42 +192,6 @@ u8 ReaderController::OpenBook()
     return 0;
   }
 
-  if (use_async_reflow)
-  {
-    boot_trace::Boot("open book async path begin");
-    if (switching_books)
-    {
-      app_.PauseBrowserJobs();
-    }
-    DetachCurrentBookForSwitch(&app_, selected_book, session_id, "async-open");
-    app_.SetOpeningPending(true);
-    app_.SetOpeningBook(selected_book);
-    app_.SetOpeningSessionId(session_id);
-    app_.SetOpeningNeedsRelayout(relayout_state.needs_relayout);
-    app_.SetOpeningOldPageCount(relayout_state.old_page_count);
-    app_.SetOpeningOldPosition(relayout_state.old_position);
-    app_.MutableOpeningOldBookmarks() = relayout_state.old_bookmarks;
-    app_.SetOpeningStartedAtMs(osGetTime());
-    app_.ApplyRenderOrientation(app_.portrait_orientation);
-    app_.SetMode(AppMode::Opening);
-    if (selected_book->StartAsyncReflowOpen(session_id))
-    {
-      boot_trace::Boot("open book async submitted");
-      DBG_LOGF(&app_, "REFLOW: async open submitted session=%u book=%s",
-               session_id,
-               selected_book->GetFileName()
-                   ? selected_book->GetFileName()
-                   : "");
-      return 0;
-    }
-    boot_trace::Boot("open book async fallback");
-    ResetOpeningState(&app_);
-    app_.SetMode(AppMode::Browser);
-    DBG_LOGF(&app_, "REFLOW: async open fallback book=%s",
-             selected_book->GetFileName()
-                 ? selected_book->GetFileName()
-                 : "");
-  }
   boot_trace::Boot("open book sync parse begin");
   if (u8 err = OpenSelectedBook(&app_, session_id))
   {

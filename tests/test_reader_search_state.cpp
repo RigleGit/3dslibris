@@ -36,7 +36,6 @@ struct Book {
   unsigned GetPageCount() { return pages.size(); }
   int GetPosition() { return position; }
   void SetPosition(int p) { position=p; }
-  bool IsAsyncReflowOpenPending() { return false; }
   unsigned char GetOrientation() { return 2; }
   bool IsCbz() { return false; }
   bool IsFixedLayout() { return false; }

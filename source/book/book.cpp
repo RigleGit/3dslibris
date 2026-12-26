@@ -11,6 +11,7 @@
     - Page ownership/lifetime and parser integration points.
 */
 
+#include "shared/open_cancel_poll.h"
 #include "shared/perf_turn.h"
 #include "book/book.h"
 #include "shared/string_utils.h"
@@ -109,7 +110,6 @@ Book::Book(const BookContext &c) : ctx(c) {
   // State / Formats
   mupdf_state = NULL;
   cbz_state = NULL;
-  reflow_worker_state = NULL;
   inline_image_probe_uf = NULL;
   format = FORMAT_UNDEF;
   measure_lines_at_text_size = false;
@@ -1029,7 +1029,7 @@ int Book::AdvanceReflowPageCache() {
 }
 
 void Book::PumpPendingEpubPageCacheSave() {
-  if (!HasPendingEpubPageCacheSave() || IsAsyncReflowOpenPending())
+  if (!HasPendingEpubPageCacheSave())
     return;
   if (GetPageCount() == 0) {
     CancelPendingEpubPageCacheSave();
@@ -1072,11 +1072,23 @@ void Book::FlushPendingCacheSaves() {
   mobi_page_cache_save_pending = false;
 }
 
+void Book::PrepareForOpen() {
+  Text *text = GetText();
+  if (text)
+    text->SetStyle(TEXT_STYLE_REGULAR);
+  ResetReadingPaceEstimate();
+  ClearOpenAbortRequest();
+  open_cancel_poll::Reset();
+  tocResolveTried = false;
+  tocResolved = false;
+  ClearTocConfidence();
+  ClearChapterAnchors();
+}
+
 void Book::Close() {
   delete reflow_cache_reader_;
   reflow_cache_reader_ = NULL;
   reflow_pending_position_ = -1;
-  CancelAsyncReflowOpen();
   CancelPendingEpubPageCacheSave();
   mobi_page_cache_save_pending = false;
   std::vector<Page *>::iterator it = pages.begin();
@@ -1088,7 +1100,6 @@ void Book::Close() {
   {
     std::vector<Page *>().swap(pages);
   }
-  ResetReflowWorkerState();
   ResetCbzState();
   ResetMuPdfState();
   {

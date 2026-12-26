@@ -15,7 +15,6 @@ struct Book {
   int position = 38, close_calls = 0;
   void CancelPendingEpubPageCacheSave() {}
   void RequestAbortOpen() {}
-  void CancelAsyncReflowOpen() {}
   void Close() { ++close_calls; }
 };
 namespace book_renderer { void CancelFixedLayoutDeferredWork(Book *) {} }

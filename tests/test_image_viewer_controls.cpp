@@ -114,9 +114,6 @@ struct Book {
   int GetPosition() {
     return 0;
   }
-  bool IsAsyncReflowOpenPending() {
-    return false;
-  }
   Page *GetPage() {
     return &page;
   }

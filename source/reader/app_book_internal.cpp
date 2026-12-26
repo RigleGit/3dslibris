@@ -24,7 +24,6 @@
 #include "reader/book_switch_utils.h"
 #include "shared/debug_log.h"
 #include "shared/orientation_utils.h"
-#include "shared/text_access_lock.h"
 #include "shared/string_utils.h"
 #include "settings/prefs.h"
 #include "ui/text.h"
@@ -293,23 +292,6 @@ void DrawOpeningSplashImpl(App *app, unsigned spine_done, unsigned spine_total,
 
 void DrawOpeningSplash(App *app) { DrawOpeningSplashImpl(app, 0, 0); }
 
-void MaybeDrawOpeningSplashProgress(App *app) {
-  if (!app || !app->IsOpeningPending() || !app->GetOpeningBook())
-    return;
-
-  const unsigned int seq = app->GetOpeningProgressSeq();
-  if (seq == 0 || seq == app->GetOpeningDrawnProgressSeq())
-    return;
-
-  // The worker owns the shared Text while it parses; retry on a later frame.
-  if (!text_access::TryLockForUi())
-    return;
-  DrawOpeningSplashImpl(app, app->GetOpeningSpineDone(),
-                        app->GetOpeningSpineTotal());
-  text_access::UnlockForUi();
-  app->SetOpeningDrawnProgressSeq(seq);
-}
-
 void ResetOpeningState(App *app) {
   if (!app)
     return;
@@ -319,10 +301,7 @@ void ResetOpeningState(App *app) {
   app->SetOpeningNeedsRelayout(false);
   app->SetOpeningOldPageCount(0);
   app->SetOpeningOldPosition(0);
-  app->SetOpeningSpineProgress(0, 0);
-  app->SetOpeningDrawnProgressSeq(0);
   app->MutableOpeningOldBookmarks().clear();
-  app->SetOpeningStartedAtMs(0);
 }
 
 void DetachCurrentBookForSwitch(App *app, Book *next_book,

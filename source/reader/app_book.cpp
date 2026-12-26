@@ -36,7 +36,6 @@
 #include "shared/app_flow_utils.h"
 #include "shared/debug_runtime_mode.h"
 #include "shared/orientation_utils.h"
-#include "shared/text_access_lock.h"
 #include "shared/string_utils.h"
 #include "reader/book_page_nav.h"
 #include "reader/book_switch_utils.h"
@@ -75,15 +74,9 @@ void DrawOpeningSplashWithProgress(unsigned done, unsigned total,
   App *app = static_cast<App *>(user_data);
   if (!app)
     return;
+  // A stepped preparation draws its own progress (AdvanceCachePreparation).
   if (!app->IsOpeningPending())
-  {
     DrawOpeningSplashImpl(app, done, total);
-    return;
-  }
-  app->SetOpeningSpineProgress(done, total);
-  // Runs on the reflow worker between spine items: the only point where the
-  // parse hands the shared Text to the UI so the splash progress can redraw.
-  text_access::YieldToUi();
 }
 
 void ReaderController::ClearDeferredRelayoutState()
@@ -135,10 +128,6 @@ void ReaderController::OnAppletResumed()
            bookcurrent_->IsFixedLayout() ? 1 : 0,
            bookcurrent_->GetFileName() ? bookcurrent_->GetFileName() : "");
 #endif
-  // Complete the deferred reflow-worker join from suspend. Non-blocking —
-  // if the worker hasn't exited yet, the next StartAsyncReflowOpen call
-  // picks it up via its existing non-blocking cleanup branch.
-  bookcurrent_->FinishShutdownReflowWorker();
   if (bookcurrent_->IsFixedLayout())
   {
     bookcurrent_->ResumeFixedLayoutWorkers();
@@ -360,196 +349,14 @@ bool ReaderController::AdvanceCachePreparation(const FrameInput &input) {
 
 void ReaderController::HandleEventInOpening(const FrameInput &input)
 {
-  Prefs *prefs = app_.prefs.get();
-  Text *ts = app_.ts.get();
   if (app_.ShouldAbortWork())
     return;
   if (AdvanceCachePreparation(input))
     return;
-  MaybeDrawOpeningSplashProgress(&app_);
-  const u32 keys = input.keys_down;
-
-  if (keys & (app_.key.b | app_.key.start | app_.key.select))
-  {
-    Book *cancel_book = app_.GetOpeningBook();
-    if (cancel_book)
-    {
-#ifdef DSLIBRIS_DEBUG
-      DBG_LOGF(&app_, "BOOK open cancel: session=%u book=%s",
-               app_.GetOpeningSessionId(),
-               cancel_book->GetFileName() ? cancel_book->GetFileName() : "");
-#endif
-      cancel_book->RequestAbortOpen();
-      cancel_book->CancelAsyncReflowOpen();
-    }
-    app_.SetOpeningPending(false);
-    app_.SetOpeningBook(NULL);
-    app_.SetOpeningSessionId(0);
-    app_.SetOpeningNeedsRelayout(false);
-    app_.SetOpeningOldPageCount(0);
-    app_.SetOpeningOldPosition(0);
-    app_.MutableOpeningOldBookmarks().clear();
-    app_.SetOpeningStartedAtMs(0);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
-    return;
-  }
-
-  if (!app_.IsOpeningPending() || !app_.GetOpeningBook())
-  {
-    ResetOpeningState(&app_);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
-    return;
-  }
-
-  Book *opening_book = app_.GetOpeningBook();
-  const unsigned int opening_session_id = app_.GetOpeningSessionId();
-  if (!opening_book->PumpAsyncReflowOpen())
-    return;
-
-  boot_trace::Boot("async open complete begin");
-  const u8 err = opening_book->ConsumeAsyncReflowOpenResult();
-#ifdef DSLIBRIS_DEBUG
-  {
-    const u64 elapsed_ms =
-        app_.GetOpeningStartedAtMs() ? (osGetTime() - app_.GetOpeningStartedAtMs()) : 0;
-    DBG_LOGF(&app_,
-             "REFLOW: async open complete session=%u rc=%u ms=%llu book=%s",
-             app_.GetOpeningSessionId(), (unsigned)err,
-             (unsigned long long)elapsed_ms,
-             opening_book->GetFileName() ? opening_book->GetFileName() : "");
-  }
-#endif
-
-  OpenBookRelayoutState relayout_state = {
-      app_.IsOpeningNeedsRelayout(), app_.GetOpeningOldPageCount(),
-      app_.GetOpeningOldPosition(), app_.MutableOpeningOldBookmarks()};
-
+  // No preparation is running: there is nothing left to open.
   ResetOpeningState(&app_);
-
-  if (err)
-  {
-    boot_trace::Boot("async open failed");
-    CloseFailedOpenBook(&app_, opening_book, opening_session_id,
-                        err == BOOK_ERR_CANCELLED ? "cancelled"
-                                                  : "async-open-failed");
-    app_.SetCurrentBook(nullptr);
-    app_.SetCurrentBookSessionId(0);
-    app_.SetPdfDeferredReadyAtMs(0);
-    ClearDeferredRelayoutState();
-    if (err == BOOK_ERR_CANCELLED)
-    {
-      app_.SetMode(AppMode::Browser);
-      app_.SetBrowserDirty(true);
-      return;
-    }
-    if (const char *desc = DescribeBookOpenError(err))
-    {
-      app_.PrintStatus(desc);
-    }
-    else
-    {
-      char msg[64];
-      snprintf(msg, sizeof(msg), "error (%d)", err);
-      app_.PrintStatus(msg);
-    }
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
-    return;
-  }
-
-  const int pageCount = opening_book->GetPageCount();
-  if (!ShouldAttachOpeningResult(opening_session_id,
-                                 opening_book->GetOpenSessionId(),
-                                 opening_book->IsOpenAbortRequested(),
-                                 pageCount))
-  {
-    boot_trace::Boot("async open attach denied");
-    const char *cause = DescribeOpeningFailureCause(
-        opening_session_id, opening_book->GetOpenSessionId(),
-        opening_book->IsOpenAbortRequested(), pageCount);
-    DBG_LOGF(&app_,
-             "BOOK attach denied: cause=%s session=%u book_session=%u pages=%d book=%s",
-             cause, opening_session_id, opening_book->GetOpenSessionId(),
-             pageCount, SafeBookName(opening_book));
-    if (strcmp(cause, "aborted") != 0)
-      app_.PrintStatus("error: book has no parsed pages");
-    CloseFailedOpenBook(&app_, opening_book, opening_session_id, cause);
-    app_.SetCurrentBook(nullptr);
-    app_.SetCurrentBookSessionId(0);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
-    return;
-  }
-
-  app_.SetCurrentBook(opening_book);
-  app_.SetCurrentBookSessionId(opening_session_id);
-  Book *bookcurrent_ = app_.GetCurrentBook();
-  bookcurrent_->SetLayoutRevision(app_.GetLayoutRevision());
-  DBG_LOGF(&app_, "BOOK open attach session=%u book=%s", opening_session_id,
-           SafeBookName(bookcurrent_));
-  DBG_LOGF(&app_, "Generated %d pages", pageCount);
-
-  deferred_relayout_utils::OpenRelayoutPlan open_plan =
-      deferred_relayout_utils::BuildOpenRelayoutPlan(
-          relayout_state.needs_relayout, false,
-          relayout_state.old_page_count, relayout_state.old_position, pageCount,
-          relayout_state.old_bookmarks);
-  if (open_plan.has_remap)
-  {
-    bookcurrent_->SetPosition(open_plan.mapped_position);
-    ApplyRemappedBookmarks(bookcurrent_, open_plan.mapped_bookmarks);
-  }
-  if (open_plan.defer_final_remap)
-  {
-    app_.SetDeferredRelayoutPending(true);
-    app_.SetDeferredRelayoutBook(bookcurrent_);
-    app_.SetDeferredRelayoutOldPageCount(relayout_state.old_page_count);
-    app_.SetDeferredRelayoutOldPosition(relayout_state.old_position);
-    app_.MutableDeferredRelayoutOldBookmarks() = relayout_state.old_bookmarks;
-    app_.SetDeferredRelayoutInitialPosition(open_plan.mapped_position);
-  }
-  else
-  {
-    ClearDeferredRelayoutState();
-  }
-  if (bookcurrent_->HasPendingMobiPageCacheSave())
-  {
-    boot_trace::Boot("async open cache save begin");
-    DrawOpeningSplashImpl(&app_, 0, 0, "saving cache...");
-#ifdef DSLIBRIS_DEBUG
-    u64 t0_flush = osGetTime();
-#endif
-    bookcurrent_->FlushPendingCacheSaves();
-    boot_trace::Boot("async open cache save done");
-#ifdef DSLIBRIS_DEBUG
-    DBG_LOGF(&app_, "FlushPendingCacheSaves (open): ms=%u", (unsigned)(osGetTime() - t0_flush));
-#endif
-  }
-
-  app_.ShowCurrentBookView();
-  boot_trace::Boot("async open show book view");
-  DBG_LOG(&app_, "OpenBook: switched mode to APP_MODE_BOOK");
-
-  bookcurrent_->SetLastOpenedTime((uint32_t)time(NULL));
-  DBG_LOGF(&app_, "recently-opened: recording t=%lu for \"%s\"",
-           (unsigned long)bookcurrent_->GetLastOpenedTime(),
-           bookcurrent_->GetFileName() ? bookcurrent_->GetFileName() : "?");
-  if (bookcurrent_->GetPosition() >= pageCount)
-    bookcurrent_->SetPosition(0);
-  book_nav::DrawPage(bookcurrent_, ts);
-  boot_trace::Boot("async open first page drawn");
-  if (bookcurrent_ && bookcurrent_->IsFixedLayout())
-    app_.SetPdfDeferredReadyAtMs(
-        book_renderer::HasPendingFixedLayoutDeferredWork(bookcurrent_)
-            ? (osGetTime() + book_renderer::GetFixedLayoutDeferredDelayMs(bookcurrent_))
-            : 0);
-  app_.RequestStatusRedraw();
-  app_.SetPrefsLayoutNoticePending(false);
-  prefs->Write();
-  ResetProgressAutosave(bookcurrent_);
-  boot_trace::Boot("async open done");
+  app_.SetMode(AppMode::Browser);
+  app_.SetBrowserDirty(true);
 }
 
 void ReaderController::ReportPageCacheError() {
@@ -578,7 +385,7 @@ void ReaderController::TickGlyphPrewarm(const FrameInput &input) {
   const bool blocked =
       app_.ShouldAbortWork() || cache_page_error_ || cache_page_loading_ ||
       book->HasPendingReflowPageRead() || book->HasPendingReflowNavigation() ||
-      book->IsAsyncReflowOpenPending() || app_.ts->HasDirtyScreens();
+      app_.ts->HasDirtyScreens();
   glyph_prewarm_->Tick(&app_, book, app_.ts.get(), input.timestamp_ms, active,
                        blocked);
 }

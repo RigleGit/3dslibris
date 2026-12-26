@@ -44,7 +44,6 @@ struct Book {
   bool IsPdf() { return format == Pdf; }
   bool IsCbz() { return format == Cbz; }
   bool IsFixedLayout() const { return format != Reflowable; }
-  void FinishShutdownReflowWorker() { events.push_back("reflow-finish"); }
   void SuspendFixedLayoutWorkers();
   void ResumeFixedLayoutWorkers();
   void ResetCbzTransientViewState(bool restart) {
@@ -111,7 +110,7 @@ int main() {
   assert(reader.preparation_->paused && !reader.search.dirty);
   reader.OnAppletResumed();
   assert(!reader.preparation_->paused && reader.search.dirty && app.deferred == 25);
-  assert((events == std::vector<std::string>{"pdf-signal", "reflow-finish", "pdf-join", "pdf-release", "pdf-init"}));
+  assert((events == std::vector<std::string>{"pdf-signal", "pdf-join", "pdf-release", "pdf-init"}));
 
   events.clear(); b.format=Book::Cbz;
   app.HandleAppletHook(APTHOOK_ONSLEEP);
@@ -120,7 +119,7 @@ int main() {
   assert(!app.lifecycle_state_.suspended && app.lifecycle_state_.resume);
   reader.OnAppletResumed();
   assert(!reader.preparation_->paused && app.deferred == 0);
-  assert((events == std::vector<std::string>{"cbz-signal", "reflow-finish", "cbz-restart"}));
+  assert((events == std::vector<std::string>{"cbz-signal", "cbz-restart"}));
   events.clear();
   b.format=Book::Reflowable;
   reader.image_viewer_.reset(new ReaderImageViewerSession);

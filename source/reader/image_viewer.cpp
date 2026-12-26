@@ -138,7 +138,7 @@ bool ReaderController::ImageViewerValid() const {
          book->GetLayoutRevision() == s.revision &&
          book->GetPageCount() == s.pages &&
          (unsigned)book->GetPosition() == s.page &&
-         !book->IsAsyncReflowOpenPending() && !app_.BookNeedsRelayout(book);
+         !app_.BookNeedsRelayout(book);
 }
 
 void ReaderController::InvalidateImageViewer() {
@@ -179,8 +179,7 @@ void ReaderController::OpenImageViewer() {
   if (!book ||
       (!HasExtCI(book->GetFileName(), ".epub") && !book->IsMobiFile() &&
        !book_ext_utils::IsFb2Family(book->GetFileName())) ||
-      !book->GetPageCount() || book->IsAsyncReflowOpenPending() ||
-      app_.ShouldAbortWork() || app_.BookNeedsRelayout(book))
+      !book->GetPageCount() || app_.ShouldAbortWork() || app_.BookNeedsRelayout(book))
     return;
   if (book->GetPosition() >= book->GetPageCount())
     return;

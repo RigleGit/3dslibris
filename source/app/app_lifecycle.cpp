@@ -69,7 +69,6 @@ void App::PrepareForShutdown()
   {
     opening_book->RequestAbortOpen();
     book_renderer::CancelFixedLayoutDeferredWork(opening_book);
-    opening_book->CancelAsyncReflowOpen();
     opening_book->CancelPendingEpubPageCacheSave();
   }
 

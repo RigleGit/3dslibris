@@ -105,39 +105,10 @@ void ExpectCString(const char *label, const char *actual, const char *expected) 
 }
 
 
-void TestShouldAttachOpeningResult() {
-  ExpectTrue("valid attach", ShouldAttachOpeningResult(7, 7, false, 4));
-  ExpectFalse("stale attach blocked",
-              ShouldAttachOpeningResult(0, 7, false, 4));
-  ExpectFalse("session mismatch blocked",
-              ShouldAttachOpeningResult(7, 8, false, 4));
-  ExpectFalse("aborted blocked",
-              ShouldAttachOpeningResult(7, 7, true, 4));
-  ExpectFalse("empty pages blocked",
-              ShouldAttachOpeningResult(7, 7, false, 0));
-}
-
-void TestDescribeOpeningFailureCause() {
-  ExpectCString("stale cause",
-                DescribeOpeningFailureCause(0, 7, false, 4),
-                "stale-session");
-  ExpectCString("session cause",
-                DescribeOpeningFailureCause(7, 8, false, 4),
-                "session-mismatch");
-  ExpectCString("aborted cause",
-                DescribeOpeningFailureCause(7, 7, true, 4),
-                "aborted");
-  ExpectCString("empty cause",
-                DescribeOpeningFailureCause(7, 7, false, 0),
-                "empty-parse");
-}
-
 } // namespace
 
 int main() {
   TestSwitchAndFailedOpenCleanup();
   TestSynchronousOpenFailure();
-  TestShouldAttachOpeningResult();
-  TestDescribeOpeningFailureCause();
   return 0;
 }

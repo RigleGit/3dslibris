@@ -52,11 +52,11 @@ void ReaderController::InvalidateSearch(bool forget_query) {
 void ReaderController::OpenSearch() {
   InvalidateImageViewer();
   Book *book = app_.GetCurrentBook();
-  if (!book || book->IsFixedLayout() || !book->GetPageCount() ||
-      book->IsAsyncReflowOpenPending()) return;
+  if (!book || book->IsFixedLayout() || !book->GetPageCount())
+    return;
   if (app_.BookNeedsRelayout(book)) {
     app_.ReturnFromPrefs();
-    if (app_.GetMode() != AppMode::Book || book->IsAsyncReflowOpenPending()) return;
+    if (app_.GetMode() != AppMode::Book) return;
   }
   if (!search_) search_.reset(new ReaderSearchSession);
   ReaderSearchSession &s = *search_;
@@ -225,8 +225,7 @@ void ReaderController::RunSearchFrame(const FrameInput &input) {
   Book *book = app_.GetCurrentBook();
   if (app_.ShouldAbortWork()) return;
   if (!book || book != s.book || book->GetOpenSessionId() != s.session ||
-      book->GetLayoutRevision() != s.revision || book->GetPageCount() != s.pages ||
-      book->IsAsyncReflowOpenPending()) {
+      book->GetLayoutRevision() != s.revision || book->GetPageCount() != s.pages) {
     InvalidateSearch(false);
     if (book) { app_.ShowCurrentBookView(); book_nav::DrawPage(book, app_.ts.get()); }
     else app_.ShowLibraryView();

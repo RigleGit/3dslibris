@@ -46,7 +46,6 @@ void DrawOpeningSplashImpl(App *app, unsigned spine_done, unsigned spine_total,
                            const char *label = "opening book ...",
                            bool draw_top = true);
 void DrawOpeningSplash(App *app);
-void MaybeDrawOpeningSplashProgress(App *app);
 
 void ResetOpeningState(App *app);
 void DetachCurrentBookForSwitch(App *app, Book *next_book,

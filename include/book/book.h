@@ -73,7 +73,6 @@ class Book
 public:
   struct MuPdfState;
   struct CbzState;
-  struct ReflowWorkerState;
   struct InlineImageEntry
   {
     std::string path;
@@ -166,7 +165,6 @@ private:
   std::vector<Page *> pages; //! Owned page objects for the current parsed/open book.
   MuPdfState *mupdf_state;
   CbzState *cbz_state;
-  ReflowWorkerState *reflow_worker_state;
   BookContext ctx;
   unsigned int layout_revision;
   unsigned int open_session_id_;
@@ -180,7 +178,6 @@ private:
   bool EnsureInlineImageMetadata(u16 image_id, InlineImageMetadata *out);
   void ResetMuPdfState();
   void ResetCbzState();
-  void ResetReflowWorkerState();
 
   // TODO: Gradually reduce public mutable runtime state here by moving frequently
   // coupled flags behind narrower helpers/getters once the current refactor settles.
@@ -489,18 +486,6 @@ public:
   void Close();
   void IndexHTML();
   int ParseHTML();
-  bool SupportsAsyncReflowOpen() const;
-  bool StartAsyncReflowOpen(unsigned int session_id = 0);
-  bool PumpAsyncReflowOpen();
-  bool IsAsyncReflowOpenPending() const;
-  u8 ConsumeAsyncReflowOpenResult();
-  void CancelAsyncReflowOpen();
-  // APT-suspend safe shutdown: signal-only, no join. Resume completes via
-  // FinishShutdownReflowWorker(). See reflow_worker.cpp for the rationale —
-  // blocking joins inside HandleAppletSuspend risk HOME menu acknowledgment
-  // timeout. Do NOT call CancelAsyncReflowOpen() from the suspend path.
-  void SignalReflowWorkerShutdown();
-  void FinishShutdownReflowWorker();
   void FlushPendingCacheSaves();
   bool StartReflowPageCache(const std::string &path, size_t budget);
   bool AdoptPreparedReflowPageCache(reflow_block_cache::Reader *reader);
