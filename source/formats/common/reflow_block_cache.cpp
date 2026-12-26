@@ -47,6 +47,13 @@ struct Resource {
 };
 const unsigned kIndexLimit = 4 * 1024 * 1024, kBytes = 65536,
                kNoBlock = 0xffffffffU;
+// Limits the writer keeps and the reader enforces. A cache over any of them
+// would be refused, and its book laid out again on every opening.
+const unsigned kMaxPages = 65535, kMaxBlocks = 50000, kMaxPageWords = 4096,
+               kMaxChapters = 16384, kMaxAnchors = 8192, kMaxStrings = 65535,
+               kMaxTitleBytes = 1000, kMaxChapterBytes = 2048,
+               kMaxResourceBytes = 4u * 1024u * 1024u,
+               kMaxResourcesBytes = 12u * 1024u * 1024u;
 struct Header {
   uint32_t magic;
   uint16_t version, flags;
@@ -143,16 +150,18 @@ Ref GetRef(IndexReader &r) {
 }
 void PutReferences(IndexWriter &w,
                    const std::unordered_map<std::string, u16> &map,
-                   unsigned pages) {
+                   unsigned pages, unsigned limit) {
   unsigned count = 0;
   for (const auto &v : map)
     if (v.second < pages)
       ++count;
+  count = std::min(count, limit);
   w.Put<uint32_t>(count);
   for (const auto &v : map)
-    if (v.second < pages) {
+    if (count && v.second < pages) {
       w.Put<uint16_t>(v.second);
       w.String(v.first);
+      --count;
     }
 }
 // The previous generation stays as path.bak and is recycled as the next
@@ -248,7 +257,7 @@ struct Writer::State {
       return true;
     }
     const uint64_t pack_begin = reflow_open_stats::NowUs();
-    bool packed_ok = blocks.size() < 50000;
+    bool packed_ok = blocks.size() < kMaxBlocks;
     if (packed_ok && !compress) {
       packed = encoded;
       compressed = false;
@@ -297,7 +306,7 @@ struct Writer::State {
       w.Put<uint8_t>(b.compressed);
       w.Put<uint8_t>(b.kind);
     }
-    w.String(book->GetTitle() ? book->GetTitle() : "", 1000, true);
+    w.String(book->GetTitle() ? book->GetTitle() : "", kMaxTitleBytes, true);
     w.Put<uint8_t>(book->GetTocQuality());
     w.Put<uint16_t>(book->GetTocDirectCount());
     w.Put<uint16_t>(book->GetTocHeuristicCount());
@@ -307,16 +316,21 @@ struct Writer::State {
     for (const auto &c : book->GetChapters())
       if (c.page < refs.size())
         ++chapters;
+    chapters = std::min(chapters, kMaxChapters);
     w.Put<uint32_t>(chapters);
     for (const auto &c : book->GetChapters()) {
       if (c.page >= refs.size())
         continue;
+      if (!chapters--)
+        break;
       w.Put<uint16_t>(c.page);
       w.Put<uint8_t>(c.level);
-      w.String(c.title, 2048, true);
+      w.String(c.title, kMaxChapterBytes, true);
     }
-    PutReferences(w, book->GetChapterDocStartPages(), refs.size());
-    PutReferences(w, book->GetChapterAnchorPages(), refs.size());
+    PutReferences(w, book->GetChapterDocStartPages(), refs.size(),
+                  kMaxChapters);
+    PutReferences(w, book->GetChapterAnchorPages(), refs.size(),
+                  kMaxAnchors);
     w.Put<uint32_t>(book->GetInlineImageCount());
     for (unsigned i = 0; i < book->GetInlineImageCount(); ++i) {
       w.String(*book->GetInlineImagePath(i));
@@ -446,8 +460,8 @@ bool Writer::Finish() {
       if (item.second.empty())
         continue;
       Resource r = {item.first, offset, (uint32_t)item.second.size(), 0};
-      if (r.size > 4u * 1024u * 1024u ||
-          offset - state_->logical + r.size > 12u * 1024u * 1024u)
+      if (r.size > kMaxResourceBytes ||
+          offset - state_->logical + r.size > kMaxResourcesBytes)
         return false;
       state_->resources.push_back(r);
       offset += r.size;
@@ -489,7 +503,7 @@ Result Writer::Step(unsigned budget_ms) {
         return Ready;
       }
       Page *page = s.book->GetPage(s.next);
-      if (!page || page->GetLength() < 0 || page->GetLength() > 4096) {
+      if (!page || page->GetLength() < 0 || page->GetLength() > (int)kMaxPageWords) {
         s.result = Corrupt;
         break;
       }
@@ -740,10 +754,10 @@ struct Reader::State {
     if (format != Fb2 && offset != header.index_offset)
       return false;
     for (const PageRef &p : refs)
-      if (p.text.count > 4096 || p.search.count > p.text.count + 1 ||
+      if (p.text.count > kMaxPageWords || p.search.count > p.text.count + 1 ||
           !ValidRef(p.text, 0) || !ValidRef(p.search, 1))
         return false;
-    const std::string title = r.String(1000);
+    const std::string title = r.String(kMaxTitleBytes);
     const unsigned quality = r.Get<uint8_t>();
     const u16 direct = r.Get<uint16_t>(), heuristic = r.Get<uint16_t>(),
               unresolved = r.Get<uint16_t>();
@@ -758,12 +772,12 @@ struct Reader::State {
                              unresolved);
     }
     unsigned count = r.Get<uint32_t>();
-    if (count > 4000)
+    if (count > kMaxChapters)
       return false;
     for (unsigned i = 0; i < count; ++i) {
       const u16 page = r.Get<uint16_t>();
       const u8 level = r.Get<uint8_t>();
-      const std::string text = r.String(2048);
+      const std::string text = r.String(kMaxChapterBytes);
       if (!r.ok || page >= header.pages)
         return false;
       if (!validate_only)
@@ -771,7 +785,7 @@ struct Reader::State {
     }
     for (unsigned kind = 0; kind < 2; ++kind) {
       count = r.Get<uint32_t>();
-      if (count > (kind ? 8192U : 4000U))
+      if (count > (kind ? kMaxAnchors : kMaxChapters))
         return false;
       for (unsigned i = 0; i < count; ++i) {
         const u16 page = r.Get<uint16_t>();
@@ -788,7 +802,7 @@ struct Reader::State {
     }
     for (unsigned kind = 0; kind < 2; ++kind) {
       count = r.Get<uint32_t>();
-      if (count > 65535)
+      if (count > kMaxStrings)
         return false;
       for (unsigned i = 0; i < count; ++i) {
         const std::string text = r.String();
@@ -827,7 +841,7 @@ struct Reader::State {
     }
     if (format == Fb2) {
       const unsigned count = r.Get<uint32_t>();
-      if (count > 65535)
+      if (count > kMaxStrings)
         return false;
       uint64_t next = resource_start;
       std::unordered_map<std::string, bool> seen;
@@ -838,9 +852,9 @@ struct Reader::State {
         v.size = r.Get<uint32_t>();
         v.crc = r.Get<uint32_t>();
         if (!r.ok || v.id.empty() || !seen.emplace(v.id, true).second ||
-            v.offset != next || !v.size || v.size > 4u * 1024u * 1024u ||
+            v.offset != next || !v.size || v.size > kMaxResourceBytes ||
             next > header.index_offset || v.size > header.index_offset - next ||
-            next - resource_start + v.size > 12u * 1024u * 1024u)
+            next - resource_start + v.size > kMaxResourcesBytes)
           return false;
         next += v.size;
         resources.push_back(v);
@@ -1182,7 +1196,7 @@ Result Reader::Advance() {
       return s.result = IoError;
     const Header &h = s.header;
     if (h.magic != Magic(s.format) || h.version != Version(s.format) ||
-        h.flags || !h.pages || h.pages > 50000 || h.blocks > 50000 ||
+        h.flags || !h.pages || h.pages > kMaxPages || h.blocks > kMaxBlocks ||
         !h.index_size || h.index_size > kIndexLimit ||
         h.index_offset < sizeof(Header) || h.index_offset > s.file_size ||
         h.index_size != s.file_size - h.index_offset ||

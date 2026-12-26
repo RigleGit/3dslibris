@@ -411,7 +411,50 @@ void TestPrefetchLoadsBlocksWithinBudget() {
 }
 } // namespace
 
+// Whatever the writer publishes, the reader must accept: a refused cache means
+// the book is laid out again on every opening.
+void TestManyChaptersAreReadBack() {
+  // Web novels go past 4000 chapters. Above the shared limit only the surplus
+  // is left out.
+  const unsigned kLimit = 16384;
+  const unsigned counts[] = {4001, kLimit, kLimit + 1};
+  for (unsigned count : counts) {
+    Fixture f;
+    f.AddPages(3);
+    for (unsigned i = 0; i < count; ++i) {
+      const std::string name = "c" + std::to_string(i);
+      f.book.AddChapter(i % 3, name, 0);
+      f.book.SetChapterDocStartPage(name + ".xhtml", i % 3);
+      f.book.SetChapterAnchorPage(name + "#a", i % 3);
+    }
+    WriteBook(f, f.Path("many.mpc"), 3, 0);
+    Book loaded(f.ctx);
+    reflow_block_cache::Reader reader;
+    reader.Begin(&loaded, f.Path("many.mpc"), 0, false,
+                 reflow_block_cache::Mobi);
+    while (reader.Step() == reflow_block_cache::Pending) {
+    }
+    Check(reader.GetResult() == reflow_block_cache::Complete,
+          "a cache with many chapters is accepted");
+    const size_t kept = count < kLimit ? count : kLimit;
+    Check(loaded.GetChapters().size() == kept, "chapters up to the limit");
+    Check(loaded.GetChapterDocStartPages().size() == kept,
+          "document starts up to the limit");
+    // The parser itself keeps 8192 anchors at most.
+    Check(loaded.GetChapterAnchorPages().size() ==
+              (count < 8192 ? count : 8192),
+          "anchors up to the limit");
+    if (loaded.GetChapters().size() == kept)
+      Check(loaded.GetChapters()[kept - 1].title ==
+                "c" + std::to_string(kept - 1),
+            "the first chapters are the ones kept");
+    reader.Close();
+    loaded.Close();
+  }
+}
+
 int main() {
+  TestManyChaptersAreReadBack();
   TestPolicy();
   TestUncompressedBlocksStayReadable();
   TestBatchingFillsBlocksAndRoundtrips();
