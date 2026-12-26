@@ -395,8 +395,16 @@ void SettingsController::GoToPrefsPage(int page, bool select_last) {
 }
 
 void SettingsController::ShowSettingsView(bool from_book) {
+  // Any other mode is a screen opened from a settings row (or settings
+  // itself): going back keeps that page and row.
+  const AppMode from = app_.GetMode();
   app_.ApplyRenderOrientation(app_.portrait_orientation);
-  prefs_general_page_ = 0;
+  // Library settings have pages 0..3.
+  const int pages =
+      from_book ? CurrentBookPrefsPageCount(app_.GetCurrentBook(), true) : 4;
+  if (from == AppMode::Book || from == AppMode::Browser ||
+      from == AppMode::ImageViewer || prefs_general_page_ >= pages)
+    prefs_general_page_ = 0;
   go_to_page_dialog_.Close();
   app_.SetBookSettingsContext(from_book);
   app_.SetPrefsLayoutNoticePending(
