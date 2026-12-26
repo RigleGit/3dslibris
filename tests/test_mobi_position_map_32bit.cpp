@@ -14,6 +14,41 @@ void RemapHtmlToTextAfterCleanup(
     std::vector<std::pair<uint32_t, uint32_t>> *html_to_text_map);
 }
 
+typedef std::vector<std::pair<uint32_t, uint32_t>> Map;
+
+static bool KeepsRelativePlace(const char *label, const std::string &before,
+                               const std::string &after, const Map &original) {
+  Map map = original;
+  mobi_position_map_32bit::RemapHtmlToTextAfterCleanup(before, after, &map);
+  if (map.size() < original.size()) {
+    std::fprintf(stderr, "FAIL: %s: samples were lost\n", label);
+    return false;
+  }
+  unsigned wrong = 0;
+  size_t first = 0;
+  // The remap may add a closing sample after the original ones.
+  for (size_t i = 0; i < original.size(); ++i) {
+    const double expected =
+        (double)original[i].second * after.size() / before.size();
+    const double error = (double)map[i].second - expected;
+    // The proportional map sends the last sample to the end of the text, up
+    // to one sampling interval away.
+    const double slack = i + 1 == original.size() ? 600 : 120;
+    if (error > slack || error < -slack) {
+      if (!wrong)
+        first = i;
+      ++wrong;
+    }
+  }
+  if (wrong)
+    std::fprintf(stderr,
+                 "FAIL: %s: %u of %zu positions misplaced; first: text offset "
+                 "%u of %zu became %u of %zu\n",
+                 label, wrong, original.size(), original[first].second,
+                 before.size(), map[first].second, after.size());
+  return !wrong;
+}
+
 int main() {
   // About 1 MB of text: a normal novel.
   std::string html;
@@ -35,29 +70,10 @@ int main() {
     if (!(before[i] == '\n' && i && before[i - 1] == '\n'))
       after += before[i];
 
-  const std::vector<std::pair<uint32_t, uint32_t>> original = map;
-  mobi_position_map_32bit::RemapHtmlToTextAfterCleanup(before, after, &map);
-
-  unsigned wrong = 0;
-  size_t first = 0;
-  for (size_t i = 0; i < map.size(); ++i) {
-    const double expected =
-        (double)original[i].second * after.size() / before.size();
-    const double error = (double)map[i].second - expected;
-    // Two paragraphs of slack: this checks the place, not the exact byte.
-    if (error > 120 || error < -120) {
-      if (!wrong)
-        first = i;
-      ++wrong;
-    }
-  }
-  if (wrong) {
-    std::fprintf(stderr,
-                 "FAIL: %u of %zu positions misplaced; first: text offset %u "
-                 "of %zu became %u of %zu\n",
-                 wrong, map.size(), original[first].second, before.size(),
-                 map[first].second, after.size());
-    return 1;
-  }
-  return 0;
+  // Text that cannot be matched falls back to the proportional map, whose
+  // product passes 32 bits.
+  const std::string unrelated(after.size(), '#');
+  const bool matched = KeepsRelativePlace("matched text", before, after, map);
+  const bool scaled = KeepsRelativePlace("scaled text", before, unrelated, map);
+  return matched && scaled ? 0 : 1;
 }

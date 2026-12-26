@@ -35,11 +35,16 @@ static void ScaleHtmlToTextMap(
     map->back().second = (uint32_t)post_len;
 }
 
+// `last_target` is the last sampled offset before cleanup.
 static bool LooksPlausible(
-    const std::vector<std::pair<uint32_t, uint32_t>> &map, size_t post_len) {
+    const std::vector<std::pair<uint32_t, uint32_t>> &map, size_t last_target,
+    size_t pre_len, size_t post_len) {
   if (map.empty())
     return true;
-  if ((size_t)map.back().second != post_len)
+  // Cleanup never lengthens the text, so what follows the last sample cannot
+  // have grown. If it did, the walk lost its place and lagged behind.
+  if ((size_t)map.back().second > post_len || last_target > pre_len ||
+      post_len - (size_t)map.back().second > pre_len - last_target)
     return false;
   uint32_t prev = 0;
   for (size_t i = 0; i < map.size(); i++) {
@@ -86,6 +91,10 @@ struct RemapProgress {
 
 // The remap walks both texts forward only, so they can be read sequentially
 // and the walk can be resumed: it stops after `budget` compared bytes.
+inline bool IsBlank(unsigned char c) {
+  return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
 template <class BeforeAt, class AfterAt>
 bool RemapAdvance(RemapProgress *p, size_t pre_len, size_t post_len,
                   BeforeAt before, AfterAt after, size_t budget,
@@ -103,12 +112,11 @@ bool RemapAdvance(RemapProgress *p, size_t pre_len, size_t post_len,
       if (!budget)
         return false;
       --budget;
-      if (before(pi) == after(qi)) {
-        pi++;
+      const unsigned char b = before(pi), a = after(qi);
+      // Joining wrapped lines turns a newline into a space.
+      if (b == a || (IsBlank(b) && IsBlank(a)))
         qi++;
-      } else {
-        pi++;
-      }
+      pi++;
     }
     // The cleaned text ended before this target (trailing text was removed):
     // the remaining entries map to its end. Without this the walk never ends.
@@ -126,10 +134,18 @@ void RemapFinish(
     (*map)[p->entry].second = (uint32_t)post_len;
     p->entry++;
   }
-  if (!LooksPlausible(*map, post_len)) {
+  const size_t last_target = original.empty() ? 0 : original.back().second;
+  if (!LooksPlausible(*map, last_target, pre_len, post_len)) {
     *map = original;
     ScaleHtmlToTextMap(pre_len, post_len, map);
+    return;
   }
+  // The extractor adds no closing sample. Without one, positions after the
+  // last sample would stop short of the end of the text.
+  if (!map->empty() && (size_t)map->back().second < post_len)
+    map->push_back(std::make_pair(
+        map->back().first + (uint32_t)(pre_len - last_target),
+        (uint32_t)post_len));
 }
 
 struct StringByte {
