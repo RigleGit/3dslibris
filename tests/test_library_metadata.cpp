@@ -27,6 +27,26 @@ int main() {
     assert(Prepare(base+"/kf8.azw3",&v)==Status::Ready && v.extracted);
     assert(v.entry.title=="KF8 Fixture Book" && v.entry.author=="Rigle Test");
   }
+  {
+    // MOBI keeps the language in EXTH 524; a damaged one is only left out.
+    Value v;
+    assert(Prepare(base+"/sample.mobi",&v)==Status::Ready);
+    if(v.entry.language!="es") {fprintf(stderr,"MOBI language: '%s'\n",v.entry.language.c_str());return 1;}
+    for(const char *name:{"no-language.mobi","bad-language.mobi"}) {
+      assert(Prepare(base+"/"+name,&v)==Status::Ready && v.entry.language.empty());
+      assert(v.entry.title=="El océano");
+    }
+    // Caches written before the language was read are completed on demand, not
+    // when only the cache may be used.
+    const std::string path=base+"/sample.mobi";
+    struct stat info;assert(stat(path.c_str(),&info)==0);
+    const auto old=book_meta_cache::BuildPath(path,info.st_size,info.st_mtime);
+    book_meta_cache::MetaEntry entry;entry.title="El océano";
+    assert(book_meta_cache::Save(old,entry,true));
+    assert(Prepare(path,&v,nullptr,nullptr,true)==Status::Ready && v.entry.language.empty());
+    assert(Prepare(path,&v)==Status::Ready && v.entry.language=="es");
+    assert(Prepare(path,&v)==Status::Ready && !v.extracted && v.entry.language=="es");
+  }
   const std::string empty=base+"/empty.epub";
   struct stat st;assert(stat(empty.c_str(),&st)==0);
   book_meta_cache::MetaEntry legacy;legacy.title="empty.epub";

@@ -310,6 +310,10 @@ Status MobiMetadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
         std::string value;if(!MobiField(exth+at+8,n-8,encoding,&value)) return Status::Error;
         if(type==100) {if(!Join(&entry->author,value)) return Status::Error;}
         else entry->title=value;
+      } else if(type==524) {
+        // Only chooses the hyphenation: a damaged one is no reason to fail.
+        std::string value;
+        if(MobiField(exth+at+8,n-8,encoding,&value)) entry->language=value;
       }
       at+=n;
     }
@@ -330,7 +334,10 @@ Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *cont
   struct stat st;if(!paths::StatWithMtime(path.c_str(),&st) || !S_ISREG(st.st_mode)) return Status::Error;
   const auto cache=book_meta_cache::BuildPath(path,st.st_size,st.st_mtime);
   bool prepared=false;
-  if(book_meta_cache::Load(cache,&out->entry,&prepared) && prepared) return Status::Ready;
+  // Caches of MOBI books made before their language was read lack it.
+  const bool cached=book_meta_cache::Load(cache,&out->entry,&prepared) && prepared;
+  const bool complete=!mobi || !out->entry.language.empty();
+  if(cached && (complete || cache_only)) return Status::Ready;
   out->entry=book_meta_cache::MetaEntry();
   if(cache_only) return Status::NeedsPreparation;
   out->extracted=true;
@@ -340,6 +347,7 @@ Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *cont
   if(status!=Status::Ready) {out->entry=book_meta_cache::MetaEntry();return status;}
   if(out->entry.title.size()>kFieldLimit || out->entry.author.size()>kFieldLimit ||
      !utf8_utils::IsValidUtf8(out->entry.title) || !utf8_utils::IsValidUtf8(out->entry.author)) return Status::Error;
+  if(cached && out->entry.language.empty()) return Status::Ready;
   book_meta_cache::EnsureDir();out->cache_saved=book_meta_cache::Save(cache,out->entry,true);
   return Status::Ready;
 }

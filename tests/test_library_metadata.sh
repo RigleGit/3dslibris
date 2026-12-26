@@ -52,15 +52,16 @@ with zipfile.ZipFile(p/'nometa.docx','w') as z:
 # Only record 0 is metadata; the following text record is deliberately invalid.
 b32=lambda n:struct.pack('>I',n)
 mobi=bytearray(0xE8);mobi[:4]=b'MOBI';mobi[4:8]=b32(len(mobi));mobi[12:16]=b32(65001);mobi[0x80:0x84]=b32(0x40)
-records=[]
-for typ,value in ((100,'José Pérez'),(503,'El océano')):
- data=value.encode();records.append(b32(typ)+b32(8+len(data))+data)
-exth=b'EXTH'+b32(12+sum(map(len,records)))+b32(len(records))+b''.join(records)
-rec0=bytes(16)+mobi+exth
 pdb=bytearray(78);pdb[60:68]=b'BOOKMOBI';pdb[76:78]=struct.pack('>H',2)
-with open(p/'sample.mobi','wb') as f:
- f.write(pdb+b32(94)+bytes(4)+b32(94+len(rec0))+bytes(4)+rec0)
- f.seek(16*1024*1024);f.write(b'invalid compressed text')
+for name,extra in (('sample.mobi',((524,b'es'),)),('no-language.mobi',()),('bad-language.mobi',((524,b'\xff\xfe'),))):
+ records=[]
+ for typ,data in ((100,'José Pérez'.encode()),(503,'El océano'.encode()))+extra:
+  records.append(b32(typ)+b32(8+len(data))+data)
+ exth=b'EXTH'+b32(12+sum(map(len,records)))+b32(len(records))+b''.join(records)
+ rec0=bytes(16)+mobi+exth
+ with open(p/name,'wb') as f:
+  f.write(pdb+b32(94)+bytes(4)+b32(94+len(rec0))+bytes(4)+rec0)
+  f.seek(16*1024*1024);f.write(b'invalid compressed text')
 (p/'bad.mobi').write_bytes(b'bad')
 FIXTURES
 # A real KF8-only book made by calibre (record 0 is a KF8 header).

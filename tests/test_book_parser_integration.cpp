@@ -3043,6 +3043,36 @@ void TestPageCacheNamesStayTheSame() {
 
 // FB2 keeps its notes in a second <body>. It opens a new page, so it must be
 // laid out from the first screen even when the story ended on the second one.
+// The language decides the hyphenation and with it the name of the page cache,
+// so a book the library has not indexed yet must read it before anything else.
+void TestFb2LanguageOnFirstOpen() {
+  TestHyphenationPatterns patterns;
+  const std::string root = getenv("TEST_CBZ_READING_DIR");
+  fb2_page_cache::SetCacheDirForTest((root + "/fb2-language").c_str());
+  std::string words;
+  for (int i = 0; i < 40; ++i)
+    words += "extraordinariamente responsabilidades internacionalización ";
+  std::ofstream((root + "/language.fb2").c_str(), std::ios::binary)
+      << "<?xml version=\"1.0\" encoding=\"utf-8\"?><FictionBook><description>"
+         "<title-info><book-title>T</book-title><lang>es</lang></title-info>"
+         "</description><body><section><p>Q01 " << words
+      << "</p></section></body></FictionBook>";
+  LayoutRun run(2, true, 0);
+  test::ExpectEq("FB2 with a language opens",
+                 run.d.Run("TEST_CBZ_READING_DIR", "language.fb2"), 0);
+  test::ExpectStrEq("FB2 language", run.d.book->GetLanguage().c_str(), "es");
+  test::ExpectGt("the first opening hyphenates", run.Hyphens("Q01"), 0);
+
+  // MOBI shares the opening; its language is in the header.
+  const char *kf8 = getenv("TEST_KF8_DIR");
+  test::ExpectTrue("KF8 fixture folder supplied", kf8 != nullptr);
+  mobi_page_cache::SetCacheDirForTest((root + "/fb2-language").c_str());
+  LayoutRun mobi(2, true, 0);
+  test::ExpectEq("MOBI with a language opens",
+                 mobi.d.Run("TEST_KF8_DIR", "kf8-book.azw3"), 0);
+  test::ExpectStrEq("MOBI language", mobi.d.book->GetLanguage().c_str(), "en");
+}
+
 // Inline code keeps the spaces of its source and follows its own way to the
 // page: it must still respect the margins of the paragraph around it.
 void TestPreWrapKeepsBlockMargins() {
@@ -4653,6 +4683,7 @@ int main(int argc, char **argv) {
       TestOdtLayout();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
+    else if(std::string(argv[1])=="fb2-language") TestFb2LanguageOnFirstOpen();
     else if(std::string(argv[1])=="pre-margins") TestPreWrapKeepsBlockMargins();
     else if(std::string(argv[1])=="image-toggle") TestDisableEbookImages();
     else if (std::string(argv[1]) == "figure-transition")
@@ -4734,6 +4765,7 @@ int main(int argc, char **argv) {
   TestCancelledOpenAndRecovery();
   TestPageCacheNamesStayTheSame();
   TestSecondFb2BodyStartsOnTheFirstScreen();
+  TestFb2LanguageOnFirstOpen();
   TestPreWrapKeepsBlockMargins();
   TestEveryWordIsDrawn();
   TestMobiParseCloseCachedReopenAndRecovery();

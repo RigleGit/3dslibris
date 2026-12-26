@@ -17,6 +17,7 @@
 #include "book/book.h"
 #include "book/page.h"
 #include "book/book_parse_deps.h"
+#include "book/book_parser.h"
 #include "shared/path_constants.h"
 #include "shared/string_utils.h"
 #include "shared/debug_log.h"
@@ -404,6 +405,11 @@ bool ReflowPreparation::Begin(Book *book, const std::string &source,
   }
   book->PrepareForOpen();
   book->CaptureEbookImageSetting();
+  // The language chooses the hyphenation, which is part of the cache name: a
+  // book the library has not indexed yet would open without it once.
+  if (book->HyphenationNeedsLanguage() &&
+      (!book->TryLoadMetadataFromCache() || book->HyphenationNeedsLanguage()))
+    book_parser::IndexMetadata(book, source.c_str());
   const auto deps = BuildBookParseDeps(book);
   const auto &l = deps.layout;
   const auto params = page_cache_utils::BuildLayoutParams(
