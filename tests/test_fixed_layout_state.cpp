@@ -1,6 +1,7 @@
 // Chapter keys, document teardown and overview policy of PDF, XPS, CBZ and
 // DJVU books. Book methods are extracted from production over a minimal Book.
 #include "formats/common/fixed_layout_viewport_utils.h"
+#include "formats/mupdf/mupdf_draw_state.h"
 #include "formats/mupdf/mupdf_preview_policy.h"
 #include "test_assert.h"
 
@@ -67,7 +68,39 @@ static void TestChapterKeys(bool cbz) {
   test::ExpectTrue("zero does not move", !book.Jump(0));
 }
 
+static void TestMuPdfDrawState() {
+  MuPdfDrawState draw;
+  test::ExpectTrue("a new view owes nothing",
+                   !draw.SharpWaitsForIdle() && !draw.OverviewPending() &&
+                       !draw.HasGpuFailed() && !draw.HasOverviewFailed(0));
+  test::ExpectTrue("nothing to release", !draw.ReleaseSharp());
+  draw.ZoomChanged(true);
+  test::ExpectTrue("the scaled picture waits", draw.SharpWaitsForIdle());
+  test::ExpectTrue("idle releases it once",
+                   draw.ReleaseSharp() && !draw.ReleaseSharp());
+  test::ExpectTrue("the next draw renders", !draw.SharpWaitsForIdle());
+  draw.ZoomChanged(true);
+  test::ExpectTrue("zooming again before that draw waits again",
+                   draw.SharpWaitsForIdle());
+  draw.ZoomChanged(false);
+  test::ExpectTrue("an uncovered view renders at once",
+                   !draw.SharpWaitsForIdle());
+  draw.ZoomChanged(true);
+  draw.SharpDone();
+  test::ExpectTrue("done", !draw.ReleaseSharp());
+  draw.OverviewFailed(3);
+  test::ExpectTrue("a failed overview belongs to its page",
+                   draw.HasOverviewFailed(3) && !draw.HasOverviewFailed(4));
+  draw.GpuFailed();
+  draw.ZoomChanged(true);
+  test::ExpectTrue("only a new picture gives the GPU another try",
+                   draw.HasGpuFailed());
+  draw.AllowGpu();
+  test::ExpectTrue("the GPU is tried again", !draw.HasGpuFailed());
+}
+
 int main() {
+  TestMuPdfDrawState();
   TestChapterKeys(false);
   TestChapterKeys(true);
 

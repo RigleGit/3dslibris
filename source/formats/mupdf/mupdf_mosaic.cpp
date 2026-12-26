@@ -272,7 +272,7 @@ void Update(Book::MuPdfState *s, Text *ts, int page,
   const bool stale_cov = StaleCovers(m, vp) || classic_cov;
   // Zoom changed and the old tiles still span the view: keep presenting them
   // scaled until the idle pump releases the sharp tiles.
-  const bool defer = s->refine_pending && !s->refine_go && visible_missing > 0 &&
+  const bool defer = s->draw.SharpWaitsForIdle() && visible_missing > 0 &&
                      stale_cov;
   const bool want_ring = idle && ring_missing > 0;
   bool attempted = false;
@@ -345,8 +345,7 @@ void Update(Book::MuPdfState *s, Text *ts, int page,
     // Sharp tiles now span the view: the stand-in raster can go.
     if (s->current_interactive_tile.page >= 0)
       ResetBitmapCache(&s->current_interactive_tile);
-    s->refine_pending = false;
-    s->refine_go = false;
+    s->draw.SharpDone();
   }
   m.pending = visible_left > 0 || ring_left > 0;
   // A pass that tried and produced nothing is stuck (budget, memory): do not
@@ -385,7 +384,7 @@ void BuildDraws(const Mosaic &m, const pdf_view_utils::NormalizedRect &vp,
 bool UseMuPdfMosaic(const Book::MuPdfState *s) {
   if (!fixed_layout_mosaic::kEnabled || !s || !s->ctx || !s->doc ||
       debug_runtime::DisableFixedLayoutGpuRenderer() ||
-      s->gpu_draw_failed || s->mosaic.failed)
+      s->draw.HasGpuFailed() || s->mosaic.failed)
     return false;
   if (pdf_view_utils::ZoomForIndex(s->viewport.zoom_index) <= 2.0f)
     return false;

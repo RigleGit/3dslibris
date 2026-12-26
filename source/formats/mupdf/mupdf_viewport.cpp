@@ -57,19 +57,18 @@ static void UpdateMuPdfCachesForZoom(Book::MuPdfState *mupdf_state) {
     return;
   const auto viewport = ComputeCurrentMuPdfViewport(mupdf_state);
   const int tile_page = mupdf_state->current_interactive_tile.page;
-  mupdf_state->refine_pending = false;
-  mupdf_state->refine_go = false;
+  mupdf_state->draw.ZoomChanged(false);
   if (UseMuPdfMosaic(mupdf_state)) {
     // Fixed GPU tiles take over. A classic tile that still spans the viewport
     // and the tiles of the previous zoom stay as scaled stand-ins until the
-    // idle pump releases the sharp ones (same flags as the single-tile
+    // idle pump releases the sharp ones (as in the single-tile
     // progressive path).
     const bool tile_covers =
         MuPdfInteractiveTileCoversViewport(mupdf_state, tile_page, viewport);
     if (!tile_covers)
       ResetBitmapCache(&mupdf_state->current_interactive_tile);
-    mupdf_state->refine_pending = tile_covers || mupdf_state->mosaic.HasTiles();
-    mupdf_state->refine_go = false;
+    mupdf_state->draw.ZoomChanged(tile_covers ||
+                                  mupdf_state->mosaic.HasTiles());
   } else {
     // Back to the classic raster: stand-in mosaic tiles would never be drawn.
     mupdf_state->mosaic.Clear();
@@ -79,7 +78,7 @@ static void UpdateMuPdfCachesForZoom(Book::MuPdfState *mupdf_state) {
                                                   viewport)) {
       // Present the cached tile scaled by the GPU right away, like CBZ, and
       // let the idle pump re-rasterize the sharp tile afterwards.
-      mupdf_state->refine_pending = true;
+      mupdf_state->draw.ZoomChanged(true);
     } else {
       ResetBitmapCache(&mupdf_state->current_interactive_tile);
     }

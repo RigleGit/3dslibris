@@ -1,3 +1,4 @@
+#include "formats/mupdf/mupdf_draw_state.h"
 #include "formats/common/fixed_layout_gpu_upload.h"
 #include "formats/common/fixed_layout_mosaic_config.h"
 #include "formats/common/fixed_layout_mosaic_utils.h"
@@ -51,11 +52,9 @@ struct Book {
     int target_bottom_width = 240, target_bottom_height = 320;
     int target_top_width = 240, target_top_height = 400;
     bool is_new_3ds = true, wide_top_screen = false;
-    bool gpu_draw_failed = false;
-    bool refine_pending = false, refine_go = false;
+    MuPdfDrawState draw;
     struct { bool has = false, cleared = false; void Clear() { has = false; cleared = true; }
              bool HasTiles() const { return has; } } mosaic;
-    bool preview_pending = false;
     size_t cached_display_list_bytes = 0, kept_display_list_bytes = 0;
     fz_display_list *kept_display_list = nullptr;
     int kept_display_list_page = -1;
@@ -138,7 +137,7 @@ static void TestZoomRasterReuse() {
     c.pixels.assign(240*360,0x1234); s.viewport.zoom_index=4;
     s.wide_top_screen=wide;
     UpdateMuPdfCachesForZoom(&s);
-    assert(c.page==0 && s.refine_pending==wide &&
+    assert(c.page==0 && s.draw.SharpWaitsForIdle()==wide &&
            "wide density must count before reusing a normal-density raster; a covering tile is kept and refined");
   }
   {
@@ -151,12 +150,12 @@ static void TestZoomRasterReuse() {
     requested_viewport={0.3f,0.3f,0.2f,0.2f};
     const int before=renders;
     UpdateMuPdfCachesForZoom(&s);
-    assert(c.page==0 && s.refine_pending && !s.refine_go);
+    assert(c.page==0 && s.draw.SharpWaitsForIdle());
     assert(EnsureCurrentMuPdfInteractiveTile(&s,0) && renders==before &&
-           c.zoom_index==2 && s.refine_pending && "refine must wait for the pump");
-    s.refine_go=true;
+           c.zoom_index==2 && s.draw.SharpWaitsForIdle() && "refine must wait for the pump");
+    assert(s.draw.ReleaseSharp());
     assert(EnsureCurrentMuPdfInteractiveTile(&s,0) && renders==before+1);
-    assert(c.zoom_index==5 && !s.refine_pending && !s.refine_go);
+    assert(c.zoom_index==5 && !s.draw.SharpWaitsForIdle());
     fz_drop_display_list(s.ctx,s.cached_display_list);
     // A viewport that leaves the stale tile must not be deferred.
     Book::MuPdfState t;
@@ -166,7 +165,7 @@ static void TestZoomRasterReuse() {
     d.pixels.assign(120*180,0x1234); t.viewport.zoom_index=5;
     requested_viewport={0.6f,0.6f,0.2f,0.2f};
     UpdateMuPdfCachesForZoom(&t);
-    assert(d.page==-1 && !t.refine_pending && "an uncovered viewport re-rasters immediately");
+    assert(d.page==-1 && !t.draw.SharpWaitsForIdle() && "an uncovered viewport re-rasters immediately");
     requested_viewport={0,0,1,1};
   }
   {
@@ -174,14 +173,14 @@ static void TestZoomRasterReuse() {
     Cache &c=s.current_interactive_tile;
     c.page=0; c.zoom_index=6; c.bitmap_width=120; c.bitmap_height=180;
     c.pixels.assign(120*180,0x1234); s.viewport.zoom_index=4;
-    s.gpu_draw_failed=true;
+    s.draw.GpuFailed();
     const int before=renders;
     assert(EnsureCurrentMuPdfInteractiveTile(&s,0));
-    assert(!s.gpu_draw_failed && "a replacement raster must get a fresh GPU attempt");
+    assert(!s.draw.HasGpuFailed() && "a replacement raster must get a fresh GPU attempt");
     assert(renders==before+1 && "insufficient density must reraster even when the old region covers the viewport");
-    s.gpu_draw_failed=true;
+    s.draw.GpuFailed();
     assert(EnsureCurrentMuPdfInteractiveTile(&s,0) && renders==before+1);
-    assert(s.gpu_draw_failed && "a resident CPU fallback must not retry GPU every pan");
+    assert(s.draw.HasGpuFailed() && "a resident CPU fallback must not retry GPU every pan");
     fz_drop_display_list(s.ctx,s.cached_display_list);
   }
   {
@@ -208,15 +207,15 @@ static void TestMosaicAndKeptList() {
     const int before=renders;
     assert(EnsureCurrentMuPdfInteractiveTile(&s,0) && renders==before);
     assert(s.current_interactive_tile.page==-1);
-    s.refine_pending=true;
-    assert(EnsureCurrentMuPdfInteractiveTile(&s,0) && s.refine_pending &&
+    s.draw.ZoomChanged(true);
+    assert(EnsureCurrentMuPdfInteractiveTile(&s,0) && s.draw.SharpWaitsForIdle() &&
            "the mosaic owns the refine flags; the classic path must not clear them");
     s.mosaic.has=false;
     UpdateMuPdfCachesForZoom(&s);
-    assert(!s.refine_pending && "nothing to refine without stand-in tiles");
+    assert(!s.draw.SharpWaitsForIdle() && "nothing to refine without stand-in tiles");
     s.mosaic.has=true;
     UpdateMuPdfCachesForZoom(&s);
-    assert(s.refine_pending && !s.refine_go);
+    assert(s.draw.SharpWaitsForIdle());
     {
       // Switching into mosaic zoom keeps a classic tile that still spans the
       // viewport as a scaled stand-in; a tile that does not is released.
@@ -226,10 +225,10 @@ static void TestMosaicAndKeptList() {
       c.pixels.assign(120*180,0x1234); t.viewport.zoom_index=6;
       requested_viewport={0.3f,0.3f,0.2f,0.2f};
       UpdateMuPdfCachesForZoom(&t);
-      assert(c.page==0 && t.refine_pending && !t.refine_go);
+      assert(c.page==0 && t.draw.SharpWaitsForIdle());
       c.left=0.0f; c.top=0.0f; c.width=0.25f; c.height=0.25f;
       UpdateMuPdfCachesForZoom(&t);
-      assert(c.page==-1 && !t.refine_pending);
+      assert(c.page==-1 && !t.draw.SharpWaitsForIdle());
       requested_viewport={0,0,1,1};
     }
     mosaic_on=false;

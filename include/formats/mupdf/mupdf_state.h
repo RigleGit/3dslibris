@@ -1,5 +1,6 @@
 #pragma once
 
+#include "formats/mupdf/mupdf_draw_state.h"
 #include "book/book.h"
 #include "formats/common/fixed_layout_bitmap_cache.h"
 #include "formats/common/fixed_layout_gpu_renderer.h"
@@ -59,19 +60,8 @@ struct Book::MuPdfState {
   BitmapCache current_interactive_tile;
   fz_display_list *cached_display_list;
   int cached_display_list_page;
-  bool gpu_draw_failed = false;
-  // Zoom changed while the cached tile still covers the new viewport: the tile
-  // is drawn scaled now and re-rasterized sharp once input goes idle.
-  // refine_go is set by the idle pump so the next draw (which owns the GPU
-  // text context) performs the render.
-  bool refine_pending = false;
-  bool refine_go = false;
+  MuPdfDrawState draw;
   mupdf_mosaic::Mosaic mosaic;
-  // The overview render was skipped so the sharp top screen could present
-  // first; the idle pump renders it.
-  bool preview_pending = false;
-  // The idle overview render failed for this page: do not defer it again.
-  int preview_failed_page = -1;
   // Heap growth measured when the cached list was built (0 = unknown).
   size_t cached_display_list_bytes = 0;
   // List of the page visited before the current one, kept while heap allows.

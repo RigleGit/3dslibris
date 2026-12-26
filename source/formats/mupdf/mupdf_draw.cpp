@@ -163,9 +163,9 @@ static bool BlitBitmapCacheViewport(Text *ts, u16 *screen, int logical_height,
 bool Book::HasPendingMuPdfDeferredWork() const {
   if (!IsPdf() || !mupdf_state || !mupdf_state->ctx || !mupdf_state->doc)
     return false;
-  if (mupdf_state->refine_pending && !mupdf_state->refine_go)
-    return true;
-  return mupdf_state->preview_pending || MuPdfMosaicWantsIdleWork(mupdf_state);
+  return mupdf_state->draw.SharpWaitsForIdle() ||
+         mupdf_state->draw.OverviewPending() ||
+         MuPdfMosaicWantsIdleWork(mupdf_state);
 }
 
 void Book::DrawCurrentMuPdfView(Text *ts) {
@@ -240,7 +240,7 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
           ? mupdf_preview_policy::Resolve(
                 use_mosaic,
                 BitmapCacheValid(mupdf_state->current_preview, page_index),
-                mupdf_state->preview_failed_page == page_index,
+                mupdf_state->draw.HasOverviewFailed(page_index),
                 mupdf_state->mosaic.page == page_index &&
                     mupdf_state->mosaic.HasTiles())
           : mupdf_preview_policy::Ensure;
@@ -249,11 +249,11 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
     // 221x312) is rendered by the idle pump and drawn with a placeholder until
     // then. The complexity gate still runs now.
     preview_ok = !IsMuPdfPageRenderBlocked(mupdf_state, page_index);
-    mupdf_state->preview_pending =
-        preview_ok && preview_action == mupdf_preview_policy::Defer;
+    mupdf_state->draw.SetOverviewPending(
+        preview_ok && preview_action == mupdf_preview_policy::Defer);
   } else {
     preview_ok = EnsureCurrentMuPdfPreviewCache(mupdf_state, page_index, ts);
-    mupdf_state->preview_pending = false;
+    mupdf_state->draw.SetOverviewPending(false);
   }
   fixed_perf::ViewStage("pdf.ensure_preview", fixed_perf::Now() - perf_phase,
                         preview_ok ? 1 : 0);
@@ -317,14 +317,14 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
   fixed_perf::ViewStage("pdf.view_setup", fixed_perf::Now() - perf_phase);
   perf_phase = fixed_perf::Now();
   bool gpu_drawn = false;
-  if (use_mosaic && !mupdf_state->gpu_draw_failed) {
+  if (use_mosaic && !mupdf_state->draw.HasGpuFailed()) {
     mupdf_state->mosaic.reporter = GetStatusReporter();
     gpu_drawn = DrawMuPdfMosaic(mupdf_state, ts, page_index, viewport, top_layout);
     // A mosaic that cannot draw hands the page back to the classic raster.
     if (!gpu_drawn)
-      mupdf_state->gpu_draw_failed = true;
+      mupdf_state->draw.GpuFailed();
   }
-  if (!gpu_drawn && has_interactive_tile && !mupdf_state->gpu_draw_failed) {
+  if (!gpu_drawn && has_interactive_tile && !mupdf_state->draw.HasGpuFailed()) {
     Book::MuPdfState::BitmapCache &cache =
         mupdf_state->current_interactive_tile;
     if (cache.gpu.Upload(ts, cache.PixelData(), cache.PixelCount(),
@@ -346,7 +346,7 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
         }
         // Reset/reconstruction clears render failures. Latch this queue failure
         // afterwards so a retained fallback cannot retry on every pan.
-        mupdf_state->gpu_draw_failed = true;
+        mupdf_state->draw.GpuFailed();
       }
     }
   }
@@ -410,24 +410,22 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
 bool Book::PumpDeferredMuPdfWork() {
   if (!IsPdf() || !mupdf_state || !mupdf_state->ctx || !mupdf_state->doc)
     return false;
-  if (mupdf_state->refine_pending && !mupdf_state->refine_go) {
-    // Input is idle: release the sharp re-render. The caller redraws, and that
-    // draw owns the GPU text context needed to rasterize straight to a texture.
-    mupdf_state->refine_go = true;
+  // Input is idle. The caller redraws, and that draw owns the GPU text context
+  // needed to rasterize straight to a texture.
+  if (mupdf_state->draw.ReleaseSharp())
     return true;
-  }
   const int page = ClampMuPdfPageIndex(position, mupdf_state->page_count);
   // Order: sharp visible tiles (the draw owns them) > overview > margin tiles.
   const bool mosaic_work = MuPdfMosaicWantsIdleWork(mupdf_state);
   if (mosaic_work && (mupdf_state->mosaic.visible_pending ||
-                      !mupdf_state->preview_pending)) {
+                      !mupdf_state->draw.OverviewPending())) {
     mupdf_state->mosaic.idle_go = true;
     return true;
   }
-  if (mupdf_state->preview_pending) {
-    mupdf_state->preview_pending = false;
+  if (mupdf_state->draw.OverviewPending()) {
+    mupdf_state->draw.SetOverviewPending(false);
     if (!EnsureCurrentMuPdfPreviewCache(mupdf_state, page))
-      mupdf_state->preview_failed_page = page;
+      mupdf_state->draw.OverviewFailed(page);
     return true;
   }
   return false;

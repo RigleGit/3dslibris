@@ -30,7 +30,7 @@ inline void ReleaseBitmapCacheMemory(Book::MuPdfState::BitmapCache *cache) {
 void ResetMuPdfRenderFailureState(Book::MuPdfState *mupdf_state) {
   if (!mupdf_state)
     return;
-  mupdf_state->gpu_draw_failed = false;
+  mupdf_state->draw.AllowGpu();
   mupdf_state->interactive_render_failed_page = -1;
   mupdf_state->interactive_render_failed_zoom = -1;
 }
@@ -57,7 +57,7 @@ void ReleaseMuPdfMemoryForSuspendImpl(Book::MuPdfState *mupdf_state) {
   mupdf_state->cached_display_list_page = -1;
   mupdf_state->cached_display_list_bytes = 0;
   mupdf_state->mosaic.Clear();
-  mupdf_state->preview_pending = false;
+  mupdf_state->draw.SetOverviewPending(false);
   if (mupdf_state->kept_display_list && mupdf_state->ctx)
     fz_drop_display_list(mupdf_state->ctx, mupdf_state->kept_display_list);
   mupdf_state->kept_display_list = NULL;
@@ -273,15 +273,10 @@ bool EnsureCurrentMuPdfInteractiveTile(Book::MuPdfState *mupdf_state,
   Book::MuPdfState::BitmapCache &cache = mupdf_state->current_interactive_tile;
   // After a zoom change the previous tile may still span the viewport. Keep
   // presenting it (scaled) until the idle pump releases the sharp render.
-  const bool defer_refine = mupdf_state->refine_pending &&
-      !mupdf_state->refine_go &&
-      MuPdfInteractiveTileCoversViewport(mupdf_state, page_index, viewport);
-  if (!defer_refine) {
-    mupdf_state->refine_pending = false;
-    mupdf_state->refine_go = false;
-  } else {
+  if (mupdf_state->draw.SharpWaitsForIdle() &&
+      MuPdfInteractiveTileCoversViewport(mupdf_state, page_index, viewport))
     return true;
-  }
+  mupdf_state->draw.SharpDone();
   if (CanReuseMuPdfInteractiveRaster(mupdf_state,page_index,viewport))
     return true;
   if (cache.page != page_index ||
@@ -363,7 +358,7 @@ bool EnsureCurrentMuPdfInteractiveTile(Book::MuPdfState *mupdf_state,
       make_preview ? mupdf_state->target_bottom_width - 2 * kPdfPreviewPadding : 0,
       make_preview ? mupdf_state->target_bottom_height - 2 * kPdfPreviewPadding : 0);
   const auto sink = upload.Sink();
-  const auto *gpu_sink = gpu_text && !mupdf_state->gpu_draw_failed
+  const auto *gpu_sink = gpu_text && !mupdf_state->draw.HasGpuFailed()
       ? &sink : nullptr;
   bool render_ok = RenderMuPdfBitmap(mupdf_state->ctx, mupdf_state->doc, page_index,
                        render_scale, &rendered, &page_width, &page_height, crop,
@@ -402,7 +397,7 @@ bool EnsureCurrentMuPdfInteractiveTile(Book::MuPdfState *mupdf_state,
   if (upload.texture.Valid())
     cache.gpu = std::move(upload.texture);
   else if (upload.attempted)
-    mupdf_state->gpu_draw_failed = true;
+    mupdf_state->draw.GpuFailed();
   if (!upload.preview.empty()) {
     RenderedMuPdfBitmap preview;
     preview.width = upload.preview_width;
