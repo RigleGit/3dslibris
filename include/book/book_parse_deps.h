@@ -3,6 +3,7 @@
 #include <string>
 
 #include "book/book.h"
+#include "formats/common/page_cache_utils.h"
 #include "ui/text.h"
 #include "shared/string_utils.h"
 
@@ -83,6 +84,26 @@ inline std::string FontFileIdentity(Text *text, const std::string &name) {
                                                     : name.substr(slash + 1)))
     id += "#" + std::to_string(text->GetFontFileSize(name));
   return id;
+}
+
+// Parts of the page cache key shared by EPUB, FB2 and MOBI. A change here
+// renames every cache on the reader's card, so they are all laid out again.
+inline std::string PublisherCacheVariant(const Book *book) {
+  std::string token =
+      book && book->GetPublisherTextIndentEnabled() ? "i1" : "i0";
+  token += book && book->GetPublisherBlockMarginsEnabled() ? ":m1" : ":m0";
+  token += book && book->GetPublisherHorizontalMarginsEnabled() ? ":h1" : ":h0";
+  return token;
+}
+
+inline std::string TextCacheVariant(const Book *book) {
+  std::string token =
+      std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
+  token += page_cache_utils::CompositionVariantToken(
+      book ? book->GetHyphenationPatternName() : std::string());
+  if (book && !book->GetEbookImagesEnabled())
+    token += ":no-images";
+  return token;
 }
 
 inline std::string CapturePageCacheFontIdentity(Text *text) {

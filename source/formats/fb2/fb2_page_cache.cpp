@@ -11,19 +11,8 @@ std::string directory;
 std::string CachePath(Book *book, const char *source,
                       const page_cache_utils::PageCacheLayoutParams &params) {
   auto p = params;
-  p.variant_token = "pub3:";
-  p.variant_token +=
-      book && book->GetPublisherTextIndentEnabled() ? "i1" : "i0";
-  p.variant_token +=
-      book && book->GetPublisherBlockMarginsEnabled() ? ":m1" : ":m0";
-  p.variant_token +=
-      book && book->GetPublisherHorizontalMarginsEnabled() ? ":h1" : ":h0";
-  p.variant_token +=
-      std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
-  p.variant_token += page_cache_utils::CompositionVariantToken(
-      book ? book->GetHyphenationPatternName() : std::string());
-  if (book && !book->GetEbookImagesEnabled())
-    p.variant_token += ":no-images";
+  p.variant_token =
+      "pub3:" + PublisherCacheVariant(book) + TextCacheVariant(book);
   p.variant_token += CapturePageCacheFontIdentity(book ? book->GetText() : NULL);
 #ifdef DSLIBRIS_HOST_TEST
   const std::string &dir =

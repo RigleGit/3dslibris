@@ -92,6 +92,18 @@ static void EnsureCacheDirs() {
   initialized = true;
 }
 
+static std::string PathForParams(Book *book, const char *source,
+                                 page_cache_utils::PageCacheLayoutParams params,
+                                 bool line_wrap_fix_enabled) {
+  params.variant_token = line_wrap_fix_enabled ? "1" : "0";
+  params.variant_token += TextCacheVariant(book);
+  params.variant_token += Kf8VariantSuffix(source);
+  params.variant_token +=
+      CapturePageCacheFontIdentity(book ? book->GetText() : NULL);
+  return page_cache_utils::BuildPageCachePath(GetEffectiveCacheDir(), ".mpc",
+                                              source, params);
+}
+
 static std::string BuildCachePath(Book *book, const char *book_path,
                                   int pixel_size, int line_spacing,
                                   int paragraph_spacing, int paragraph_indent,
@@ -102,23 +114,12 @@ static std::string BuildCachePath(Book *book, const char *book_path,
   if (!book_path)
     return std::string();
 
-  page_cache_utils::PageCacheLayoutParams params =
+  const page_cache_utils::PageCacheLayoutParams params =
       page_cache_utils::BuildLayoutParams(
           book_path, pixel_size, line_spacing, paragraph_spacing,
           paragraph_indent, orientation, margin_left, margin_right, margin_top,
           margin_bottom, regular_font);
-  params.variant_token = line_wrap_fix_enabled ? "1" : "0";
-  params.variant_token +=
-      std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
-  params.variant_token += page_cache_utils::CompositionVariantToken(
-      book ? book->GetHyphenationPatternName() : std::string());
-  if (book && !book->GetEbookImagesEnabled())
-    params.variant_token += ":no-images";
-  params.variant_token += Kf8VariantSuffix(book_path);
-
-  params.variant_token += CapturePageCacheFontIdentity(book ? book->GetText() : NULL);
-  return page_cache_utils::BuildPageCachePath(
-      GetEffectiveCacheDir(), ".mpc", book_path, params);
+  return PathForParams(book, book_path, params, line_wrap_fix_enabled);
 }
 
 static bool WritePagesFromBook(FILE *fp, Book *book,
@@ -230,15 +231,8 @@ static void AppendCachedChapters(
 } // namespace
 
 std::string CachePath(Book *book,const char *source,const page_cache_utils::PageCacheLayoutParams &params) {
-  auto p=params;
-  p.variant_token=book && book->GetMobiLineWrapFix() ? "1" : "0";
-  p.variant_token += std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
-  p.variant_token += page_cache_utils::CompositionVariantToken(
-      book ? book->GetHyphenationPatternName() : std::string());
-  if (book && !book->GetEbookImagesEnabled()) p.variant_token+=":no-images";
-  p.variant_token += Kf8VariantSuffix(source);
-  p.variant_token += CapturePageCacheFontIdentity(book ? book->GetText() : NULL);
-  return page_cache_utils::BuildPageCachePath(GetEffectiveCacheDir(),".mpc",source,p);
+  return PathForParams(book, source, params,
+                       book && book->GetMobiLineWrapFix());
 }
 struct LegacyLoader::State {
   Book *book=NULL;

@@ -2974,6 +2974,72 @@ struct MobiBufferReporter : CancelReporter {
 
 // Text the paginator puts on a page must also be drawn. The first page of a
 // MOBI or ODT started its lines too high and lost its last ones.
+// The name of a page cache is a key made from every setting that changes the
+// layout. A different name for the same settings throws away the reader's
+// caches, so these are fixed values, not recomputed ones.
+void TestPageCacheNamesStayTheSame() {
+  epub_page_cache::SetCacheDirForTest("/c");
+  mobi_page_cache::SetCacheDirForTest("/c");
+  fb2_page_cache::SetCacheDirForTest("/c");
+  std::string names;
+  for (int variant = 0; variant < 8; ++variant) {
+    Text text;
+    int align = variant == 1 ? 2 : 0;
+    bool no_images = variant == 2, hyphenation = variant == 3;
+    bool indent = variant != 4, block = variant != 5, horizontal = variant != 6;
+    BookContext ctx;
+    ctx.text = &text;
+    ctx.text_align_mode = &align;
+    ctx.disable_ebook_images = &no_images;
+    ctx.hyphenation = &hyphenation;
+    ctx.publisher_text_indent = &indent;
+    ctx.publisher_block_margins = &block;
+    ctx.publisher_horizontal_margins = &horizontal;
+    Book book(ctx);
+    book.SetLanguage("es");
+    book.SetMobiLineWrapFix(variant == 7);
+    page_cache_utils::PageCacheLayoutParams params;
+    params.file_size = 1234;
+    params.file_mtime = 5678;
+    params.pixel_size = 12;
+    params.regular_font = "font.ttf";
+    names += epub_page_cache::CachePath(&book, "/no/a.epub", params) + "\n";
+    names += fb2_page_cache::CachePath(&book, "/no/a.fb2", params) + "\n";
+    names += mobi_page_cache::CachePath(&book, "/no/a.mobi", params) + "\n";
+  }
+  epub_page_cache::SetCacheDirForTest(nullptr);
+  mobi_page_cache::SetCacheDirForTest(nullptr);
+  fb2_page_cache::SetCacheDirForTest(nullptr);
+  const char *expected = 
+      "/c/16a30252ba59e251.epc\n"
+      "/c/97a0095c80634f62.fpc\n"
+      "/c/7f7c3eb0b0d5d0fe.mpc\n"
+      "/c/c6cbf0427312bb6b.epc\n"
+      "/c/976bd79e6f07dd54.fpc\n"
+      "/c/faae92c322fbfe20.mpc\n"
+      "/c/ca1c6d0554ae1f6b.epc\n"
+      "/c/4f45f419d95f01f8.fpc\n"
+      "/c/d4529911bc9ebd34.mpc\n"
+      "/c/9c58968383b2a270.epc\n"
+      "/c/8c5471662ec45bab.fpc\n"
+      "/c/88d974be2917f547.mpc\n"
+      "/c/99eb7ed2e78df688.epc\n"
+      "/c/a55b550833a624f3.fpc\n"
+      "/c/7f7c3eb0b0d5d0fe.mpc\n"
+      "/c/fbf9930c63ff8866.epc\n"
+      "/c/642c0c55190982ad.fpc\n"
+      "/c/7f7c3eb0b0d5d0fe.mpc\n"
+      "/c/d1852be3a44e7470.epc\n"
+      "/c/905438f3883c74d3.fpc\n"
+      "/c/7f7c3eb0b0d5d0fe.mpc\n"
+      "/c/16a30252ba59e251.epc\n"
+      "/c/97a0095c80634f62.fpc\n"
+      "/c/7d47c6c7536e908f.mpc\n";
+  if (names != expected)
+    fprintf(stderr, "names:\n%s", names.c_str());
+  test::ExpectTrue("page cache names stay the same", names == expected);
+}
+
 // FB2 keeps its notes in a second <body>. It opens a new page, so it must be
 // laid out from the first screen even when the story ended on the second one.
 void TestSecondFb2BodyStartsOnTheFirstScreen() {
@@ -4633,6 +4699,7 @@ int main(int argc, char **argv) {
   TestCbzReadPageZoomCloseAndReopen();
   TestDjvuReadPageZoomCloseAndReopen();
   TestCancelledOpenAndRecovery();
+  TestPageCacheNamesStayTheSame();
   TestSecondFb2BodyStartsOnTheFirstScreen();
   TestEveryWordIsDrawn();
   TestMobiParseCloseCachedReopenAndRecovery();

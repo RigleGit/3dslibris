@@ -78,19 +78,8 @@ static std::string BuildCachePath(Book *book, const char *book_path,
   if (!book_path)
     return std::string();
   page_cache_utils::PageCacheLayoutParams layout_params = params;
-  layout_params.variant_token = "pub4:";
-  layout_params.variant_token +=
-      book && book->GetPublisherTextIndentEnabled() ? "i1" : "i0";
-  layout_params.variant_token +=
-      book && book->GetPublisherBlockMarginsEnabled() ? ":m1" : ":m0";
-  layout_params.variant_token +=
-      book && book->GetPublisherHorizontalMarginsEnabled() ? ":h1" : ":h0";
-  layout_params.variant_token +=
-      std::string(":a") + (char)('0' + (book ? book->GetTextAlignMode() : 0));
-  layout_params.variant_token += page_cache_utils::CompositionVariantToken(
-      book ? book->GetHyphenationPatternName() : std::string());
-  if (book && !book->GetEbookImagesEnabled())
-    layout_params.variant_token += ":no-images";
+  layout_params.variant_token =
+      "pub4:" + PublisherCacheVariant(book) + TextCacheVariant(book);
   layout_params.variant_token += CapturePageCacheFontIdentity(book ? book->GetText() : NULL);
   return page_cache_utils::BuildPageCachePath(
       GetEffectiveCacheDir(), ".epc", book_path, layout_params);
