@@ -946,10 +946,13 @@ void TestDeferredTocProxyTargets() {
   book->AddChapter(second, "Body heading C");
   const char *titles[] = {"Proxy anchor label", "Proxy document label", "Proxy fragment label"};
   const u16 targets[] = {deep, second, first};
+  book->SetTocConfidence(TOC_QUALITY_UNKNOWN, 0, 0, 0);
   for (int run = 0; run < 2; ++run) {
     ExpectTrue("deferred proxy resolution succeeds", epub_parser::ResolveToc(book, path) == 0);
     const auto &chapters = book->GetChapters();
     ExpectTrue("unmatched index proxy is excluded", chapters.size() == 3);
+    ExpectTrue("the quality is known without a log",
+               book->GetTocQuality() != TOC_QUALITY_UNKNOWN);
     for (size_t i = 0; i < 3; ++i) {
       ExpectTrue("proxy preserves NAV label and order", chapters[i].title == titles[i]);
       ExpectTrue("proxy chooses anchor then exact then no-fragment target", chapters[i].page == targets[i]);
