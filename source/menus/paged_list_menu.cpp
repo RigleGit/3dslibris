@@ -437,10 +437,13 @@ void PagedListMenu::ActivateSelected() {
   DBG_LOGF(status_reporter, "LIST target title=%s raw=%u clamped=%u page_count=%u",
            header_title.c_str(), (unsigned)unclamped_target,
            (unsigned)target_page, (unsigned)page_count);
+  const bool page_changed = target_page != book->GetPosition();
   // Chapter/bookmark jumps are undoable with the reader's back action.
-  if (!book->IsFixedLayout() && target_page != book->GetPosition())
+  if (!book->IsFixedLayout() && page_changed)
     book->GetNavBackStack().Push((u16)book->GetPosition());
   book->SetPosition(target_page);
+  if (book->IsFixedLayout() && page_changed)
+    book_renderer::ResetFixedLayoutViewportForNavigation(book);
   context_.ShowCurrentBookView();
   book_renderer::DrawCurrentView(book, ts);
   context_.RequestStatusRedraw();

@@ -95,8 +95,9 @@ bool GoToPageDialog::Confirm() {
   const int target_page =
       settings::ClampGoToPageTarget(target_page_, book->GetPageCount());
 
+  const bool page_changed = target_page != book->GetPosition();
   book->SetPosition(target_page);
-  if (book->IsFixedLayout())
+  if (book->IsFixedLayout() && page_changed)
     book_renderer::ResetFixedLayoutViewportForNavigation(book);
 
   if (app_.BookNeedsRelayout(book)) {
