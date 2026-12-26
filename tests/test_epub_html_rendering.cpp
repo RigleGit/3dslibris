@@ -1297,6 +1297,44 @@ void TestHeadingsFollowPublisherSettings() {
   }
 }
 
+// The end tag of a block uses that block's own bottom margin, whatever blocks
+// it holds.
+static std::vector<u32> BodyTokens(const std::string &body) {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  xml_parse_utils::ParseXmlString("<html><body>" + body + "</body></html>",
+                                  MakeXmlOpts(&p));
+  Page *page = book.GetPage(0);
+  return std::vector<u32>(page->GetBuffer(),
+                          page->GetBuffer() + page->GetLength());
+}
+
+void TestNestedBlocksKeepTheirBottomMargin() {
+  const std::string next = "<p>b</p>";
+  for (const std::string tag :
+       {"div", "blockquote", "aside", "figure", "caption", "dd"}) {
+    const std::string open = "<" + tag + " style='margin-bottom:4em'>";
+    const std::string close = "</" + tag + ">";
+    const std::string inner = "<" + tag + ">a" + close;
+    const std::vector<u32> wide = BodyTokens(open + "a" + close + next);
+    const std::vector<u32> none = BodyTokens("<" + tag + ">a" + close + next);
+    ExpectTrue("fixture: the margin shows", wide != none);
+    ExpectTrue("outer margin survives a nested block",
+               BodyTokens(open + inner + close + next).size() >= wide.size());
+    ExpectTrue("outer margin survives a nested block and text after it",
+               BodyTokens(open + inner + "c" + close + next).size() >
+                   BodyTokens("<" + tag + ">" + inner + "c" + close + next)
+                       .size());
+  }
+  // A zero margin on the outer block does not take away the inner one.
+  const std::string inner = "<div style='margin-bottom:4em'>a</div>";
+  ExpectTrue("zero outer margin keeps the inner margin",
+             BodyTokens("<div style='margin-bottom:0'>" + inner + "</div>" +
+                        next) == BodyTokens("<div>" + inner + "</div>" + next));
+}
+
 // Regression (#195): Calibre conversions nest body (5pt), div (1em) and p
 // (1em) margins. Summed without a limit they leave a 240 px vertical column
 // with less than two thirds of its width for text. The accumulated publisher
@@ -2632,6 +2670,7 @@ int main() {
   TestImageOnlyParagraphKeepsExplicitBottomMargin();
   TestPublisherMarginsAreIndependent();
   TestHeadingsFollowPublisherSettings();
+  TestNestedBlocksKeepTheirBottomMargin();
   TestPageBreakBeforeAlwaysUsesHardBreak();
   TestLargeFontPaginationDoesNotDropTextAcrossPages();
   printf("PASS: %d tests\n", g_pass);

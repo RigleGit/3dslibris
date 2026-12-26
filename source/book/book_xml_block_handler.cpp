@@ -157,6 +157,37 @@ ParsePublisherElementMarginBottom(
       style, klass, css_class_map, element_name);
 }
 
+// Keeps the bottom margin of the block just pushed with that element, so that a
+// block opened inside it cannot replace it.
+static void KeepBottomMargin(parsedata_t *p, const std::string &style,
+                             const std::string &klass, const char *tag) {
+  if (p->stack_overflow || p->stacksize == 0)
+    return;
+  ElementState &element = p->elements[p->stacksize - 1];
+  element.margin_bottom = ParsePublisherElementMarginBottom(
+      p, style, klass, p->css_class_map, tag);
+  for (int i = 0; i + 1 < p->stacksize; i++) {
+    if (p->elements[i].tag == element.tag)
+      p->elements[i].holds_same_block = true;
+  }
+}
+
+static book_xml_css_style_utils::MarginTopResult
+KeptBottomMargin(const parsedata_t *p, context_t context) {
+  using book_xml_css_style_utils::MarginTopResult;
+  if (p->stack_overflow || p->stacksize == 0 ||
+      p->elements[p->stacksize - 1].tag != context)
+    return MarginTopResult();
+  const ElementState &element = p->elements[p->stacksize - 1];
+  const MarginTopResult &margin = element.margin_bottom;
+  // Margins collapse: none on the outer block does not take away the space
+  // that the block inside has just asked for.
+  if (element.holds_same_block &&
+      (margin.negative || margin.value == 0))
+    return MarginTopResult();
+  return margin;
+}
+
 static book_xml_css_style_utils::MarginTopResult ResolveBlockTextIndent(
     parsedata_t *p, const std::string &style, const std::string &klass,
     const epub_css_class_map::CssClassMargins &elem_css, bool include_tag) {
@@ -201,11 +232,10 @@ static void QueueTopMargin(parsedata_t *p, Text *ts, const char **attr,
 static void StartSpacedBlock(
     parsedata_t *p, Text *ts, const char **attr,
     const epub_css_class_map::CssClassMargins &elem_css, context_t context,
-    const char *tag, const char *reason, std::string *style,
-    std::string *klass) {
+    const char *tag, const char *reason) {
   parse_push(p, context);
-  *style = book_xml_css_resolver::ExtractStyleAttr(attr);
-  *klass = book_xml_css_resolver::ExtractClassAttr(attr);
+  KeepBottomMargin(p, book_xml_css_resolver::ExtractStyleAttr(attr),
+                   book_xml_css_resolver::ExtractClassAttr(attr), tag);
   ApplyPublisherBlockMargins(p, ts, attr, elem_css);
   QueueTopMargin(p, ts, attr, elem_css, tag, reason, 1);
 }
@@ -410,18 +440,15 @@ bool HandleBlockElementStart(
   if (!strcmp(el, "html")) {
     parse_push(p, TAG_HTML);
   } else if (!strcmp(el, "aside")) {
-    StartSpacedBlock(p, ts, attr, elem_css, TAG_ASIDE, "aside", "aside-top",
-                     &p->last_aside.style, &p->last_aside.klass);
+    StartSpacedBlock(p, ts, attr, elem_css, TAG_ASIDE, "aside", "aside-top");
   } else if (!strcmp(el, "blockquote")) {
-    StartSpacedBlock(p, ts, attr, elem_css, TAG_BLOCKQUOTE, "blockquote", "blockquote-top",
-                     &p->last_blockquote.style, &p->last_blockquote.klass);
+    StartSpacedBlock(p, ts, attr, elem_css, TAG_BLOCKQUOTE, "blockquote", "blockquote-top");
   } else if (!strcmp(el, "caption")) {
-    StartSpacedBlock(p, ts, attr, elem_css, TAG_CAPTION, "caption", "caption-top",
-                     &p->last_caption.style, &p->last_caption.klass);
+    StartSpacedBlock(p, ts, attr, elem_css, TAG_CAPTION, "caption", "caption-top");
   } else if (!strcmp(el, "dd")) {
     parse_push(p, TAG_DD);
-    p->last_dd.style = book_xml_css_resolver::ExtractStyleAttr(attr);
-    p->last_dd.klass = book_xml_css_resolver::ExtractClassAttr(attr);
+    KeepBottomMargin(p, book_xml_css_resolver::ExtractStyleAttr(attr),
+                     book_xml_css_resolver::ExtractClassAttr(attr), "dd");
     ApplyPublisherBlockMargins(p, ts, attr, elem_css);
     if (elem_css.margin_left.unit ==
         book_xml_css_style_utils::MarginTopResult::Unit::None) {
@@ -446,18 +473,18 @@ bool HandleBlockElementStart(
       book_xml_element_style::EnsureBlockBoundaryBeforeBlockStart(
           p, "div", "division-block-boundary");
     parse_push(p, TAG_DIV);
-    p->last_div.style = book_xml_css_resolver::ExtractStyleAttr(attr);
-    p->last_div.klass = book_xml_css_resolver::ExtractClassAttr(attr);
-    p->div_text_indent = ResolveBlockTextIndent(
-        p, p->last_div.style, p->last_div.klass, elem_css, false);
+    const std::string style = book_xml_css_resolver::ExtractStyleAttr(attr);
+    const std::string klass = book_xml_css_resolver::ExtractClassAttr(attr);
+    KeepBottomMargin(p, style, klass, "div");
+    p->div_text_indent =
+        ResolveBlockTextIndent(p, style, klass, elem_css, false);
     ApplyPublisherBlockMargins(p, ts, attr, elem_css);
     QueueTopMargin(p, ts, attr, elem_css, "div", "div-top", 0);
   } else if (!strcmp(el, "dt")) {
     parse_push(p, TAG_DT);
     ApplyPublisherBlockMargins(p, ts, attr, elem_css);
   } else if (!strcmp(el, "figure")) {
-    StartSpacedBlock(p, ts, attr, elem_css, TAG_FIGURE, "figure", "figure-top",
-                     &p->last_figure.style, &p->last_figure.klass);
+    StartSpacedBlock(p, ts, attr, elem_css, TAG_FIGURE, "figure", "figure-top");
   } else if (!strcmp(el, "h4")) {
     StartMinorHeading(p, ts, attr, elem_css, TAG_H4, 4, "h4");
   } else if (!strcmp(el, "h5")) {
@@ -576,8 +603,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
-          ParsePublisherElementMarginBottom(
-              p, p->last_aside.style, p->last_aside.klass, p->css_class_map, "aside");
+          KeptBottomMargin(p, TAG_ASIDE);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "aside", "aside-bottom", mbr, line_h, 2);
     }
@@ -588,8 +614,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
-          ParsePublisherElementMarginBottom(
-              p, p->last_blockquote.style, p->last_blockquote.klass, p->css_class_map, "blockquote");
+          KeptBottomMargin(p, TAG_BLOCKQUOTE);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "blockquote", "blockquote-bottom", mbr, line_h, 1);
     }
@@ -600,8 +625,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
-          ParsePublisherElementMarginBottom(
-              p, p->last_caption.style, p->last_caption.klass, p->css_class_map, "caption");
+          KeptBottomMargin(p, TAG_CAPTION);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "caption", "caption-bottom", mbr, line_h, 1);
     }
@@ -612,8 +636,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
-          ParsePublisherElementMarginBottom(
-              p, p->last_dd.style, p->last_dd.klass, p->css_class_map, "dd");
+          KeptBottomMargin(p, TAG_DD);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "dd", "dd-bottom", mbr, line_h, 1);
     }
@@ -624,8 +647,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
-          ParsePublisherElementMarginBottom(
-              p, p->last_figure.style, p->last_figure.klass, p->css_class_map, "figure");
+          KeptBottomMargin(p, TAG_FIGURE);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "figure", "figure-bottom", mbr, line_h, 1);
     }
@@ -692,15 +714,12 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
-          ParsePublisherElementMarginBottom(
-              p, p->last_div.style, p->last_div.klass, p->css_class_map, "div");
+          KeptBottomMargin(p, TAG_DIV);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "div", "div-bottom", mbr, line_h, 0);
     }
     p->block_margin_left = 0;
     p->block_margin_right = 0;
-    p->last_div.klass.clear();
-    p->last_div.style.clear();
     p->div_text_indent = book_xml_css_style_utils::MarginTopResult();
   } else if (!strcmp(el, "h1")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);

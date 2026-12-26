@@ -104,6 +104,10 @@ struct ElementState {
 	    book_xml_css_style_utils::TextAlign::Left;
 	int block_margin_left = 0;
 	int block_margin_right = 0;
+	//! Publisher's bottom margin, applied at the end tag.
+	book_xml_css_style_utils::MarginTopResult margin_bottom;
+	//! Another block of the same kind was opened inside this one.
+	bool holds_same_block = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -261,13 +265,7 @@ struct parsedata_t {
 	SourceAttrs last_h2;
 	SourceAttrs last_h; // h3 to h6
 	SourceAttrs last_hr;
-	SourceAttrs last_div;
 	SourceAttrs last_body;
-	SourceAttrs last_aside;
-	SourceAttrs last_blockquote;
-	SourceAttrs last_figure;
-	SourceAttrs last_caption;
-	SourceAttrs last_dd;
 	book_xml_css_style_utils::MarginTopResult paragraph_text_indent;
 	book_xml_css_style_utils::MarginTopResult div_text_indent;
 	book_xml_css_style_utils::MarginTopResult body_text_indent;
