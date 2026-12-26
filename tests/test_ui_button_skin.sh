@@ -2,6 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/tests/test_build.sh"
+source "$TEST_ROOT/tests/mupdf_bidi_host.sh"
 TASK_TMP="$(mktemp -d)"
 trap 'rm -rf "$TASK_TMP"' EXIT
 mkdir -p "$TASK_TMP/fallback" "$TASK_TMP/loaded/gfx/ui_icons"
@@ -23,6 +24,6 @@ build_test test_ui_button_skin -- -I"$ROOT/tests/stubs/image_viewer" -I"$ROOT/te
  "$ROOT/source/ui/button.cpp" "$ROOT/source/core/stb_image_impl.cpp" \
  "$ROOT/source/shared/text_unicode_utils.cpp" "$ROOT/source/shared/text_wrap_utils.cpp" "$ROOT/source/shared/text_layout_utils.cpp" \
  "$ROOT/source/shared/text_bidi_utils.cpp" "$ROOT/source/shared/text_arabic_shaping.cpp" \
- "$ROOT/tests/stubs/mupdf_bidi_stub.cpp"
+ "${MUPDF_BIDI_HOST[@]}"
 cd "$TASK_TMP/loaded"
 "$TEST_OUTDIR/test_ui_button_skin"

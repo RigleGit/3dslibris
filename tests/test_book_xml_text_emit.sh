@@ -1,5 +1,6 @@
 set -eu
 source "$(dirname "$0")/test_build.sh"
+source "$TEST_ROOT/tests/mupdf_bidi_host.sh"
 build_test test_book_xml_text_emit \
   "$TEST_ROOT/tests/test_book_xml_text_emit.cpp" \
   "$TEST_ROOT/source/core/parse.cpp" \
@@ -10,5 +11,5 @@ build_test test_book_xml_text_emit \
   "$TEST_ROOT/source/book/book_xml_text_emit.cpp" \
   "$TEST_ROOT/source/book/book_xml_justify_plan.cpp" \
   "$TEST_ROOT/source/shared/hyphenation.cpp" \
-  "$TEST_ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
+  "${MUPDF_BIDI_HOST[@]}" \
   -I"$TEST_ROOT/tests/stubs"

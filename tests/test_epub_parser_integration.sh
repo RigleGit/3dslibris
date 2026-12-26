@@ -1,5 +1,6 @@
 set -eu
 source "$(dirname "$0")/test_build.sh"
+source "$TEST_ROOT/tests/mupdf_bidi_host.sh"
 
 CC_BIN="${CC:-cc}"
 CXX_BIN="${CXX:-c++}"
@@ -71,7 +72,7 @@ EOF
   "$TEST_ROOT/tests/stubs/book_fixed_layout_stubs.cpp" \
   "$TEST_ROOT/tests/stubs/book_inline_image_stub.cpp" \
   "$TEST_ROOT/tests/stubs/epub_cover_stub.cpp" \
-  "$TEST_ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
+  "${MUPDF_BIDI_HOST[@]}" \
   "$TEST_ROOT/source/book/book.cpp" \
   "$TEST_ROOT/source/book/book_xml_parser.cpp" \
   "$TEST_ROOT/source/book/book_xml_parser_support.cpp" \

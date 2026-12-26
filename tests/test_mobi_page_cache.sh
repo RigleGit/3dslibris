@@ -1,6 +1,7 @@
 #!/bin/bash
 set -eu
 source "$(dirname "$0")/test_build.sh"
+source "$TEST_ROOT/tests/mupdf_bidi_host.sh"
 
 "${CXX:-c++}" -std=c++11 \
   ${CXXFLAGS:-} \
@@ -15,7 +16,7 @@ source "$(dirname "$0")/test_build.sh"
   "$TEST_ROOT/tests/stubs/book_inline_image_stub.cpp" \
   "$TEST_ROOT/tests/stubs/epub_parser_stub.cpp" \
   "$TEST_ROOT/tests/stubs/fixed_format_parser_stubs.cpp" \
-  "$TEST_ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
+  "${MUPDF_BIDI_HOST[@]}" \
   "$TEST_ROOT/source/book/book.cpp" \
   "$TEST_ROOT/source/shared/hyphenation.cpp" \
   "$TEST_ROOT/source/book/page.cpp" \

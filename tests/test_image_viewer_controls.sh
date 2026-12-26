@@ -2,6 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/tests/test_build.sh"
+source "$TEST_ROOT/tests/mupdf_bidi_host.sh"
 TASK_TMP="$(mktemp -d)"
 trap 'rm -rf "$TASK_TMP"' EXIT
 for signature in 'namespace {' 'void ReaderController::OpenImageViewer(' 'bool ReaderController::LoadImageViewer(' 'bool ReaderController::RestoreImageViewerBitmap(' 'void ReaderController::DrawImageViewer(' 'void ReaderController::RunImageViewerFrame(' 'void ReaderController::SuspendImageViewer('; do
@@ -15,5 +16,5 @@ build_test test_image_viewer_controls -- -I"$TASK_TMP" -I"$ROOT/tests/stubs/imag
   "$ROOT/source/shared/text_unicode_utils.cpp" "$ROOT/source/shared/text_layout_utils.cpp" \
   "$ROOT/source/shared/text_wrap_utils.cpp" \
   "$ROOT/source/shared/text_bidi_utils.cpp" "$ROOT/source/shared/text_arabic_shaping.cpp" \
-  "$ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
+  "${MUPDF_BIDI_HOST[@]}" \
   "$ROOT/tests/stubs/screen_idle_instance_stub.cpp"

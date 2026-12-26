@@ -1,5 +1,6 @@
 set -eu
 source "$(dirname "$0")/test_build.sh"
+source "$TEST_ROOT/tests/mupdf_bidi_host.sh"
 
 CC_BIN="${CC:-cc}"
 CXX_BIN="${CXX:-c++}"
@@ -273,7 +274,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/common/raster_image_decode.cpp" \
   "$TEST_ROOT/tests/stubs/epub_cover_stub.cpp" \
   "$TEST_ROOT/tests/stubs/fixed_format_parser_stubs.cpp" \
-  "$TEST_ROOT/tests/stubs/mupdf_bidi_stub.cpp" \
+  "${MUPDF_BIDI_HOST[@]}" \
   "$TEST_ROOT/source/book/book.cpp" \
   "$TEST_ROOT/source/book/book_parser.cpp" \
   "$TEST_ROOT/source/book/book_xml_parser.cpp" \
