@@ -40,7 +40,9 @@ unsigned Version(Format f) {
   // MOBI 35, FB2 7, EPUB 33: pages that open inside smaller or larger letters
   // count their first row, and place a picture there, as drawing does.
   // A tall picture under a few rows of text no longer covers them.
-  return f == Mobi ? 35 : f == Fb2 ? 7 : 33;
+  // MOBI 36, FB2 8, EPUB 34: a wide picture is no longer squeezed into the last
+  // rows, and code keeps the margins of its paragraph. FB2 8 has note links.
+  return f == Mobi ? 36 : f == Fb2 ? 8 : 34;
 }
 namespace {
 struct Resource {
