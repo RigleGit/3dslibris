@@ -134,13 +134,9 @@ static void CycleColorMode(Text *ts, App *app) {
   }
 }
 
-static void ToggleBrowserViewSetting(App *app) {
-  if (!app || !app->prefs.get())
-    return;
-  app->prefs->browser_view_mode =
-      app->prefs->browser_view_mode == BROWSER_VIEW_LIST
-          ? BROWSER_VIEW_GALLERY
-          : BROWSER_VIEW_LIST;
+// Redraws the library on the page that holds the selection, after its view or
+// order changed.
+static void ShowSelectedBrowserPage(App *app) {
   if (app->GetSelectedBook()) {
     const int selected_index = app->GetBookIndex(app->GetSelectedBook());
     const int page_size =
@@ -150,10 +146,20 @@ static void ToggleBrowserViewSetting(App *app) {
   } else {
     app->SetBrowserPageStart(0);
   }
-  app->prefs->RequestWrite();
   app->ResetBrowserMarquee();
   app->MarkBrowserDirty();
   app->LoadVisibleBrowserCoverCaches();
+}
+
+static void ToggleBrowserViewSetting(App *app) {
+  if (!app || !app->prefs.get())
+    return;
+  app->prefs->browser_view_mode =
+      app->prefs->browser_view_mode == BROWSER_VIEW_LIST
+          ? BROWSER_VIEW_GALLERY
+          : BROWSER_VIEW_LIST;
+  app->prefs->RequestWrite();
+  ShowSelectedBrowserPage(app);
 }
 
 static bool CanOpenBookIndexInCurrentContext(Book *book, bool is_book_ctx) {
