@@ -148,6 +148,31 @@ def generate(folder):
                          chapters + '</body></html>')
         for name, data in images.items():
             archive.writestr('OEBPS/' + name, tall if name == 'tiny.png' else data)
+    # Image references written as URLs. The last three entries have a literal
+    # percent sign in their names.
+    refs = ('<p><img src="pics/my%20picture.png"/></p>'
+            '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="8">'
+            '<image xlink:href="pics/svg%20one.png" width="16" height="8"/></svg>'
+            '<p><img src="literal%41.png"/></p>'
+            '<p><img src="once%2541.png"/></p>')
+    with zipfile.ZipFile(folder / 'percent.epub', 'w',
+                         compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('mimetype', 'application/epub+zip',
+                         compress_type=zipfile.ZIP_STORED)
+        archive.writestr('META-INF/container.xml', container)
+        archive.writestr('OEBPS/content.opf', package)
+        archive.writestr('OEBPS/nav.xhtml', nav)
+        archive.writestr('OEBPS/book.xhtml',
+                         '<html xmlns="http://www.w3.org/1999/xhtml"><body>' +
+                         refs + '</body></html>')
+        for name in ('pics/my picture.png', 'pics/svg one.png',
+                     'literal%41.png', 'once%41.png'):
+            archive.writestr('OEBPS/' + name, tiny)
+    (folder / 'percent.fb2').write_text(
+        '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">'
+        '<body><section><p><image l:href="#my%%20id"/></p></section></body>'
+        '<binary id="my%%20id" content-type="image/png">%s</binary></FictionBook>'
+        % base64.b64encode(tiny).decode())
     mobile = document
     for index,name in enumerate(images,1): mobile = mobile.replace('src="'+name+'"','recindex="%d"' % index)
     (folder/'images.mobi').write_bytes(mobi(mobile,images))

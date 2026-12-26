@@ -299,6 +299,43 @@ void TestOriginalImageResourceAndDrawBounds() {
   }
 }
 
+void TestImagePathsWithPercentEncoding() {
+  const char *folder = getenv("TEST_IMAGE_VIEWER_DIR");
+  test::ExpectTrue("percent fixture directory", folder != nullptr);
+  const struct {
+    const char *name;
+    std::vector<std::string> paths;
+  } books[] = {
+      {"percent.epub",
+       {"OEBPS/pics/my picture.png", "OEBPS/pics/svg one.png",
+        "OEBPS/literal%41.png", "OEBPS/once%41.png"}},
+      {"percent.fb2", {"fb2:my%20id"}},
+  };
+  for (const auto &expected : books) {
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    book.SetFolderName(folder);
+    book.SetFileName(expected.name);
+    book.format = app_flow_utils::DetectBookFormat(expected.name);
+    test::ExpectEq("open percent book", book_parser::Open(&book), 0);
+    test::ExpectEq("percent book images", book.GetInlineImageCount(),
+                   (u32)expected.paths.size());
+    for (u16 id = 0; id < expected.paths.size(); ++id) {
+      const std::string path = *book.GetInlineImagePath(id);
+      if (path != expected.paths[id])
+        fprintf(stderr, "image %u: %s\n", id, path.c_str());
+      test::ExpectTrue("percent image path", path == expected.paths[id]);
+      image_memory::Bytes bytes;
+      const bool found = book.ReadInlineImageSource(id, &bytes);
+      if (!found)
+        fprintf(stderr, "not found: %s\n", path.c_str());
+      test::ExpectTrue("percent image found", found);
+    }
+  }
+}
+
 void TestLateFigureScreenTransition() {
   const char *folder = getenv("TEST_IMAGE_VIEWER_DIR");
   test::ExpectTrue("figure fixture directory", folder != nullptr);
@@ -5113,6 +5150,8 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="fb2-language") TestFb2LanguageOnFirstOpen();
     else if(std::string(argv[1])=="pre-margins") TestPreWrapKeepsBlockMargins();
     else if(std::string(argv[1])=="image-toggle") TestDisableEbookImages();
+    else if(std::string(argv[1])=="image-percent")
+      TestImagePathsWithPercentEncoding();
     else if (std::string(argv[1]) == "figure-transition")
       TestLateFigureScreenTransition();
     else if(std::string(argv[1])=="reading-geometry") TestReadingGeometryParserBoundaries();
@@ -5139,6 +5178,7 @@ int main(int argc, char **argv) {
   TestMobiLookaheadEnd();
   TestSharedReflowPreparation();
   TestInlineZipLifetime();
+  TestImagePathsWithPercentEncoding();
   TestPageFontFaceTransitions();
   TestOpaqueInlineCacheBudget();
   TestOnlyScreenBreakChangesScreen();

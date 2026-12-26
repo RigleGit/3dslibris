@@ -17,12 +17,13 @@
 #include "book/inline_image_layout.h"
 #include "formats/common/epub_image_utils.h"
 #include "parse.h"
+#include "shared/path_utils.h"
+#include "shared/zip_buffered_open.h"
 #include "shared/text_screen_geometry.h"
 #include "shared/text_token_utils.h"
 #include "shared/debug_log.h"
 #include "ui/text.h"
 
-#include <algorithm>
 #include <string.h>
 #include <string>
 #include <vector>
@@ -132,64 +133,41 @@ ParseElementFloatLocal(const char **attr,
   return elem_css.has_float ? elem_css.float_mode : FloatMode::None;
 }
 
-static std::string NormalizeDocPathLocal(const std::string &path) {
-  std::string in = path;
-  std::replace(in.begin(), in.end(), '\\', '/');
-  while (!in.empty() && in[0] == '/')
-    in.erase(in.begin());
-
-  std::vector<std::string> parts;
-  std::string cur;
-  for (size_t i = 0; i <= in.size(); i++) {
-    if (i == in.size() || in[i] == '/') {
-      if (cur == "..") {
-        if (!parts.empty())
-          parts.pop_back();
-      } else if (!cur.empty() && cur != ".") {
-        parts.push_back(cur);
-      }
-      cur.clear();
-    } else {
-      cur.push_back(in[i]);
-    }
-  }
-
-  std::string out;
-  for (size_t i = 0; i < parts.size(); i++) {
-    if (i)
-      out.push_back('/');
-    out += parts[i];
-  }
-  return out;
-}
-
-static std::string ResolveDocPathLocal(const std::string &base_doc_path,
-                                       const std::string &href) {
-  if (href.empty())
-    return "";
-  if (href.find("://") != std::string::npos)
-    return "";
+// Zip entry named by an image href. An href is a URL, but some books name the
+// entry with the percent sign itself: that one wins only if the decoded name is
+// not there.
+static std::string ResolveImagePathLocal(Book *book,
+                                         const std::string &base_doc_path,
+                                         const std::string &href) {
   if (href.compare(0, 5, "data:") == 0)
     return "";
-
-  std::string clean_href = href;
-  size_t hash = clean_href.find('#');
-  if (hash != std::string::npos)
-    clean_href = clean_href.substr(0, hash);
+  const std::string clean_href = href.substr(0, href.find('#'));
   if (clean_href.empty())
     return "";
 
-  if (!clean_href.empty() && clean_href[0] == '/')
-    return NormalizeDocPathLocal(clean_href);
+  const std::string decoded = ResolveRelativePath(base_doc_path, clean_href);
+  if (!book || clean_href.find('%') == std::string::npos)
+    return decoded;
 
-  std::string base = base_doc_path;
-  size_t slash = base.find_last_of('/');
-  if (slash != std::string::npos)
-    base = base.substr(0, slash + 1);
-  else
-    base.clear();
-
-  return NormalizeDocPathLocal(base + clean_href);
+  // Escaping each percent sign makes the shared function keep it.
+  std::string escaped;
+  for (size_t i = 0; i < clean_href.size(); i++) {
+    escaped.push_back(clean_href[i]);
+    if (clean_href[i] == '%')
+      escaped += "25";
+  }
+  const std::string written = ResolveRelativePath(base_doc_path, escaped);
+  if (decoded == written)
+    return decoded;
+  const std::string archive =
+      std::string(book->GetFolderName()) + "/" + book->GetFileName();
+  unzFile zip = zip_buffered_open::Open(archive.c_str());
+  if (!zip)
+    return decoded;
+  const bool as_written = unzLocateFile(zip, decoded.c_str(), 2) != UNZ_OK &&
+                          unzLocateFile(zip, written.c_str(), 2) == UNZ_OK;
+  unzClose(zip);
+  return as_written ? written : decoded;
 }
 
 // True when the image would be laid out as a block plate (full page or band)
@@ -256,7 +234,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
     if (!raw_src.empty() && raw_src[0] == '#') {
       resolved = "fb2:" + raw_src.substr(1);
     } else {
-      resolved = ResolveDocPathLocal(p->docpath, raw_src);
+      resolved = ResolveImagePathLocal(p->book, p->docpath, raw_src);
     }
   }
 
