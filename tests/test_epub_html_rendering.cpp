@@ -1261,6 +1261,42 @@ void TestPublisherMarginsAreIndependent() {
   }
 }
 
+// h1 to h3 obey the reader's publisher settings like every other block.
+static std::vector<u32> HeadingTokens(const std::string &tag,
+                                      const char *heading_style, bool vertical,
+                                      bool horizontal) {
+  TestCtx tc;
+  tc.publisher_block_margins = vertical;
+  tc.publisher_horizontal_margins = horizontal;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  const std::string html = "<html><body><p>a</p><" + tag + " style='" +
+                           heading_style + "'>T</" + tag +
+                           "><p>b</p></body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  Page *page = book.GetPage(0);
+  return std::vector<u32>(page->GetBuffer(),
+                          page->GetBuffer() + page->GetLength());
+}
+
+void TestHeadingsFollowPublisherSettings() {
+  const char *top = "margin-top:5em";
+  const char *sides = "margin-left:20px;margin-right:16px";
+  for (const char *tag : {"h1", "h2", "h3"}) {
+    const std::vector<u32> plain = HeadingTokens(tag, "", false, false);
+    ExpectTrue("heading top margin ignored when publisher spacing is off",
+               HeadingTokens(tag, top, false, false) == plain);
+    ExpectTrue("heading side margins ignored when publisher sides are off",
+               HeadingTokens(tag, sides, false, false) == plain);
+    ExpectTrue("heading top margin kept when publisher spacing is on",
+               HeadingTokens(tag, top, true, false) !=
+                   HeadingTokens(tag, "", true, false));
+    ExpectTrue("heading side margins kept when publisher sides are on",
+               HeadingTokens(tag, sides, false, true) !=
+                   HeadingTokens(tag, "", false, true));
+  }
+}
+
 // Regression (#195): Calibre conversions nest body (5pt), div (1em) and p
 // (1em) margins. Summed without a limit they leave a 240 px vertical column
 // with less than two thirds of its width for text. The accumulated publisher
@@ -2595,6 +2631,7 @@ int main() {
   TestBodyTextIndentIsInheritedAndClassZeroOverrides();
   TestImageOnlyParagraphKeepsExplicitBottomMargin();
   TestPublisherMarginsAreIndependent();
+  TestHeadingsFollowPublisherSettings();
   TestPageBreakBeforeAlwaysUsesHardBreak();
   TestLargeFontPaginationDoesNotDropTextAcrossPages();
   printf("PASS: %d tests\n", g_pass);

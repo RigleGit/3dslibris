@@ -33,6 +33,9 @@
 
 namespace {
 
+using book_xml_block_handler::ApplyPublisherBlockMargins;
+using book_xml_block_handler::ParsePublisherElementMarginTop;
+
 // Applies the reader's text alignment mode to a body-text block: Left forces
 // the book's justify to left, Justify turns left/unspecified into justify.
 // Center and Right chosen by the book are kept in both modes.
@@ -141,22 +144,6 @@ static void LogResolvedBlockMargin(
   (void)p; (void)tag; (void)phase; (void)style_attr;
   (void)class_attr; (void)m; (void)line_h; (void)default_lf; (void)final_lf;
 #endif
-}
-
-static void ApplyPublisherBlockMargins(
-    parsedata_t *p, Text *ts, const char **attr,
-    const epub_css_class_map::CssClassMargins &elem_css) {
-  if (!p || !p->book || !p->book->GetPublisherHorizontalMarginsEnabled())
-    return;
-  book_xml_element_style::ApplyElementBlockMargins(p, ts, attr, elem_css);
-}
-
-static book_xml_css_style_utils::MarginTopResult ParsePublisherElementMarginTop(
-    parsedata_t *p, const char **attr,
-    const epub_css_class_map::CssClassMargins &elem_css) {
-  if (!p || !p->book || !p->book->GetPublisherBlockMarginsEnabled())
-    return book_xml_css_style_utils::MarginTopResult();
-  return book_xml_element_style::ParseElementMarginTopWithClass(attr, elem_css);
 }
 
 static book_xml_css_style_utils::MarginTopResult
@@ -396,6 +383,22 @@ static bool StartListItem(parsedata_t *p, Text *ts, const char **attr) {
 } // namespace
 
 namespace book_xml_block_handler {
+
+void ApplyPublisherBlockMargins(
+    parsedata_t *p, Text *ts, const char **attr,
+    const epub_css_class_map::CssClassMargins &elem_css) {
+  if (!p || !p->book || !p->book->GetPublisherHorizontalMarginsEnabled())
+    return;
+  book_xml_element_style::ApplyElementBlockMargins(p, ts, attr, elem_css);
+}
+
+book_xml_css_style_utils::MarginTopResult ParsePublisherElementMarginTop(
+    parsedata_t *p, const char **attr,
+    const epub_css_class_map::CssClassMargins &elem_css) {
+  if (!p || !p->book || !p->book->GetPublisherBlockMarginsEnabled())
+    return book_xml_css_style_utils::MarginTopResult();
+  return book_xml_element_style::ParseElementMarginTopWithClass(attr, elem_css);
+}
 
 bool HandleBlockElementStart(
     parsedata_t *p, Text *ts, const char *el, const char **attr,

@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include "book/book_xml_css_style_utils.h"
 #include "book/epub_css_class_map.h"
 #include "parse.h"
 
@@ -20,6 +21,15 @@ struct parsedata_t;
 class Text;
 
 namespace book_xml_block_handler {
+
+// Side margins and top margin of an element, both nothing when the reader has
+// turned the publisher's off.
+void ApplyPublisherBlockMargins(
+    parsedata_t *p, Text *ts, const char **attr,
+    const epub_css_class_map::CssClassMargins &elem_css);
+book_xml_css_style_utils::MarginTopResult ParsePublisherElementMarginTop(
+    parsedata_t *p, const char **attr,
+    const epub_css_class_map::CssClassMargins &elem_css);
 
 // Handle block element start. Returns true if el was handled (book_xml_parser
 // must not also push TAG_UNKNOWN). Returns false for unrecognised elements.
