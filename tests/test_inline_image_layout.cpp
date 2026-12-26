@@ -482,15 +482,45 @@ int main() {
     req.margin_bottom = 20;
     req.next_margin_bottom = 36;
     req.pen_x = req.margin_left;
-    req.pen_y = 286;
+    req.pen_y = 208;
     req.line_began = false;
     req.image_context = INLINE_IMAGE_CONTEXT_LEADING_PARAGRAPH;
     InlineImageLayoutPlan plan =
       PlanInlineImageLayout(req, Metadata(1800, 500));
     ExpectMode("leading wide image stays band on compact screen", plan,
                INLINE_IMAGE_LAYOUT_BAND);
+    ExpectFalse("a slightly smaller wide image stays on its screen",
+                plan.advance_before);
     ExpectTrue("leading wide image is shrunk below full text width",
                plan.draw_width < (req.screen_width - req.margin_left - req.margin_right));
+  }
+
+  // A wide image with no room left goes to the next screen: squeezing it into
+  // what remains would leave a line one or two pixels tall.
+  for (int screen = 0; screen < 2; ++screen) {
+    for (InlineImageContext context : {INLINE_IMAGE_CONTEXT_LEADING_PARAGRAPH,
+                                       INLINE_IMAGE_CONTEXT_FIGURE_WITH_CAPTION}) {
+      for (int room : {-40, 0, 2, 12}) {
+        InlineImageLayoutRequest req = BaseRequest();
+        req.current_screen = screen;
+        req.screen_height = screen == 0 ? 400 : 320;
+        req.next_screen_height = screen == 0 ? 320 : 400;
+        req.margin_bottom = screen == 0 ? 36 : 20;
+        req.next_margin_bottom = screen == 0 ? 20 : 36;
+        req.line_began = false;
+        req.image_context = context;
+        req.pen_y = req.screen_height - req.margin_bottom - 1 - 3 * 17 - room;
+        const auto plan = PlanInlineImageLayout(req, Metadata(301, 60));
+        ExpectMode("squeezed wide image is a band", plan,
+                   INLINE_IMAGE_LAYOUT_BAND);
+        ExpectTrue("squeezed wide image moves", plan.advance_before);
+        ExpectEq("moved wide image uses the text width", plan.draw_width, 216);
+        ExpectEq("moved wide image lands on the other screen",
+                 plan.next_text_screen, 1 - screen);
+        ExpectEq("moving from the second screen opens a page",
+                 plan.page_breaks, screen);
+      }
+    }
   }
 
   // Large figures must not become postage stamps just to keep a caption on

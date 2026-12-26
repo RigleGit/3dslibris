@@ -235,9 +235,26 @@ struct BandChoice {
   bool leaves_room_for_text;
   // Figure that fits, large enough, with its caption on this screen.
   bool figure_fits_here;
-  // Figure that must wait for the next screen to be readable.
-  bool figure_waits;
+  // Image that must wait for the next screen to be readable.
+  bool waits;
 };
+
+// A wide band kept with its text may shrink a little to stay on this screen,
+// but not below half the height it would have on the next one.
+static bool WideBandIsSqueezed(const InlineImageLayoutRequest &req,
+                               const ImageSpace &space,
+                               const InlineImageMetadata &image) {
+  if (req.author_max_width_px > 0 || IsAtScreenStart(req) ||
+      (!IsLeadingParagraph(req) && !HasCaption(req)) ||
+      space.next_max_height_with_text <= 0)
+    return false;
+  int width = 0, height = 0;
+  FitWithinBoxNoUpscale(
+      image.width, image.height, space.text_width,
+      std::min(space.wide_max_height, space.next_max_height_with_text), &width,
+      &height);
+  return space.max_height_with_text < (height + 1) / 2;
+}
 
 static BandChoice ChooseBand(const InlineImageLayoutRequest &req,
                              const ImageSpace &space,
@@ -264,8 +281,8 @@ static BandChoice ChooseBand(const InlineImageLayoutRequest &req,
         next_height, std::max(min_figure_height, (next_height + 1) / 2));
   choice.figure_fits_here =
       figure && space.max_height_with_text >= min_figure_height;
-  choice.figure_waits = figure && !choice.figure_fits_here && next_height > 0 &&
-                        !IsAtScreenStart(req);
+  choice.waits = figure && !choice.figure_fits_here && next_height > 0 &&
+                 !IsAtScreenStart(req);
   const bool figure_fits_somewhere =
       choice.figure_fits_here ||
       (figure && space.next_max_height_with_text >= min_figure_height);
@@ -296,6 +313,8 @@ static BandChoice ChooseBand(const InlineImageLayoutRequest &req,
     choice.kind = BAND_MEDIUM;
   else
     choice.kind = BAND_NONE;
+  if (choice.kind == BAND_WIDE && WideBandIsSqueezed(req, space, image))
+    choice.waits = true;
   return choice;
 }
 
@@ -399,7 +418,7 @@ static InlineImageLayoutPlan PlanBand(const InlineImageLayoutRequest &req,
                                       const InlineImageMetadata &image,
                                       const InlineImageMetadata &meta,
                                       const BandChoice &choice) {
-  if (choice.figure_waits)
+  if (choice.waits)
     return PlanOnNextScreen(req, space, meta);
 
   int width = 0, height = 0;
