@@ -194,6 +194,41 @@ static void RestoreCurrentPage(Book *book) {
     book->SetPosition(book->GetPosition());
 }
 
+static bool CopyPage(Book *book, uint16_t page, std::vector<uint32_t> *out) {
+  Page *p = EnsurePageReadable(book, page) ? book->GetPage(page) : NULL;
+  if (!p || !p->GetBuffer())
+    return false;
+  out->assign(p->GetBuffer(), p->GetBuffer() + p->GetLength());
+  return true;
+}
+
+// The note may go on, or even start, on the page after its anchor's.
+static bool ReadNote(Book *book, uint16_t page,
+                     const std::vector<uint32_t> &label, bool marked,
+                     std::vector<uint32_t> *note) {
+  // Copied: loading the next page can release this one.
+  std::vector<uint32_t> here, after;
+  if (!CopyPage(book, page, &here))
+    return false;
+  bool cut = false;
+  if (footnote_utils::FindNote(here, NULL, label, marked, note, &cut) && !cut)
+    return true;
+  const std::vector<uint32_t> part = *note;
+  if (page + 1 < book->GetPageCount() &&
+      CopyPage(book, (uint16_t)(page + 1), &after)) {
+    if (footnote_utils::FindNote(here, &after, label, marked, note, &cut))
+      return true;
+    if (!part.empty())
+      return false; // too long to be a note
+  }
+  if (!part.empty()) {
+    *note = part;
+    return true;
+  }
+  return footnote_utils::ExtractNote(here.data(), here.size(), label, marked,
+                                     note);
+}
+
 static bool TryOpenNotePopup(Book *book, Text *ts,
                              const Page::SelectableRenderEntry &entry,
                              bool marked, uint16_t target_page) {
@@ -228,9 +263,7 @@ static bool TryOpenNotePopup(Book *book, Text *ts,
           &target->GetSearchEvents(),
           next ? &next->GetSearchEvents() : NULL);
     } else if (target) {
-      ok = footnote_utils::ExtractNote(target->GetBuffer(),
-                                       (size_t)target->GetLength(), label,
-                                       marked, &note);
+      ok = ReadNote(book, target_page, label, marked, &note);
     }
   }
   RestoreCurrentPage(book);

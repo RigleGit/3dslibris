@@ -56,6 +56,15 @@ bool ExtractNote(const uint32_t *tokens, size_t length,
                  const std::vector<uint32_t> &label, bool marked,
                  std::vector<uint32_t> *note);
 
+// The same search without the whole-page fallback, and with the page after it:
+// a note can be cut by the end of its page, or have moved to the next one after
+// its anchor was placed. `next` may be NULL; the result is then what this page
+// holds, and `cut` tells that the note may go on.
+bool FindNote(const std::vector<uint32_t> &page,
+              const std::vector<uint32_t> *next,
+              const std::vector<uint32_t> &label, bool marked,
+              std::vector<uint32_t> *note, bool *cut);
+
 // A DOCX note, which can run over several paragraphs: from the line starting
 // with `label` ("[3]", "[e1]") to the next note's label or the end of the page.
 // `next` is the following page, or NULL; a note that goes on there, or passes

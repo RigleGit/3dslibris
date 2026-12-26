@@ -9,6 +9,7 @@
 
 using footnote_utils::ExtractLinkLabel;
 using footnote_utils::ExtractNote;
+using footnote_utils::FindNote;
 using footnote_utils::LooksLikeNoteLabel;
 
 typedef std::vector<uint32_t> Tokens;
@@ -188,6 +189,44 @@ static void TestExtractNoteShortBlockLimit() {
                   (unsigned)footnote_utils::kHeuristicMaxChars, 600u);
 }
 
+// A note can sit across two pages: its anchor, or its number, stays behind
+// when the text moves to the next one.
+static void TestFindNoteAcrossPages() {
+  Tokens note;
+  bool cut = false;
+  const Tokens before = Utf("8 Eighth note\n9 Ninth note\n");
+  const Tokens after = Utf("10 Tenth note\n11 Eleventh note\n");
+  test::ExpectFalse("not on its own page",
+                    FindNote(before, NULL, Label("10"), true, &note, &cut));
+  test::ExpectTrue("moved to the next page",
+                   FindNote(before, &after, Label("10"), true, &note, &cut));
+  test::ExpectStrEq("moved note", Str(note).c_str(), "10 Tenth note");
+  test::ExpectFalse("only the block that opens the next page",
+                    FindNote(before, &after, Label("11"), true, &note, &cut));
+
+  const Tokens number = Utf("9 Ninth note\n10\n");
+  const Tokens text = Utf("Tenth note\n11\nEleventh note\n");
+  test::ExpectFalse("a number is not a note",
+                    FindNote(number, NULL, Label("10"), true, &note, &cut));
+  test::ExpectTrue("text on the next page",
+                   FindNote(number, &text, Label("10"), true, &note, &cut));
+  test::ExpectStrEq("joined note", Str(note).c_str(), "10 Tenth note");
+
+  Tokens start = Utf("9 Ninth note\n10 Tenth note goes");
+  start.push_back(TEXT_SOFT_WRAP);
+  start.push_back('\n');
+  Tokens rest = Utf("on here\n11 Eleventh note\n");
+  test::ExpectTrue("beginning of a cut note",
+                   FindNote(start, NULL, Label("10"), true, &note, &cut));
+  test::ExpectTrue("known to be cut", cut);
+  test::ExpectTrue("whole cut note",
+                   FindNote(start, &rest, Label("10"), true, &note, &cut));
+  test::ExpectStrEq("both halves", Str(note).c_str(), "10 Tenth note goes on here");
+  test::ExpectTrue("complete note",
+                   FindNote(start, NULL, Label("9"), true, &note, &cut));
+  test::ExpectFalse("not cut", cut);
+}
+
 static void TestExtractNoteFallbacks() {
   Tokens t = Utf("Plain paragraph, no label here.\n");
   Tokens note;
@@ -359,6 +398,7 @@ int main() {
   TestExtractNoteLabelMustNotMatchLongerNumber();
   TestExtractNoteShortBlockLimit();
   TestExtractNoteFallbacks();
+  TestFindNoteAcrossPages();
   TestExtractNoteLabelAloneOnLine();
   TestDocxNoteKeepsItsParagraphs();
   TestDocxNoteAcrossPages();

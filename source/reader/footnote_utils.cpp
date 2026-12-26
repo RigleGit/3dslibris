@@ -251,45 +251,30 @@ bool LooksLikeNoteLabel(const std::vector<uint32_t> &label) {
   return !(all_alpha && label.size() > 3);
 }
 
-bool ExtractNote(const uint32_t *tokens, size_t length,
-                 const std::vector<uint32_t> &label, bool marked,
-                 std::vector<uint32_t> *note) {
-  if (!tokens || !note)
-    return false;
+// The note that starts with `label` at the start of a block no later than
+// `last_start`. `open_end`: the text ran out before the block did.
+static bool NoteAt(const std::vector<uint32_t> &flat, bool has_soft,
+                   size_t last_start, const std::vector<uint32_t> &label,
+                   bool marked, std::vector<uint32_t> *note, bool *found,
+                   bool *open_end) {
   note->clear();
-  std::vector<uint32_t> flat;
-  bool has_soft = false;
-  Flatten(tokens, length, &flat, &has_soft);
+  *found = false;
+  *open_end = true;
   const size_t cap = marked ? kMarkedMaxChars : kHeuristicMaxChars;
-
   const std::vector<uint32_t> core = LabelCore(label);
+  if (core.empty())
+    return false;
   size_t start = 0, label_end = 0;
-  bool found = false;
-  if (!core.empty()) {
-    for (size_t s = 0; s <= flat.size(); ++s) {
-      if (s != 0 && flat[s - 1] != '\n')
-        continue;
-      if (MatchLabelAt(flat, s, core, &label_end)) {
-        start = s;
-        found = true;
-        break;
-      }
+  for (size_t s = 0; s <= last_start && s <= flat.size() && !*found; ++s) {
+    if (s != 0 && flat[s - 1] != '\n')
+      continue;
+    if (MatchLabelAt(flat, s, core, &label_end)) {
+      start = s;
+      *found = true;
     }
   }
-
-  if (!found) {
-    // Marked notes on a nearly empty page: the whole page is the note.
-    if (!marked)
-      return false;
-    for (size_t i = 0; i < flat.size(); ++i)
-      PushCollapsed(note, flat[i] == '\n' ? ' ' : flat[i]);
-    TrimNoteTail(note);
-    if (note->empty() || note->size() > cap) {
-      note->clear();
-      return false;
-    }
-    return true;
-  }
+  if (!*found)
+    return false;
 
   bool content = false;
   for (size_t i = start; i < flat.size(); ++i) {
@@ -305,8 +290,10 @@ bool ExtractNote(const uint32_t *tokens, size_t length,
         boundary = j >= flat.size() || flat[j] == '\n' ||
                    LooksLikeLabelStart(flat, j);
       }
-      if (boundary && content)
+      if (boundary && content) {
+        *open_end = false;
         break;
+      }
       PushCollapsed(note, ' ');
       continue;
     }
@@ -329,6 +316,60 @@ bool ExtractNote(const uint32_t *tokens, size_t length,
     return false;
   }
   return true;
+}
+
+bool ExtractNote(const uint32_t *tokens, size_t length,
+                 const std::vector<uint32_t> &label, bool marked,
+                 std::vector<uint32_t> *note) {
+  if (!tokens || !note)
+    return false;
+  std::vector<uint32_t> flat;
+  bool has_soft = false, found = false, open_end = false;
+  Flatten(tokens, length, &flat, &has_soft);
+  if (NoteAt(flat, has_soft, flat.size(), label, marked, note, &found,
+             &open_end))
+    return true;
+  // Marked notes on a nearly empty page: the whole page is the note.
+  if (found || !marked)
+    return false;
+  for (size_t i = 0; i < flat.size(); ++i)
+    PushCollapsed(note, flat[i] == '\n' ? ' ' : flat[i]);
+  TrimNoteTail(note);
+  if (note->empty() || note->size() > kMarkedMaxChars) {
+    note->clear();
+    return false;
+  }
+  return true;
+}
+
+bool FindNote(const std::vector<uint32_t> &page,
+              const std::vector<uint32_t> *next,
+              const std::vector<uint32_t> &label, bool marked,
+              std::vector<uint32_t> *note, bool *cut) {
+  if (!note || !cut)
+    return false;
+  *cut = false;
+  std::vector<uint32_t> flat;
+  bool has_soft = false, found = false;
+  Flatten(page.data(), page.size(), &flat, &has_soft);
+  size_t last_start = flat.size();
+  if (next) {
+    std::vector<uint32_t> more;
+    bool more_soft = false;
+    Flatten(next->data(), next->size(), &more, &more_soft);
+    has_soft = has_soft || more_soft;
+    size_t first = 0;
+    while (first < more.size() && (IsSpace(more[first]) || more[first] == '\n'))
+      ++first;
+    // A line that wraps at the end of the page goes on in the next one.
+    last_start = flat.size();
+    flat.insert(flat.end(), more.begin() + first, more.end());
+  }
+  bool open_end = false;
+  const bool ok = NoteAt(flat, has_soft, last_start, label, marked, note,
+                         &found, &open_end);
+  *cut = ok && open_end;
+  return ok;
 }
 
 bool ExtractDocxNote(const uint32_t *tokens, size_t length,
