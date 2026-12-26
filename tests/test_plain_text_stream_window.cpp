@@ -46,7 +46,10 @@ bool Accept(const std::string &, bool prev_blank, bool next_blank, bool, bool ne
   return strong || (prev_blank && next_blank) || next_candidate;
 }
 void AddChapter(Book *, const std::string &t, u8) { g_log += "[ch:" + t + "]"; }
-bool Keep(parsedata_t *, int level) { g_log += "[h" + std::to_string(level) + "]"; return true; }
+bool Keep(parsedata_t *, int level, int blank_lines) {
+  g_log += "[h" + std::to_string(level) + "+" + std::to_string(blank_lines) + "]";
+  return true;
+}
 void Image(parsedata_t *, u16 id, InlineImageContext) { g_log += "[img" + std::to_string(id) + "]"; }
 void Finalize(parsedata_t *) { g_log += "[fin]"; }
 void Confidence(Book *, bool) {}
@@ -79,7 +82,7 @@ std::string RandomLines(size_t lines) {
       out += (char)lo;
       out += "tail";
     } else if (kind == 2) { // heading marker
-      out += (char)0x1e;
+      out += (char)(15 + Rand() % 3); // H1..H3
       out += "title";
     } else {
       const unsigned n = Rand() % 12;

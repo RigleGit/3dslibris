@@ -230,7 +230,8 @@ static void PlainLinefeed(parsedata_t *p) {
   p->linebegan = false;
 }
 
-static bool ApplyPlainHeadingKeepWithNext(parsedata_t *p, int heading_level) {
+static bool ApplyPlainHeadingKeepWithNext(parsedata_t *p, int heading_level,
+                                          int blank_lines) {
   if (!p || !p->ts || !p->book)
     return false;
   if (heading_level < 1 || heading_level > 3)
@@ -238,6 +239,9 @@ static bool ApplyPlainHeadingKeepWithNext(parsedata_t *p, int heading_level) {
 
   heading_layout::KeepWithNextRequest req{};
   req.pen_y = p->pen.y;
+  // Never leave an empty screen behind for the blank lines' sake.
+  if (p->pen.y > p->ts->margin.top + p->ts->GetHeight())
+    req.pen_y += blank_lines * (p->ts->GetHeight() + p->ts->linespacing);
   const text_render_layout_utils::ReadingScreenMetrics metrics =
       text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
           p->book->GetOrientation(), p->screen, p->ts->margin.bottom,

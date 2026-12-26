@@ -72,6 +72,50 @@ static PlainLineChunk ReadNextLineChunk(const std::string &text, size_t *cursor,
   return out;
 }
 
+static bool HasHeadingMarker(const PlainLineChunk &line) {
+  for (size_t i = 0; i < line.size; ++i)
+    if (mobi_heading_markers::HeadingLevelFromMarker(
+            (unsigned char)line.data[i]) > 0)
+      return true;
+  return false;
+}
+
+// Only spaces and style tokens: nothing to read on the line.
+static bool IsEmptyLine(const char *data, size_t size) {
+  for (size_t i = 0; i < size; ++i) {
+    const unsigned char c = (unsigned char)data[i];
+    if (c > ' ' || c == TEXT_IMAGE ||
+        mobi_heading_markers::HeadingLevelFromMarker(c) > 0)
+      return false;
+  }
+  return true;
+}
+
+// Empty lines between the current line and the next one with something on it;
+// 0 past kMaxBlankLines. False when the window ends before that can be told.
+static bool CountBlankLinesAhead(const State &state, const std::string &text,
+                                 int *count) {
+  static const int kMaxBlankLines = 8;
+  *count = 0;
+  if (!state.next.valid || !IsEmptyLine(state.next.data, state.next.size))
+    return true;
+  size_t pos = state.cursor;
+  for (int n = 1; n <= kMaxBlankLines; ++n) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string::npos) {
+      if (!state.window_final)
+        return false;
+      end = text.size();
+    }
+    if (pos >= text.size() || !IsEmptyLine(text.data() + pos, end - pos)) {
+      *count = n;
+      return true;
+    }
+    pos = end + 1;
+  }
+  return true;
+}
+
 void InitState(State *state, const parsedata_t &base_parsedata,
                const std::string &text_utf8, bool detect_heuristic_headings) {
   if (!state)
@@ -187,6 +231,13 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
     }
     if (!state->curr.valid)
       break;
+    // Looked up before anything of a heading line is laid out.
+    int blank_lines = 0;
+    if (HasHeadingMarker(state->curr) &&
+        !CountBlankLinesAhead(*state, text_utf8, &blank_lines)) {
+      state->wants_data = true;
+      break;
+    }
     bool curr_blank = false;
     bool next_blank = false;
     bool curr_candidate = false;
@@ -250,7 +301,8 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
                                 state->curr.data + segment_start, (int)len);
             state->text_bytes_fed += len;
           }
-          callbacks.apply_heading_keep_with_next(&state->parsedata, heading_level);
+          callbacks.apply_heading_keep_with_next(&state->parsedata, heading_level,
+                                                 blank_lines);
           state->text_bytes_fed += 1;
           pos++;
           segment_start = pos;

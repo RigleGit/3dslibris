@@ -37,7 +37,7 @@ bool NoHeading(const std::string &, bool *strong) {
 }
 bool Reject(const std::string &, bool, bool, bool, bool, bool) { return false; }
 void AddChapter(Book *, const std::string &, u8) {}
-bool Keep(parsedata_t *, int) { return true; }
+bool Keep(parsedata_t *, int, int) { return true; }
 void Image(parsedata_t *, u16 id, InlineImageContext) {
   g_drawn_images.push_back(id);
 }

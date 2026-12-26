@@ -500,7 +500,7 @@ void TestReadingGeometryParserBoundaries() {
         parse_append_page_byte(&parsed, 'x');
         const auto callbacks = plain_parser::MakeContinueCallbacks();
         test::ExpectEq("plain H1 uses actual space for following text",
-            callbacks.apply_heading_keep_with_next(&parsed, 1), at_bottom);
+            callbacks.apply_heading_keep_with_next(&parsed, 1, 0), at_bottom);
         test::ExpectEq("plain H1 advances only at the actual screen bottom",
             parsed.screen, at_bottom ? 1 - reading_screen : reading_screen);
       }
@@ -1805,6 +1805,45 @@ void TestMarkdownChapters() {
     test::ExpectStrEq("inline marks are not part of the title",
                       chapters[60].title.c_str(), "Setext top one");
     test::ExpectEq("= underline is a top heading", (int)chapters[60].level, 0);
+  }
+}
+
+// The blank line Markdown leaves under a heading counts: the heading and its
+// first line of text share a screen.
+void TestMarkdownKeepWithNext() {
+  const std::string root = getenv("TEST_CBZ_READING_DIR");
+  std::string source;
+  for (int i = 0; i < 80; ++i) {
+    char head[32];
+    snprintf(head, sizeof(head), "Head%02d", i);
+    if (i % 3 == 2)
+      source += std::string(head) + "\n---\n\n";
+    else
+      source += std::string(1 + i % 3, '#') + " " + head + "\n\n";
+    for (int w = 0; w < 5 + i % 17 * 3; ++w)
+      source += "filler ";
+    source += "\n\n";
+  }
+  std::ofstream((root + "/keep.md").c_str(), std::ios::binary) << source;
+  for (unsigned char orientation : {0, 1, 2}) {
+    for (int font_size : {10, 12, 14}) {
+      DrawnDoc d(orientation, font_size);
+      test::ExpectEq("keep-with-next Markdown opens",
+                     d.Run("TEST_CBZ_READING_DIR", "keep.md"), 0);
+      int stranded = 0, headings = 0;
+      for (size_t i = 0; i + 1 < d.words.size(); ++i) {
+        if (d.words[i].compare(0, 4, "Head") != 0)
+          continue;
+        headings++;
+        stranded += d.word_screen[i] != d.word_screen[i + 1];
+      }
+      test::ExpectEq("all Markdown headings drawn", headings, 80);
+      test::ExpectEq("no Markdown heading alone at the foot of a screen",
+                     stranded, 0);
+      for (const ChapterEntry &c : d.book->GetChapters())
+        test::ExpectEq(("Markdown heading page " + c.title).c_str(), c.page,
+                       PageContaining(d.book.get(), c.title.c_str()));
+    }
   }
 }
 
@@ -5125,6 +5164,7 @@ int main(int argc, char **argv) {
   TestOdtSearch();
   TestOdtChapterTitles();
   TestMarkdownChapters();
+  TestMarkdownKeepWithNext();
   TestDamagedOdtError();
   TestDocxReading();
   TestDocxPreparation();

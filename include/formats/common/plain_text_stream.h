@@ -61,7 +61,9 @@ struct ContinueCallbacks {
                                           bool next_blank, bool prev_candidate,
                                           bool next_candidate, bool is_strong);
   void (*add_chapter_if_unique)(Book *book, const std::string &title, u8 level);
-  bool (*apply_heading_keep_with_next)(parsedata_t *p, int heading_level);
+  // blank_lines: how many lie between the heading and the text under it.
+  bool (*apply_heading_keep_with_next)(parsedata_t *p, int heading_level,
+                                       int blank_lines);
   void (*append_inline_image_to_parsedata)(parsedata_t *p, u16 image_id,
                                            InlineImageContext image_context);
   void (*finalize_plain_page)(parsedata_t *p);
