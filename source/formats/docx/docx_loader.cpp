@@ -270,6 +270,7 @@ struct StyleInfo {
   int num_id, ilvl;              // w:numPr, -1 unset
   RunProps rpr;
   signed char jc, bidi; // -1 unset
+  std::string lang;     // w:lang w:val
   StyleInfo()
       : outline(-1), page_break_before(-1), num_id(-1), ilvl(-1), jc(-1),
         bidi(-1) {}
@@ -292,12 +293,15 @@ struct StylesState {
 
 // What both a style and w:docDefaults can say about a paragraph.
 static void ApplyParagraphSetting(const char *local, const char **attr,
-                                  bool in_ppr, StyleInfo *out) {
+                                  bool in_ppr, bool in_rpr, StyleInfo *out) {
   const char *val = XmlAttr(attr, "val");
   if (in_ppr && !strcmp(local, "jc"))
     out->jc = JcValue(val);
   else if (in_ppr && !strcmp(local, "bidi"))
     out->bidi = OnOffValue(val);
+  else if (in_rpr && !strcmp(local, "lang") && val &&
+           strlen(val) <= kDocxStyleStringMax)
+    out->lang = val;
 }
 
 static void styles_start(void *userdata, const char *el, const char **attr) {
@@ -314,7 +318,8 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
     else if (!strcmp(local, "rPr") && !s->in_style_ppr)
       s->in_style_rpr = true;
     else
-      ApplyParagraphSetting(local, attr, s->in_style_ppr, s->defaults);
+      ApplyParagraphSetting(local, attr, s->in_style_ppr, s->in_style_rpr,
+                            s->defaults);
     return;
   }
   if (!strcmp(local, "style")) {
@@ -349,6 +354,7 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
     s->in_style_rpr = true; // pPr/rPr formats the paragraph mark, not runs
   } else if (s->in_style_rpr) {
     ApplyRprElement(local, attr, &s->current.rpr);
+    ApplyParagraphSetting(local, attr, false, true, &s->current);
   } else if (!strcmp(local, "outlineLvl") && s->in_style_ppr && val) {
     int level = atoi(val);
     s->current.outline = (level >= 0 && level <= 9) ? level : -1;
@@ -359,7 +365,7 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
   } else if (!strcmp(local, "ilvl") && s->in_style_ppr) {
     s->current.ilvl = docx_numbering::ParseId(val);
   } else {
-    ApplyParagraphSetting(local, attr, s->in_style_ppr, &s->current);
+    ApplyParagraphSetting(local, attr, s->in_style_ppr, false, &s->current);
   }
 }
 
@@ -1690,6 +1696,21 @@ struct Preparation::State {
     styles_state.defaults = &doc_defaults;
     styles_state.default_style = &default_style;
   }
+  // The language of the document picks the hyphenation patterns: the one in
+  // w:docDefaults, else the default paragraph style's.
+  void SetLanguageFromStyles() {
+    std::string lang = doc_defaults.lang;
+    std::string cur = default_style;
+    for (int hop = 0; hop < 8 && lang.empty() && !cur.empty(); hop++) {
+      StyleMap::const_iterator it = styles.find(cur);
+      if (it == styles.end())
+        break;
+      lang = it->second.lang;
+      cur = it->second.based_on;
+    }
+    if (!lang.empty())
+      book->SetLanguage(lang);
+  }
   ~State() {
     EndPart();
     if (uf)
@@ -1909,6 +1930,7 @@ ReflowPreparation::Result Preparation::Step() {
       }
       if (r <= 0) {
         s.EndPart();
+        s.SetLanguageFromStyles();
         s.phase = State::Numbering;
       }
     }

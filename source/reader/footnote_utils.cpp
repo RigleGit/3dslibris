@@ -10,6 +10,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "book/page_search_data.h"
 #include "shared/text_token_constants.h"
 
 namespace footnote_utils {
@@ -52,13 +53,27 @@ static bool IsDigit(uint32_t c) { return c >= '0' && c <= '9'; }
 
 // Visible text of a page token stream: style/layout tokens removed, a wrap
 // newline (TEXT_SOFT_WRAP + '\n') turned into a space, hard newlines kept.
+// `events` (optional) marks the hyphens added by layout: they and their line
+// end are dropped.
 static void Flatten(const uint32_t *t, size_t n, std::vector<uint32_t> *out,
-                    bool *has_soft) {
+                    bool *has_soft,
+                    const std::vector<uint32_t> *events = NULL) {
   bool soft = false;
   *has_soft = false;
   out->reserve(n);
   for (size_t i = 0; i < n; ++i) {
     const uint32_t c = t[i];
+    if (c == '-' && events &&
+        (page_search::FlagsAt(*events, (uint32_t)i) & page_search::Skip)) {
+      if (i + 1 < n && t[i + 1] == TEXT_SOFT_WRAP) {
+        *has_soft = true;
+        ++i;
+      }
+      if (i + 1 < n && t[i + 1] == '\n')
+        ++i;
+      soft = false;
+      continue;
+    }
     if (c == TEXT_SOFT_WRAP) {
       soft = true;
       *has_soft = true;
@@ -338,13 +353,15 @@ bool ExtractNote(const uint32_t *tokens, size_t length,
 bool ExtractDocxNote(const uint32_t *tokens, size_t length,
                      const uint32_t *next, size_t next_length,
                      const std::vector<uint32_t> &label,
-                     std::vector<uint32_t> *note) {
+                     std::vector<uint32_t> *note,
+                     const std::vector<uint32_t> *events,
+                     const std::vector<uint32_t> *next_events) {
   if (!tokens || !note || label.empty())
     return false;
   note->clear();
   std::vector<uint32_t> flat;
   bool has_soft = false;
-  Flatten(tokens, length, &flat, &has_soft);
+  Flatten(tokens, length, &flat, &has_soft, events);
 
   size_t start = 0;
   for (; start < flat.size(); ++start) {
@@ -379,7 +396,7 @@ bool ExtractDocxNote(const uint32_t *tokens, size_t length,
   // with one.
   if (!ended && next) {
     std::vector<uint32_t> more;
-    Flatten(next, next_length, &more, &has_soft);
+    Flatten(next, next_length, &more, &has_soft, next_events);
     size_t i = 0;
     while (i < more.size() && (more[i] == ' ' || more[i] == '\n'))
       ++i;

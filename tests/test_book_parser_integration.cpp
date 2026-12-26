@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <fstream>
 #include <dirent.h>
 #include <cstdio>
 #include <cstdlib>
@@ -1354,6 +1355,30 @@ struct LayoutRun {
   }
 };
 
+// Host tests read the patterns where the console's SD card has them. Removed
+// again, with the folders this made, when the test ends.
+struct TestHyphenationPatterns {
+  TestHyphenationPatterns() {
+    mkdir("sdmc:", 0700);
+    mkdir("sdmc:/3ds", 0700);
+    mkdir("sdmc:/3ds/3dslibris", 0700);
+    mkdir("sdmc:/3ds/3dslibris/hyph", 0700);
+    std::ifstream in("sdmc/3ds/3dslibris/hyph/es.hyb", std::ios::binary);
+    if (!in)
+      in.open("../sdmc/3ds/3dslibris/hyph/es.hyb", std::ios::binary);
+    test::ExpectTrue("Spanish patterns found", (bool)in);
+    std::ofstream out("sdmc:/3ds/3dslibris/hyph/es.hyb", std::ios::binary);
+    out << in.rdbuf();
+  }
+  ~TestHyphenationPatterns() {
+    unlink("sdmc:/3ds/3dslibris/hyph/es.hyb");
+    rmdir("sdmc:/3ds/3dslibris/hyph");
+    rmdir("sdmc:/3ds/3dslibris");
+    rmdir("sdmc:/3ds");
+    rmdir("sdmc:");
+  }
+};
+
 void TestDocxAlignment() {
   const struct { const char *tag, *book, *left, *justify; } cases[] = {
       {"Q01", "left", "left", "justify"},
@@ -1406,6 +1431,73 @@ void TestDocxAlignment() {
     const std::vector<DrawnDoc::Line> title = run.Paragraph("Q00");
     test::ExpectTrue("centred heading",
                      !title.empty() && title[0].left - title[0].margin > 20);
+  }
+}
+
+void TestDocxHyphenation() {
+  TestHyphenationPatterns patterns;
+  for (const char *doc : {"langdefaults.docx", "langnormal.docx"}) {
+    LayoutRun on(0, true, 0), off(0, false, 0);
+    test::ExpectEq("language DOCX opens",
+                   on.d.Run("TEST_DOCX_READING_DIR", doc), 0);
+    off.d.Run("TEST_DOCX_READING_DIR", doc);
+    test::ExpectStrEq("language from the styles",
+                      on.d.book->GetLanguage().c_str(), "es-ES");
+    test::ExpectGt("justified text hyphenates", on.Hyphens("Q01"), 0);
+    // As for EPUB, the dictionary only splits words of justified text.
+    test::ExpectEq("left text is not hyphenated", on.Hyphens("Q02"), 0);
+    LayoutRun forced(2, true, 0);
+    forced.d.Run("TEST_DOCX_READING_DIR", doc);
+    test::ExpectGt("forced justify hyphenates", forced.Hyphens("Q02"), 0);
+    test::ExpectStrEq("hyphenated justified", on.Alignment("Q01").c_str(),
+                      "justify");
+    test::ExpectEq("headings are not hyphenated", on.Hyphens("Q03"), 0);
+    test::ExpectEq("switched off", off.Hyphens("Q01"), 0);
+    test::ExpectEq("hyphens stay on screen", on.d.past_right_edge, 0);
+  }
+  LayoutRun none(0, true, 0);
+  test::ExpectEq("DOCX without language opens",
+                 none.d.Run("TEST_DOCX_READING_DIR", "langnone.docx"), 0);
+  test::ExpectEq("no language, no hyphens",
+                 none.Hyphens("Q01"), 0);
+}
+
+void TestDocxAroundJustified() {
+  TestHyphenationPatterns patterns;
+  for (unsigned char orientation : {0, 1, 2}) {
+    LayoutRun run(0, true, 0, orientation);
+    test::ExpectEq("mixed DOCX opens",
+                   run.d.Run("TEST_DOCX_READING_DIR", "mixed.docx"), 0);
+    for (const char *tag : {"Q01", "Q03", "Q06", "Q07"})
+      test::ExpectStrEq((std::string("mixed ") + tag).c_str(),
+                        run.Alignment(tag).c_str(), "justify");
+    const std::vector<DrawnDoc::Line> row = run.Paragraph("Q02");
+    test::ExpectTrue("a table row stays left",
+                     !row.empty() && row[0].left == row[0].margin &&
+                         row[0].text.find("| otra") != std::string::npos);
+    const std::vector<DrawnDoc::Line> top = run.Paragraph("Q04"),
+                                      nested = run.Paragraph("Q05");
+    test::ExpectTrue("list paragraphs drawn", top.size() > 1 && nested.size() > 1);
+    if (top.size() > 1 && nested.size() > 1) {
+      test::ExpectEq("top level list at the margin", top[0].left, top[0].margin);
+      test::ExpectGt("nested list indented", nested[0].left, nested[0].margin);
+      test::ExpectEq("its next lines too", nested[1].left, nested[0].left);
+    }
+    test::ExpectEq("mixed nothing past the edge", run.d.past_right_edge, 0);
+    test::ExpectEq("mixed nothing overlaps", run.d.overlaps, 0);
+    // The note popup joins hyphenated words again.
+    std::vector<uint32_t> label = {'[', '1', ']'}, note;
+    for (int pg = 0; pg < run.d.book->GetPageCount(); ++pg) {
+      Page *page = run.d.book->GetPage(pg);
+      if (footnote_utils::ExtractDocxNote(page->GetBuffer(), page->GetLength(),
+                                          NULL, 0, label, &note,
+                                          &page->GetSearchEvents()))
+        break;
+    }
+    const std::string text(note.begin(), note.end());
+    test::ExpectStrContains("note found", text.c_str(), "Nota la internac");
+    test::ExpectTrue("note words are whole",
+                     text.find("- ") == std::string::npos);
   }
 }
 
@@ -4215,6 +4307,8 @@ int main(int argc, char **argv) {
       TestDocxNumbering();
       TestDocxRich();
       TestDocxAlignment();
+      TestDocxHyphenation();
+      TestDocxAroundJustified();
       TestDocxParagraphSpacing();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -4281,6 +4375,8 @@ int main(int argc, char **argv) {
   TestDocxNumbering();
   TestDocxRich();
   TestDocxAlignment();
+  TestDocxHyphenation();
+  TestDocxAroundJustified();
   TestDocxParagraphSpacing();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

@@ -211,7 +211,9 @@ static bool TryOpenNotePopup(Book *book, Text *ts,
       ok = footnote_utils::ExtractDocxNote(
           target->GetBuffer(), (size_t)target->GetLength(),
           next ? next->GetBuffer() : NULL,
-          next ? (size_t)next->GetLength() : 0, label, &note);
+          next ? (size_t)next->GetLength() : 0, label, &note,
+          &target->GetSearchEvents(),
+          next ? &next->GetSearchEvents() : NULL);
     } else if (target) {
       ok = footnote_utils::ExtractNote(target->GetBuffer(),
                                        (size_t)target->GetLength(), label,

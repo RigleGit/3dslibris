@@ -59,11 +59,14 @@ bool ExtractNote(const uint32_t *tokens, size_t length,
 // A DOCX note, which can run over several paragraphs: from the line starting
 // with `label` ("[3]", "[e1]") to the next note's label or the end of the page.
 // `next` is the following page, or NULL; a note that goes on there, or passes
-// kMarkedMaxChars, ends with an ellipsis.
+// kMarkedMaxChars, ends with an ellipsis. With the pages' search annotations,
+// words hyphenated at a line end are joined again.
 bool ExtractDocxNote(const uint32_t *tokens, size_t length,
                      const uint32_t *next, size_t next_length,
                      const std::vector<uint32_t> &label,
-                     std::vector<uint32_t> *note);
+                     std::vector<uint32_t> *note,
+                     const std::vector<uint32_t> *events = NULL,
+                     const std::vector<uint32_t> *next_events = NULL);
 
 bool ContainsRtl(const std::vector<uint32_t> &text);
 
