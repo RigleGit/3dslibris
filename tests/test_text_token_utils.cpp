@@ -36,5 +36,12 @@ int main() {
   }
   // A page cut inside a payload ends the walk instead of reading past it.
   assert(text_token_utils::NextToken(page, (size_t)2, (size_t)1) == 2);
+  // Style marks, their values, spaces and blank lines show nothing.
+  const uint32_t blank[] = {TEXT_FONT_SIZE, 65, '\n', ' ', 0xA0, TEXT_BOLD_ON};
+  assert(!text_token_utils::ScreenShowsContent(blank, 6));
+  const uint32_t two[] = {'a', TEXT_SCREEN_BREAK, '\n', TEXT_IMAGE, 3};
+  assert(text_token_utils::ScreenShowsContent(two, 1));
+  assert(!text_token_utils::ScreenShowsContent(two, 3));
+  assert(text_token_utils::ScreenShowsContent(two, 5));
   puts("text tokens: payload list complete and walks stay in bounds");
 }

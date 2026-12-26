@@ -7,6 +7,7 @@
 #include "formats/common/book_error.h"
 #include "formats/common/plain_text_stream.h"
 #include "shared/text_render_layout_utils.h"
+#include "shared/text_token_utils.h"
 #include "parse.h"
 
 #include <algorithm>
@@ -280,7 +281,9 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
   Text *ts = p->ts;
   InlineImageLayoutPlan image_plan{};
   p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x, p->pen.y,
-                                 p->linebegan, image_context, &image_plan);
+                                 p->linebegan, image_context, &image_plan, 0,
+                                 text_token_utils::ScreenShowsContent(
+                                     p->buf, p->buflen));
 
   if (image_plan.advance_before)
     PlainAdvanceScreen(p);

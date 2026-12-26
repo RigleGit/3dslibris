@@ -39,6 +39,7 @@ unsigned Version(Format f) {
   // FB2 6 also opens the notes body on the first screen of its page.
   // MOBI 35, FB2 7, EPUB 33: pages that open inside smaller or larger letters
   // count their first row, and place a picture there, as drawing does.
+  // A tall picture under a few rows of text no longer covers them.
   return f == Mobi ? 35 : f == Fb2 ? 7 : 33;
 }
 namespace {

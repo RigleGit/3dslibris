@@ -129,6 +129,25 @@ def generate(folder):
                          items + '</ol></body></html>')
         for name, data in images.items():
             archive.writestr('OEBPS/' + name, icon if name == 'tiny.png' else data)
+    # A tall picture right under the only line of text at the top of a page.
+    tall = png(120, 300, b''.join(b'\0' + bytes((0, 0, 255, 255)) * 120
+                                  for _ in range(300)))
+    chapters = ''.join(
+        '<div style="page-break-before:always">Heading line %d<br/>'
+        '<img src="tiny.png"/></div><p>%s</p>' % (i, 'Prose after it. ' * 8)
+        for i in range(4))
+    with zipfile.ZipFile(folder / 'line-then-picture.epub', 'w',
+                         compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('mimetype', 'application/epub+zip',
+                         compress_type=zipfile.ZIP_STORED)
+        archive.writestr('META-INF/container.xml', container)
+        archive.writestr('OEBPS/content.opf', package)
+        archive.writestr('OEBPS/nav.xhtml', nav)
+        archive.writestr('OEBPS/book.xhtml',
+                         '<html xmlns="http://www.w3.org/1999/xhtml"><body>' +
+                         chapters + '</body></html>')
+        for name, data in images.items():
+            archive.writestr('OEBPS/' + name, tall if name == 'tiny.png' else data)
     mobile = document
     for index,name in enumerate(images,1): mobile = mobile.replace('src="'+name+'"','recindex="%d"' % index)
     (folder/'images.mobi').write_bytes(mobi(mobile,images))

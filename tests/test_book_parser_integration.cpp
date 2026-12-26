@@ -732,7 +732,7 @@ void TestImagePagesDoNotCoverText() {
       mobi_page_cache::SetCacheDirForTest(cache.c_str());
   fb2_page_cache::SetCacheDirForTest(cache.c_str());
       for (const char *name : {"page-image-after-text.fb2", "images.fb2", "images.epub", "images.mobi",
-                               "icon-list.epub"}) {
+                               "icon-list.epub", "line-then-picture.epub"}) {
         Text text;
         text.capture_rendered_text = true;
         text.landscape = orientation == 2;

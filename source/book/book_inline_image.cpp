@@ -733,7 +733,8 @@ bool Book::PlanInlineImageLayout(Text *ts, u16 image_id, int current_screen,
                                  int pen_x, int pen_y, bool line_began,
                                  InlineImageContext image_context,
                                  InlineImageLayoutPlan *out,
-                                 int author_max_width_override) {
+                                 int author_max_width_override,
+                                 bool screen_shows_content) {
   if (!ts || !out)
     return false;
 
@@ -759,6 +760,7 @@ bool Book::PlanInlineImageLayout(Text *ts, u16 image_id, int current_screen,
   req.pen_x = pen_x;
   req.pen_y = pen_y;
   req.line_began = line_began;
+  req.screen_shows_content = screen_shows_content;
   req.image_context = image_context;
   req.current_screen = current_screen;
   req.follow_text_lines = GetInlineImageFollowTextLines(image_id);

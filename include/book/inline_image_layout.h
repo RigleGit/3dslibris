@@ -38,6 +38,7 @@ struct InlineImageLayoutRequest {
   int pen_x;
   int pen_y;
   bool line_began;
+  bool screen_shows_content; // something is already above the picture
   InlineImageContext image_context;
   int current_screen;
   int follow_text_lines;

@@ -18,6 +18,7 @@
 #include "formats/common/epub_image_utils.h"
 #include "parse.h"
 #include "shared/text_screen_geometry.h"
+#include "shared/text_token_utils.h"
 #include "shared/debug_log.h"
 #include "ui/text.h"
 
@@ -321,7 +322,9 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
                   : INLINE_IMAGE_CONTEXT_DEFAULT);
     p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
                                    p->pen.y, p->linebegan,
-                                   image_context, &image_plan, author_max_w);
+                                   image_context, &image_plan, author_max_w,
+                                   text_token_utils::ScreenShowsContent(
+                                       p->buf, p->buflen));
 
     if (float_mode != book_xml_css_style_utils::FloatMode::None)
       ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
@@ -401,7 +404,9 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
       fns.linefeed(p);
       p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
                                      p->pen.y, p->linebegan, image_context,
-                                     &image_plan, author_max_w);
+                                     &image_plan, author_max_w,
+                                     text_token_utils::ScreenShowsContent(
+                                         p->buf, p->buflen));
       if (float_mode != book_xml_css_style_utils::FloatMode::None)
         ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
                                       ts->linespacing);
@@ -421,7 +426,9 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
           screen_width);
       p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
                                     p->pen.y, p->linebegan, image_context,
-                                    &image_plan, author_max_w);
+                                    &image_plan, author_max_w,
+                                    text_token_utils::ScreenShowsContent(
+                                        p->buf, p->buflen));
       if (float_mode != book_xml_css_style_utils::FloatMode::None)
         ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
                                       ts->linespacing);

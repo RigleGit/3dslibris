@@ -41,4 +41,20 @@ inline Index NextToken(const uint32_t *buf, Index length, Index i) {
 // Style and layout tokens sit past the last Unicode codepoint.
 inline bool IsLayoutToken(uint32_t token) { return token >= 0x110000; }
 
+// Whether the screen being filled at `length` already shows something: text, a
+// rule or a picture. Blank lines, spaces and style marks show nothing.
+template <typename Index>
+inline bool ScreenShowsContent(const uint32_t *buf, Index length) {
+  bool shows = false;
+  for (Index i = 0; i < length; i = NextToken(buf, length, i)) {
+    const uint32_t c = buf[i];
+    if (c == TEXT_SCREEN_BREAK)
+      shows = false;
+    else if (c == TEXT_IMAGE || c == TEXT_HR || c == TEXT_HR_BOUNDS ||
+             (c > ' ' && c != 0xA0 && !IsLayoutToken(c)))
+      shows = true;
+  }
+  return shows;
+}
+
 } // namespace text_token_utils

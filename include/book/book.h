@@ -390,11 +390,14 @@ public:
   bool StoreFb2InlineImage(const std::string &id,
                            const std::string &base64_data);
   // Authored width belongs to this occurrence; 0 is unconstrained.
+  // Paginating and drawing must give the same screen_shows_content: take it
+  // from the page's tokens with text_token_utils::ScreenShowsContent.
   bool PlanInlineImageLayout(Text *ts, u16 image_id, int current_screen,
                              int pen_x, int pen_y, bool line_began,
                              InlineImageContext image_context,
                              InlineImageLayoutPlan *out,
-                             int author_max_width_override = 0);
+                             int author_max_width_override = 0,
+                             bool screen_shows_content = false);
   bool DrawInlineImage(Text *ts, u16 image_id,
                        const InlineImageLayoutPlan *plan = NULL,
                        int current_screen = -1,

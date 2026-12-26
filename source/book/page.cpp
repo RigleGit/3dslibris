@@ -852,7 +852,9 @@ void Page::DrawState::DrawInlineImage() {
     const bool line_began = ts->linebegan && !line_alignment_pending;
     book->PlanInlineImageLayout(ts, image_id, current_screen, ts->GetPenX(),
                                 ts->GetPenY(), line_began, image_context,
-                                &image_plan, image_author_width);
+                                &image_plan, image_author_width,
+                                text_token_utils::ScreenShowsContent(
+                                    buf, image_token));
     if (next_image_align != 0)
       ApplyFloatImageLayoutOverride(&image_plan, line_began, ts->linespacing);
     next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;

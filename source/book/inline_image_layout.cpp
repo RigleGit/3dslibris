@@ -160,11 +160,13 @@ static InlineImageMetadata LimitToAuthorWidth(
 // on a container element (introduced in v2.7.0 publisher parity) does not
 // prevent the image from reaching page mode. The same slack applies across:
 // a body or container margin (Calibre's `margin: 0 5pt`) indents the pen.
+// Those rows must be empty: a cover is painted over the whole screen.
 static bool IsCoverAtScreenStart(const InlineImageLayoutRequest &req,
                                  const ImageSpace &space,
                                  const InlineImageMetadata &image) {
   const int slack = 3 * space.line_height;
-  return !req.line_began && req.pen_x >= req.margin_left &&
+  return !req.line_began && !req.screen_shows_content &&
+         req.pen_x >= req.margin_left &&
          req.pen_x <= req.margin_left + slack &&
          req.pen_y <= req.margin_top + slack &&
          image.height >= (image.width * 5) / 4 &&
@@ -366,6 +368,7 @@ static InlineImageLayoutPlan PlanOnNextScreen(
   next.pen_x = req.margin_left;
   next.pen_y = space.fresh_baseline;
   next.line_began = false;
+  next.screen_shows_content = false;
   InlineImageLayoutPlan plan = PlanInlineImageLayout(next, meta);
   plan.advance_before = true;
   plan.page_breaks += req.current_screen == 1 ? 1 : 0;
