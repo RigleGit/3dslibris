@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace mobi_cover_utils {
@@ -52,12 +53,24 @@ inline size_t PdbOffsetTableSizeFromHeader(const uint8_t *data, size_t size) {
   return 78 + (size_t)rec_count * 8;
 }
 
+// Reads the 32-bit header field at `offset` from the start of record 0 (the
+// 16-byte PalmDOC header precedes the "MOBI" header). False, leaving *value
+// alone, unless the field ends inside both the declared header and the record:
+// past a short header lie EXTH or the title.
+inline bool ReadHeaderField(const uint8_t *rec0, size_t rec0_len,
+                            size_t offset, uint32_t *value) {
+  if (!rec0 || rec0_len < 24 || memcmp(rec0 + 16, "MOBI", 4) != 0 ||
+      offset < 16 || offset + 4 > rec0_len ||
+      offset + 4 - 16 > ReadBE32(rec0 + 20))
+    return false;
+  *value = ReadBE32(rec0 + offset);
+  return true;
+}
+
 // Reads first_non_book_index (rec0+0x50), first_image_index (rec0+0x6C) and the
-// EXTH flags (rec0+0x80) from record 0. Offsets are measured from the start of
-// record 0 (the 16-byte PalmDOC header precedes the "MOBI" header at +16).
-// Outputs are set to 0xFFFFFFFF when the field is unavailable (missing MOBI
-// header, header too short, or record truncated). Returns true when a valid
-// MOBI header was found. Any output pointer may be NULL.
+// EXTH flags (rec0+0x80). Outputs are set to 0xFFFFFFFF when the field is
+// unavailable. Returns true when a MOBI header was found. Any output pointer
+// may be NULL.
 inline bool ParseMobiHeaderIndices(const uint8_t *rec0, size_t rec0_len,
                                    uint32_t *first_non_book,
                                    uint32_t *first_image,
@@ -68,17 +81,14 @@ inline bool ParseMobiHeaderIndices(const uint8_t *rec0, size_t rec0_len,
     *first_image = 0xFFFFFFFFu;
   if (exth_flags)
     *exth_flags = 0xFFFFFFFFu;
-  if (!rec0 || rec0_len < 24 || rec0[16] != 'M' || rec0[17] != 'O' ||
-      rec0[18] != 'B' || rec0[19] != 'I')
+  if (!rec0 || rec0_len < 24 || memcmp(rec0 + 16, "MOBI", 4) != 0)
     return false;
-  const uint32_t mobi_len = ReadBE32(rec0 + 20);
-  const size_t avail = rec0_len;
-  if (first_non_book && (size_t)mobi_len + 16 >= 0x54 && avail >= 0x54)
-    *first_non_book = ReadBE32(rec0 + 0x50);
-  if (first_image && (size_t)mobi_len + 16 >= 0x70 && avail >= 0x70)
-    *first_image = ReadBE32(rec0 + 0x6C);
-  if (exth_flags && (size_t)mobi_len + 16 >= 0x84 && avail >= 0x84)
-    *exth_flags = ReadBE32(rec0 + 0x80);
+  if (first_non_book)
+    ReadHeaderField(rec0, rec0_len, 0x50, first_non_book);
+  if (first_image)
+    ReadHeaderField(rec0, rec0_len, 0x6C, first_image);
+  if (exth_flags)
+    ReadHeaderField(rec0, rec0_len, 0x80, exth_flags);
   return true;
 }
 

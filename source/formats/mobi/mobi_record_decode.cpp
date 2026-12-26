@@ -1,5 +1,6 @@
 #include "formats/mobi/mobi_record_decode.h"
 #include "formats/common/cache_memory_utils.h"
+#include "formats/mobi/mobi_cover_utils.h"
 
 #include <algorithm>
 #include <new>
@@ -296,31 +297,26 @@ bool ParseRecord0Header(const uint8_t *rec0, size_t rec0_len,
   if (rec0_len < 20 || memcmp(rec0 + 16, "MOBI", 4) != 0)
     return true;
 
-  if (rec0_len >= 32)
-    out->encoding = ReadBE32(rec0 + 28);
-  if (rec0_len >= 40)
-    out->file_version = ReadBE32(rec0 + 36);
-  if (rec0_len >= 92) {
-    out->title_offset = ReadBE32(rec0 + 84);
-    out->title_length = ReadBE32(rec0 + 88);
-  }
-  if (rec0_len >= 112)
-    out->resource_start = ReadBE32(rec0 + 108);
-  if (rec0_len >= 120) {
-    out->huffcdic_record_index = ReadBE32(rec0 + 112);
-    out->num_huffcdic_records = ReadBE32(rec0 + 116);
-  }
-  if (rec0_len >= 244)
-    out->trailing_flags = ReadBE32(rec0 + 240);
-  if (rec0_len >= 248)
-    out->indx_index = ReadBE32(rec0 + 244);
+  // An absent field keeps its default.
+  auto field = [&](size_t offset, uint32_t *value) {
+    mobi_cover_utils::ReadHeaderField(rec0, rec0_len, offset, value);
+  };
+  field(28, &out->encoding);
+  field(36, &out->file_version);
+  field(84, &out->title_offset);
+  field(88, &out->title_length);
+  field(108, &out->resource_start);
+  field(112, &out->huffcdic_record_index);
+  field(116, &out->num_huffcdic_records);
+  field(240, &out->trailing_flags);
+  field(244, &out->indx_index);
   // Only a KF8 header (version 8) carries these; calibre reads them at the
   // same offsets when the header is at least 264 bytes long.
   if (out->file_version == 8 && rec0_len >= 264) {
-    out->fdst_index = ReadBE32(rec0 + 192);
-    out->fdst_count = ReadBE32(rec0 + 196);
-    out->frag_index = ReadBE32(rec0 + 248);
-    out->skel_index = ReadBE32(rec0 + 252);
+    field(192, &out->fdst_index);
+    field(196, &out->fdst_count);
+    field(248, &out->frag_index);
+    field(252, &out->skel_index);
   }
   return true;
 }

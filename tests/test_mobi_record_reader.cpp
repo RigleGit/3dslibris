@@ -164,6 +164,7 @@ unsigned char ParseSyntheticRecord0(uint16_t encryption, uint32_t version) {
   rec0[12] = (char)(encryption >> 8);
   rec0[13] = (char)(encryption & 0xFF);
   memcpy(&rec0[16], "MOBI", 4);
+  rec0[23] = (char)232; // declared header length
   rec0[39] = (char)version;
   mobi_parser_core::MobiHeaderInfo header;
   header.offsets.push_back(0);

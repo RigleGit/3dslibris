@@ -190,6 +190,7 @@ void TestParseRecord0HeaderReadsEncryptionAndVersion() {
   WriteBE16(&rec0, 0, 2);
   WriteBE16(&rec0, 12, 2);
   memcpy(&rec0[16], "MOBI", 4);
+  WriteBE32(&rec0, 20, 232);
   WriteBE32(&rec0, 36, 8);
   mobi_record_decode::MobiRecord0Header header;
   Expect(mobi_record_decode::ParseRecord0Header((const uint8_t *)rec0.data(),
@@ -208,11 +209,89 @@ void TestParseRecord0HeaderReadsEncryptionAndVersion() {
   ExpectEqU32("palmdoc file_version", header.file_version, 0);
 }
 
+// Every byte past the fixed PalmDOC header is hostile; only "MOBI", the
+// declared length and the text encoding are set on top.
+std::string HostileRecord0(uint32_t header_len, size_t rec0_len) {
+  std::string rec0(512, '\x11');
+  memcpy(&rec0[16], "MOBI", 4);
+  WriteBE32(&rec0, 20, header_len);
+  rec0.resize(rec0_len);
+  return rec0;
+}
+
+mobi_record_decode::MobiRecord0Header Parse(const std::string &rec0) {
+  mobi_record_decode::MobiRecord0Header header;
+  Expect(mobi_record_decode::ParseRecord0Header((const uint8_t *)rec0.data(),
+                                                rec0.size(), &header),
+         "ParseRecord0Header should succeed");
+  return header;
+}
+
+// A field is read only when it ends inside the declared header and the record.
+void TestParseRecord0HeaderStopsAtDeclaredHeader() {
+  const uint32_t kHostile = 0x11111111u;
+  const uint32_t kNull = mobi_record_decode::kNullIndex;
+  struct Field {
+    const char *name;
+    size_t end; // rec0 offset just past the field
+    uint32_t mobi_record_decode::MobiRecord0Header::*member;
+    uint32_t none;
+  };
+  typedef mobi_record_decode::MobiRecord0Header H;
+  const Field fields[] = {
+      {"encoding", 32, &H::encoding, 1252},
+      {"file_version", 40, &H::file_version, 0},
+      {"title_offset", 88, &H::title_offset, 0},
+      {"title_length", 92, &H::title_length, 0},
+      {"first image", 112, &H::resource_start, 0},
+      {"huffcdic index", 116, &H::huffcdic_record_index, 0},
+      {"huffcdic count", 120, &H::num_huffcdic_records, 0},
+      {"extra data flags", 244, &H::trailing_flags, 0},
+      {"NCX index", 248, &H::indx_index, kNull},
+  };
+  for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+    const Field &f = fields[i];
+    const std::string name(f.name);
+    const uint32_t fits = (uint32_t)(f.end - 16);
+    ExpectEqU32(name + " inside header", Parse(HostileRecord0(fits, 512)).*f.member,
+                kHostile);
+    ExpectEqU32(name + " past header",
+                Parse(HostileRecord0(fits - 1, 512)).*f.member, f.none);
+    ExpectEqU32(name + " past record",
+                Parse(HostileRecord0(0xFFFFFFFFu, f.end - 1)).*f.member,
+                f.none);
+  }
+}
+
+void TestParseRecord0HeaderKf8IndicesNeedDeclaredHeader() {
+  std::string rec0 = HostileRecord0(0, 264);
+  WriteBE32(&rec0, 36, 8);
+  const uint32_t kHostile = 0x11111111u;
+  const uint32_t kNull = mobi_record_decode::kNullIndex;
+  WriteBE32(&rec0, 20, 240); // ends at 256, after the skeleton index
+  mobi_record_decode::MobiRecord0Header h = Parse(rec0);
+  ExpectEqU32("fdst index", h.fdst_index, kHostile);
+  ExpectEqU32("fdst count", h.fdst_count, kHostile);
+  ExpectEqU32("frag index", h.frag_index, kHostile);
+  ExpectEqU32("skel index", h.skel_index, kHostile);
+  WriteBE32(&rec0, 20, 184); // ends at 200, after the FDST count
+  h = Parse(rec0);
+  ExpectEqU32("short: fdst count", h.fdst_count, kHostile);
+  ExpectEqU32("short: frag index", h.frag_index, kNull);
+  ExpectEqU32("short: skel index", h.skel_index, kNull);
+  WriteBE32(&rec0, 20, 176);
+  h = Parse(rec0);
+  ExpectEqU32("shorter: fdst index", h.fdst_index, kNull);
+  ExpectEqU32("shorter: fdst count", h.fdst_count, 0);
+}
+
 } // namespace
 
 int main() {
   TestParseRecord0HeaderReadsEncryptionAndVersion();
   TestParseRecord0HeaderUsesWholeRecordOffsets();
+  TestParseRecord0HeaderStopsAtDeclaredHeader();
+  TestParseRecord0HeaderKf8IndicesNeedDeclaredHeader();
   TestTrailingEntryHelpers();
   TestBuildMergedTextWithTrailingFlags();
   TestBuildMergedTextWithPalmDoc();
