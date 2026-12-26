@@ -6,6 +6,7 @@
 
 #include "formats/epub/epub_ncx_parser.h"
 
+#include "formats/common/html_entity_utils.h"
 #include "formats/common/xml_parse_utils.h"
 #include "formats/epub/epub_limits.h"
 #include "shared/path_utils.h"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <ctype.h>
 #include <set>
+#include <stdio.h>
 #include <string.h>
 
 namespace {
@@ -193,17 +195,8 @@ static void nav_end(void *userdata, const char *el) {
   d->depth--;
 }
 
-} // namespace
-
-namespace epub_ncx_parser {
-
-bool ParseNcxWithExpat(const std::string &xml, const std::string &base_path,
-                       std::vector<toc_entry_t> *entries) {
-  if (xml.empty() || !entries)
-    return false;
-  if (xml.size() > epub_limits::kTocMaxBytes)
-    return false;
-
+static bool ReadNcx(const std::string &xml, const std::string &base_path,
+                    std::vector<toc_entry_t> *entries) {
   ncx_parse_data_t d;
   d.entries = entries;
   d.base_path = base_path;
@@ -215,7 +208,77 @@ bool ParseNcxWithExpat(const std::string &xml, const std::string &base_path,
   options.character_data = ncx_char;
   options.user_data = &d;
 
-  return xml_parse_utils::ParseXmlString(xml, options).ok && !entries->empty();
+  return xml_parse_utils::ParseXmlString(xml, options).ok;
+}
+
+static bool ReadNav(const std::string &xml, const std::string &base_path,
+                    std::vector<toc_entry_t> *entries) {
+  nav_parse_data_t d;
+  d.entries = entries;
+  d.base_path = base_path;
+  d.depth = 0;
+  d.toc_nav_depth = 0;
+  d.nav_level = 0;
+  d.anchor_depth = 0;
+
+  xml_parse_utils::XmlParserOptions options;
+  options.start_element = nav_start;
+  options.end_element = nav_end;
+  options.character_data = nav_char;
+  options.user_data = &d;
+
+  return xml_parse_utils::ParseXmlString(xml, options).ok;
+}
+
+// A known entity becomes a character reference and any other '&' is literal.
+static std::string RepairAmpersands(const std::string &xml) {
+  std::string out;
+  out.reserve(xml.size());
+  for (size_t i = 0; i < xml.size(); i++) {
+    if (xml[i] != '&') {
+      out.push_back(xml[i]);
+      continue;
+    }
+    const size_t semi = xml.find(';', i + 1);
+    uint32_t cp = 0;
+    if (semi != std::string::npos && semi - i <= 24 &&
+        html_entity_utils::DecodeHtmlEntityCodepoint(
+            xml.substr(i, semi - i + 1), &cp)) {
+      char numeric[24];
+      snprintf(numeric, sizeof(numeric), "&#%u;", (unsigned)cp);
+      out += numeric;
+      i = semi;
+    } else {
+      out += "&amp;";
+    }
+  }
+  return out;
+}
+
+typedef bool (*ReadIndexFn)(const std::string &, const std::string &,
+                            std::vector<toc_entry_t> *);
+
+// Only an index that expat rejects is repaired and read again.
+static bool ParseIndex(ReadIndexFn read, const std::string &xml,
+                       const std::string &base_path,
+                       std::vector<toc_entry_t> *entries) {
+  if (xml.empty() || !entries || xml.size() > epub_limits::kTocMaxBytes)
+    return false;
+  bool ok = read(xml, base_path, entries);
+  if (!ok && xml.find('&') != std::string::npos) {
+    entries->clear();
+    ok = read(RepairAmpersands(xml), base_path, entries);
+  }
+  return ok && !entries->empty();
+}
+
+} // namespace
+
+namespace epub_ncx_parser {
+
+bool ParseNcxWithExpat(const std::string &xml, const std::string &base_path,
+                       std::vector<toc_entry_t> *entries) {
+  return ParseIndex(ReadNcx, xml, base_path, entries);
 }
 
 bool ParseNcxLightweight(const std::string &xml, const std::string &base_path,
@@ -299,26 +362,7 @@ bool ParseNcxLightweight(const std::string &xml, const std::string &base_path,
 
 bool ParseNavWithExpat(const std::string &xml, const std::string &base_path,
                        std::vector<toc_entry_t> *entries) {
-  if (xml.empty() || !entries)
-    return false;
-  if (xml.size() > epub_limits::kTocMaxBytes)
-    return false;
-
-  nav_parse_data_t d;
-  d.entries = entries;
-  d.base_path = base_path;
-  d.depth = 0;
-  d.toc_nav_depth = 0;
-  d.nav_level = 0;
-  d.anchor_depth = 0;
-
-  xml_parse_utils::XmlParserOptions options;
-  options.start_element = nav_start;
-  options.end_element = nav_end;
-  options.character_data = nav_char;
-  options.user_data = &d;
-
-  return xml_parse_utils::ParseXmlString(xml, options).ok && !entries->empty();
+  return ParseIndex(ReadNav, xml, base_path, entries);
 }
 
 } // namespace epub_ncx_parser

@@ -304,9 +304,37 @@ void TestHrefResolution() {
   }
 }
 
+// A loose '&' or an HTML entity must not spoil the whole index.
+void TestIndexSurvivesBadAmpersands() {
+  const char *raw = "Tom & Jerry&nbsp;&amp; &bogus; &#233;&";
+  const char *title = "Tom & Jerry\xc2\xa0& &bogus; \xc3\xa9&";
+  const std::string ncx =
+      std::string("<ncx><navMap><navPoint><navLabel><text>") + raw +
+      "</text></navLabel><content src='a.xhtml?x=1&y=2'/>"
+      "<navPoint><navLabel><text>Child</text></navLabel>"
+      "<content src='b.xhtml'/></navPoint></navPoint></navMap></ncx>";
+  const std::string nav =
+      std::string("<html><body><nav epub:type='toc'><ol><li><a href='a.xhtml?x=1&y=2'>") +
+      raw + "</a><ol><li><a href='b.xhtml'>Child</a></li></ol></li></ol></nav>"
+            "</body></html>";
+  for (int is_nav = 0; is_nav < 2; ++is_nav) {
+    std::vector<toc_entry_t> e;
+    const bool ok =
+        is_nav ? epub_ncx_parser::ParseNavWithExpat(nav, "", &e)
+               : epub_ncx_parser::ParseNcxWithExpat(ncx, "", &e);
+    ExpectTrue(is_nav ? "amp nav: ok" : "amp ncx: ok", ok);
+    ExpectEq("amp: count", e.size(), 2);
+    const size_t parent = is_nav ? 0 : 1; // NCX closes the child first
+    ExpectStrEq("amp: title", e[parent].title, title);
+    ExpectStrEq("amp: href", e[parent].href, "a.xhtml?x=1&y=2");
+    ExpectEq("amp: child level", e[1 - parent].level, 1);
+  }
+}
+
 } // namespace
 
 int main() {
+  TestIndexSurvivesBadAmpersands();
   TestHrefResolution();
   TestParseNcxBasic();
   TestParseNcxWithBasePath();
