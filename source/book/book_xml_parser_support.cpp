@@ -4,10 +4,12 @@
 
 #include "book/book_xml_parser_support.h"
 
+#include "book/book_xml_block_handler.h"
 #include "book/book_xml_block_utils.h"
 #include "book/book_xml_css_resolver.h"
 #include "book/book_xml_inline_state.h"
 #include "book/book_xml_css_style_utils.h"
+#include "book/book_xml_element_style.h"
 #include "book/book_xml_hidden_utils.h"
 #include "book/epub_css_class_map.h"
 #include "book/book_xml_parser_style_utils.h"
@@ -201,6 +203,73 @@ void RestoreActiveBlockTextAlignMarker(parsedata_t *p) {
     return;
   }
   AppendParagraphAlignMarker(p, book_xml_css_style_utils::TextAlign::Left);
+}
+
+void OpenFlowParagraph(parsedata_t *p, const char *style) {
+  if (!p || !p->ts || !style)
+    return;
+  const char *attr[3] = {"style", style, NULL};
+  const epub_css_class_map::CssClassMargins css;
+  // What came before already ended its line unless the pen is on one, so the
+  // block boundary of <p> must not add another: a style or alignment token
+  // after the last newline would make it do so.
+  p->strip_leading_list_marker = !p->linebegan;
+  bool early_return = false;
+  book_xml_block_handler::HandleBlockElementStart(p, p->ts, "p", attr, css,
+                                                  NULL, &early_return);
+  p->strip_leading_list_marker = false;
+  book_xml_element_style::ConfigureBlockTextAlign(p, "p", attr, css);
+  if (p->stacksize > 0)
+    p->style_white_space_stack[p->stacksize - 1] =
+        (u8)book_xml_css_style_utils::WhiteSpaceMode::Normal + 1;
+  // A new page restores the alignment from this; the block stack has the one
+  // in effect, after the reader's setting.
+  p->last_p_style.clear();
+}
+
+void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len) {
+  if (!p || !text || p->stacksize == 0)
+    return;
+  const u8 pre = (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
+  if (p->style_white_space_stack[p->stacksize - 1] == pre)
+    return;
+  const unsigned char *s = reinterpret_cast<const unsigned char *>(text);
+  for (size_t i = 0; i + 1 < len; ++i) {
+    // UTF-8 of U+0590..U+08FF and U+FB1D..U+FEFF.
+    if ((s[i] >= 0xD6 && s[i] <= 0xDF) ||
+        (s[i] == 0xE0 && s[i + 1] >= 0xA0 && s[i + 1] <= 0xA3) ||
+        (s[i] == 0xEF && s[i + 1] >= 0xAC && s[i + 1] <= 0xBB)) {
+      FlushInlineTailAndDeferredStyle(p, p->ts);
+      p->style_white_space_stack[p->stacksize - 1] = pre;
+      return;
+    }
+  }
+}
+
+void BreakFlowLine(parsedata_t *p) {
+  if (!p || !p->ts)
+    return;
+  FlushInlineTailAndDeferredStyle(p, p->ts);
+  book_xml_screen_advance::Linefeed(p);
+  book_xml_screen_advance::AdvanceParsedPageOnOverflow(p, p->ts->GetHeight());
+}
+
+void CloseFlowParagraph(parsedata_t *p, bool has_words) {
+  if (!p || !p->ts || p->stacksize == 0)
+    return;
+  FlushInlineTailBeforeElementEnd(p, p->ts, "p");
+  // The paragraph spacing assumes the pen is on the last line: end an empty
+  // one (after a break or a picture), or a small picture's.
+  if (p->linebegan ? !has_words
+                   : has_words && !book_xml_screen_advance::
+                                      IsCurrentReadingScreenVisuallyEmpty(p))
+    BreakFlowLine(p);
+  p->paragraph_has_content = has_words;
+  book_xml_block_handler::HandleBlockElementEnd(p, p->ts, "p");
+  const bool aligned = p->block_text_align_stack[p->stacksize - 1];
+  parse_pop(p);
+  if (aligned)
+    RestoreActiveBlockTextAlignMarker(p);
 }
 
 bool ImagePathLooksLikeSvgWrapper(const std::string &path) {

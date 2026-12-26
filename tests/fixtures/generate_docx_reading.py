@@ -284,6 +284,79 @@ def wrap_docs(folder, base):
     write(folder / 'rtlbold.docx', base + [('word/document.xml', doc(rtl * 8))])
 
 
+def layout_docs(folder, base):
+    # Alignment, language and spacing. Every paragraph starts with "Qnn".
+    filler = ('la internacionalizacion de las responsabilidades '
+              'extraordinariamente administrativas desafortunadamente ') * 4
+
+    def styles(defaults='', normal='', more=''):
+        return ('<?xml version="1.0" encoding="UTF-8"?><w:styles %s><w:docDefaults>%s'
+                '</w:docDefaults><w:style w:type="paragraph" w:default="1" '
+                'w:styleId="Normal"><w:name w:val="Normal"/>%s</w:style>'
+                '<w:style w:type="paragraph" w:styleId="Centro"><w:name w:val="Centro"/>'
+                '<w:pPr><w:jc w:val="center"/></w:pPr></w:style>'
+                '<w:style w:type="paragraph" w:styleId="Hijo"><w:name w:val="Hijo"/>'
+                '<w:basedOn w:val="Centro"/></w:style>'
+                '<w:style w:type="paragraph" w:styleId="Izquierda"><w:name w:val="Izquierda"/>'
+                '<w:pPr><w:jc w:val="left"/></w:pPr></w:style>'
+                '<w:style w:type="paragraph" w:styleId="Titre1"><w:name w:val="heading 1"/>'
+                '</w:style>%s</w:styles>') % (W, defaults, normal, more)
+
+    def styled(name, body, sheet):
+        write(folder / name, base + [('word/styles.xml', sheet),
+                                     ('word/document.xml', doc(body))])
+
+    def jc(tag, val, text=filler, style=None, extra=''):
+        ppr = extra + ('<w:jc w:val="%s"/>' % val if val else '')
+        return p(tag + ' ' + text, style, ppr)
+
+    bidi = '<w:bidi/>'
+    styled('jc.docx', ''.join([
+        jc('Q01', None), jc('Q02', 'left'), jc('Q03', 'center'), jc('Q04', 'right'),
+        jc('Q05', 'end'), jc('Q06', 'start'), jc('Q07', 'both'), jc('Q08', 'distribute'),
+        jc('Q09', 'start', extra=bidi), jc('Q10', 'end', extra=bidi),
+        jc('Q11', None, style='Centro'), jc('Q12', None, style='Hijo'),
+        jc('Q13', 'right', style='Centro')]), styles())
+    both = '<w:pPrDefault><w:pPr><w:jc w:val="both"/></w:pPr></w:pPrDefault>'
+    styled('jcdefaults.docx', jc('Q01', None) + jc('Q02', 'left') +
+           jc('Q03', None, style='Izquierda') + jc('Q04', None, style='Centro'),
+           styles(both))
+    styled('jcnormal.docx', jc('Q01', None) + jc('Q02', 'left'),
+           styles(normal='<w:pPr><w:jc w:val="right"/></w:pPr>'))
+
+    lang = '<w:rPr><w:lang w:val="es-ES"/></w:rPr>'
+    body = (p('Q01 ' + filler, extra_ppr='<w:jc w:val="both"/>') +
+            p('Q02 ' + filler) +
+            p('Q03 ' + 'Responsabilidades internacionalizacion ' * 6, 'Titre1'))
+    styled('langdefaults.docx', body, styles('<w:rPrDefault>%s</w:rPrDefault>' % lang))
+    styled('langnormal.docx', body, styles(normal=lang))
+    styled('langnone.docx', body, styles())
+
+    # Justified text around what interrupts it.
+    j = '<w:jc w:val="both"/>'
+    mixed = ''.join([
+        p(raw=run('Q01 ' + filler) + run('negrita en medio ', '<w:b/>') + run(filler),
+          extra_ppr=j),
+        table((p('Q02 celda'), p('otra')), (p('abajo'), p('fin'))),
+        p('Q03 ' + filler, extra_ppr=j),
+        p('Q04 ' + filler, extra_ppr=numbered(1, 0) + j),
+        p('Q05 ' + filler, extra_ppr=numbered(1, 1) + j),
+        p(raw=run('Q06 nota') + '<w:r><w:footnoteReference w:id="1"/></w:r>' +
+          run(' ' + filler), extra_ppr=j),
+        p('Q07 ' + filler, extra_ppr=j)])
+    write(folder / 'mixed.docx', base + [
+        ('word/styles.xml', styles('<w:rPrDefault>%s</w:rPrDefault>' % lang)),
+        ('word/numbering.xml', numbering_xml()),
+        ('word/footnotes.xml', '<?xml version="1.0"?><w:footnotes %s><w:footnote w:id="1">'
+         '%s</w:footnote></w:footnotes>' % (W, p('Nota ' + filler, extra_ppr=j))),
+        ('word/document.xml', doc(mixed))])
+    styled('spacing.docx', ''.join(p('Q%02d corto' % i) for i in range(1, 6)), styles())
+    # Centred text long enough to cross screens and pages; a centred heading.
+    styled('long-center.docx',
+           p('Q00 Titulo', 'Titre1', '<w:jc w:val="center"/>') +
+           jc('Q01', 'center', filler * 8), styles())
+
+
 def block_docs(folder, base):
     # A picture small enough to be inline, alone in its paragraph.
     write(folder / 'smallpicture.docx', base + [
@@ -559,6 +632,7 @@ def generate(folder):
     package_docs(folder, base)
     block_docs(folder, base)
     wrap_docs(folder, base)
+    layout_docs(folder, base)
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
     write(folder / 'malformed.docx', base + [('word/document.xml', doc(p('x'))[:-30])])
     (folder / 'corrupt.docx').write_bytes(b'PK\x03\x04 this is not a zip archive')

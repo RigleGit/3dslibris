@@ -44,6 +44,17 @@ void AppendParagraphAlignMarker(parsedata_t *p,
 bool ElementCanCarryBlockTextAlign(const char *el,
                                    const std::string &style_attr);
 void RestoreActiveBlockTextAlignMarker(parsedata_t *p);
+// Word processor loaders: a body paragraph laid out like an EPUB <p>, for
+// justification, hyphenation and paragraph spacing. `style` is its CSS
+// ("text-align: center", or ""). The stack below it must be preformatted.
+void OpenFlowParagraph(parsedata_t *p, const char *style);
+// `has_words` is false for a paragraph holding only pictures or breaks.
+void CloseFlowParagraph(parsedata_t *p, bool has_words);
+// Right-to-left text goes on preformatted: a flow paragraph would give each
+// of its pieces a line, and let plain text after one run off the screen.
+void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len);
+// A forced line break inside a flow paragraph.
+void BreakFlowLine(parsedata_t *p);
 bool ImagePathLooksLikeSvgWrapper(const std::string &path);
 void LogResolvedBlockMargin(parsedata_t *p, const char *tag, const char *phase,
                             const std::string &style_attr,

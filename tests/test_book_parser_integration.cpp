@@ -1141,7 +1141,9 @@ void TestDocxWrapsAfterStyleChange() {
     std::vector<std::string> lines(1);
     for (int i = 0; i < page->GetLength(); ++i) {
       const u32 c = page->GetBuffer()[i];
-      if (c == '\n')
+      if (c == TEXT_SCREEN_BREAK) // the screen's edge ends a run of lines
+        lines.insert(lines.end(), 2, std::string());
+      else if (c == '\n')
         lines.push_back(std::string());
       else if (c >= 32 && c < 128)
         lines.back().push_back((char)c);
@@ -1161,10 +1163,14 @@ void TestDocxWrapsAfterStyleChange() {
         last_break_kept = next == "AFTER BREAK";
         continue;
       }
-      const size_t word = next.find_first_of(" -");
-      const size_t word_len =
-          word == std::string::npos ? next.size() : word + (next[word] == '-');
-      early += line.size() + word_len <= columns;
+      // As for EPUB, "tail-end" moves as a whole.
+      const size_t word = next.find(' ');
+      const size_t word_len = word == std::string::npos ? next.size() : word;
+      // Flow text drops the space it breaks at (it still needs its column) and,
+      // as for EPUB, a word may not end right on the margin.
+      const bool needs_space = line[line.size() - 1] != ' ' &&
+                               line[line.size() - 1] != '-';
+      early += line.size() + needs_space + word_len < columns;
     }
   }
   test::ExpectTrue("line break in the last paragraph is kept", last_break_kept);
@@ -1185,6 +1191,11 @@ struct DrawnDoc {
   int past_right_edge, overlaps, images;
   std::vector<int> word_screen; // page * 2 + screen of each word
   std::vector<int> word_x;      // where each word starts
+  struct Line {
+    std::string text;
+    int left, right, margin, edge, y, screen; // ink, and the room for it
+  };
+  std::vector<Line> lines;
 
   DrawnDoc(unsigned char orient, int font_size)
       : left(400 * 400), right(400 * 400), orientation(orient),
@@ -1238,6 +1249,19 @@ struct DrawnDoc {
           words.push_back(word);
           word.clear();
         }
+        if (!prev || new_line) {
+          Line line = {"", 10000, 0, (int)text.margin.left,
+                       text.LogicalWidthFor(on_left) - (int)text.margin.right,
+                       (int)g.y, page * 2 + (on_left ? 0 : 1)};
+          lines.push_back(line);
+        }
+        lines.back().text.push_back(
+            g.codepoint < 128 ? (char)g.codepoint : '?');
+        if (g.codepoint > 32) {
+          lines.back().left = std::min(lines.back().left, (int)g.x);
+          lines.back().right =
+              std::max(lines.back().right, (int)(g.x + g.width));
+        }
         if (g.codepoint > 32 && word.empty()) {
           word_screen.push_back(page * 2 + (on_left ? 0 : 1));
           word_x.push_back(g.x);
@@ -1261,6 +1285,147 @@ struct DrawnDoc {
     return out;
   }
 };
+
+// Word and ODT paragraphs, drawn: alignment, hyphenation and spacing.
+struct LayoutRun {
+  DrawnDoc d;
+  int mode;
+  bool hyphenate;
+  unsigned char spacing;
+
+  LayoutRun(int align_mode, bool hyph, unsigned char space,
+            unsigned char orientation = 0)
+      : d(orientation, 12), mode(align_mode), hyphenate(hyph), spacing(space) {
+    d.ctx.text_align_mode = &mode;
+    d.ctx.hyphenation = &hyphenate;
+    d.ctx.paragraph_spacing = &spacing;
+    d.book.reset(new Book(d.ctx));
+  }
+
+  // The lines of the paragraph starting "tag", up to the next "Qnn".
+  std::vector<DrawnDoc::Line> Paragraph(const char *tag) const {
+    std::vector<DrawnDoc::Line> out;
+    for (const DrawnDoc::Line &line : d.lines) {
+      const bool starts = line.text.find(tag) != std::string::npos;
+      if (!out.empty() && !starts &&
+          (line.text.find('Q') != std::string::npos ||
+           line.text.find("Notes") == 0))
+        break;
+      if ((starts || !out.empty()) && line.right > 0)
+        out.push_back(line);
+    }
+    return out;
+  }
+
+  // "left", "center", "right" or "justify", from where the ink falls.
+  std::string Alignment(const char *tag) const {
+    const std::vector<DrawnDoc::Line> lines = Paragraph(tag);
+    if (lines.size() < 2)
+      return "missing";
+    int flush_left = 0, flush_right = 0, centred = 0;
+    int spaced = 0, spaced_flush = 0; // lines with a gap to stretch
+    for (size_t i = 0; i + 1 < lines.size(); ++i) {
+      const DrawnDoc::Line &l = lines[i];
+      const int before = l.left - l.margin, after = l.edge - l.right;
+      flush_left += before <= 2;
+      flush_right += after <= 7; // the layout's right guard
+      centred += before > 2 && std::abs(before - after) <= 10;
+      const size_t last = l.text.find_last_not_of(' ');
+      if (l.text.find(' ') < last) {
+        ++spaced;
+        spaced_flush += after <= 7;
+      }
+    }
+    const int n = (int)lines.size() - 1;
+    if (flush_left == n && spaced > 0 && spaced_flush == spaced)
+      return "justify";
+    if (flush_left == n)
+      return "left";
+    if (flush_right == n)
+      return "right";
+    return centred * 3 >= n * 2 ? "center" : "mixed";
+  }
+
+  int Hyphens(const char *tag) const {
+    int n = 0;
+    for (const DrawnDoc::Line &l : Paragraph(tag))
+      n += !l.text.empty() && l.text[l.text.size() - 1] == '-';
+    return n;
+  }
+};
+
+void TestDocxAlignment() {
+  const struct { const char *tag, *book, *left, *justify; } cases[] = {
+      {"Q01", "left", "left", "justify"},
+      {"Q02", "left", "left", "justify"},
+      {"Q03", "center", "center", "center"},
+      {"Q04", "right", "right", "right"},
+      {"Q05", "right", "right", "right"},
+      {"Q06", "left", "left", "justify"},
+      {"Q07", "justify", "left", "justify"},
+      {"Q08", "justify", "left", "justify"},
+      {"Q09", "right", "right", "right"},
+      {"Q10", "left", "left", "justify"},
+      {"Q11", "center", "center", "center"},
+      {"Q12", "center", "center", "center"},
+      {"Q13", "right", "right", "right"}};
+  for (int mode = 0; mode < 3; ++mode) {
+    LayoutRun run(mode, false, 0);
+    test::ExpectEq("jc DOCX opens",
+                   run.d.Run("TEST_DOCX_READING_DIR", "jc.docx"), 0);
+    for (const auto &c : cases) {
+      const std::string label =
+          "mode " + std::to_string(mode) + " " + c.tag + " alignment";
+      test::ExpectStrEq(label.c_str(), run.Alignment(c.tag).c_str(),
+                        mode == 0 ? c.book : mode == 1 ? c.left : c.justify);
+    }
+    test::ExpectEq("jc nothing past the edge", run.d.past_right_edge, 0);
+  }
+  const struct { const char *doc, *tag, *expected; } defaults[] = {
+      {"jcdefaults.docx", "Q01", "justify"},
+      {"jcdefaults.docx", "Q02", "left"},
+      {"jcdefaults.docx", "Q03", "left"},
+      {"jcdefaults.docx", "Q04", "center"},
+      {"jcnormal.docx", "Q01", "right"},
+      {"jcnormal.docx", "Q02", "left"}};
+  for (const auto &c : defaults) {
+    LayoutRun run(0, false, 0);
+    test::ExpectEq("default jc DOCX opens",
+                   run.d.Run("TEST_DOCX_READING_DIR", c.doc), 0);
+    test::ExpectStrEq((std::string(c.doc) + " " + c.tag).c_str(),
+                      run.Alignment(c.tag).c_str(), c.expected);
+  }
+  // A new page keeps the alignment in effect.
+  for (int mode : {0, 2}) {
+    LayoutRun run(mode, false, 0);
+    test::ExpectEq("centred DOCX opens",
+                   run.d.Run("TEST_DOCX_READING_DIR", "long-center.docx"), 0);
+    test::ExpectGt("centred DOCX has pages", run.d.book->GetPageCount(), 1);
+    test::ExpectStrEq("centred over pages", run.Alignment("Q01").c_str(),
+                      "center");
+    const std::vector<DrawnDoc::Line> title = run.Paragraph("Q00");
+    test::ExpectTrue("centred heading",
+                     !title.empty() && title[0].left - title[0].margin > 20);
+  }
+}
+
+void TestDocxParagraphSpacing() {
+  int gap[3] = {0, 0, 0};
+  for (int spacing = 0; spacing < 3; ++spacing) {
+    LayoutRun run(0, false, (unsigned char)spacing);
+    test::ExpectEq("spacing DOCX opens",
+                   run.d.Run("TEST_DOCX_READING_DIR", "spacing.docx"), 0);
+    const std::vector<DrawnDoc::Line> a = run.Paragraph("Q01"),
+                                      b = run.Paragraph("Q02");
+    if (a.empty() || b.empty())
+      test::Fail("spacing paragraphs missing");
+    else
+      gap[spacing] = b[0].y - a[0].y;
+  }
+  // As for EPUB: 0 and 1 leave one blank line, 2 leaves two.
+  test::ExpectEq("spacing 1 as 0", gap[1], gap[0]);
+  test::ExpectGt("spacing 2 is wider", gap[2], gap[1]);
+}
 
 // Every word of the document must reach a screen, whatever opens it.
 void TestDocxDrawsEveryWord() {
@@ -1488,6 +1653,10 @@ std::string DocxLines(Book *book) {
       const u32 c = i < page->GetLength() ? buf[i] : '\n';
       if (c == TEXT_LINK_START || c == TEXT_IMAGE_AUTHOR_WIDTH) {
         ++i; // its argument is not a character
+      } else if (c == TEXT_LINE_START_X) {
+        // A block margin (nested lists), shown as the spaces it is as wide as.
+        line.append((buf[++i] - book->GetText()->margin.left) /
+                        book->GetText()->GetAdvance(' '), ' ');
       } else if (c == 0x2022) {
         line += "*";
       } else if (c >= 32 && c < 128) {
@@ -4045,6 +4214,8 @@ int main(int argc, char **argv) {
       TestDocxPageBreaks();
       TestDocxNumbering();
       TestDocxRich();
+      TestDocxAlignment();
+      TestDocxParagraphSpacing();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
     else if(std::string(argv[1])=="image-toggle") TestDisableEbookImages();
@@ -4109,6 +4280,8 @@ int main(int argc, char **argv) {
   TestDocxPageBreaks();
   TestDocxNumbering();
   TestDocxRich();
+  TestDocxAlignment();
+  TestDocxParagraphSpacing();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();
   TestOpenErrorMessages();

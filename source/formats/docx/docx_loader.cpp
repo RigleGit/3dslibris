@@ -10,7 +10,9 @@
       ("Titre1") still become chapters.
     - word/document.xml is streamed through expat straight from the zip entry
       in fixed-size chunks; it is never held in memory as a whole.
-    - Text is emitted as plain flowing text (like ODT). Run formatting (bold,
+    - Body paragraphs are laid out like EPUB paragraphs (alignment from w:jc,
+      hyphenation, the reader's paragraph spacing); headings and table rows are
+      preformatted (like the rest of ODT). Run formatting (bold,
       italic, underline, strike, super/subscript) is resolved from w:rPr, the
       run's character style and the paragraph style and emitted as the same
       inline style tokens EPUB/FB2 produce.
@@ -238,6 +240,28 @@ static void ApplyRprElement(const char *local, const char **attr,
   }
 }
 
+// w:jc; start and end swap sides in a right-to-left paragraph.
+enum Jc { kJcLeft, kJcRight, kJcStart, kJcEnd, kJcCenter, kJcJustify };
+
+static signed char JcValue(const char *val) {
+  if (!val)
+    return -1;
+  if (!strcmp(val, "both") || !strcmp(val, "distribute") ||
+      !strcmp(val, "thaiDistribute") || strstr(val, "Kashida"))
+    return kJcJustify;
+  if (!strcmp(val, "center"))
+    return kJcCenter;
+  if (!strcmp(val, "left"))
+    return kJcLeft;
+  if (!strcmp(val, "right"))
+    return kJcRight;
+  if (!strcmp(val, "start"))
+    return kJcStart;
+  if (!strcmp(val, "end"))
+    return kJcEnd;
+  return -1;
+}
+
 struct StyleInfo {
   std::string name;
   std::string based_on;
@@ -245,7 +269,10 @@ struct StyleInfo {
   signed char page_break_before; // -1 unset
   int num_id, ilvl;              // w:numPr, -1 unset
   RunProps rpr;
-  StyleInfo() : outline(-1), page_break_before(-1), num_id(-1), ilvl(-1) {}
+  signed char jc, bidi; // -1 unset
+  StyleInfo()
+      : outline(-1), page_break_before(-1), num_id(-1), ilvl(-1), jc(-1),
+        bidi(-1) {}
 };
 
 typedef std::map<std::string, StyleInfo> StyleMap;
@@ -258,12 +285,38 @@ struct StylesState {
   bool in_style_rpr;
   std::string current_id;
   StyleInfo current;
+  bool in_defaults; // w:docDefaults
+  StyleInfo *defaults;
+  std::string *default_style; // the paragraph style used without w:pStyle
 };
+
+// What both a style and w:docDefaults can say about a paragraph.
+static void ApplyParagraphSetting(const char *local, const char **attr,
+                                  bool in_ppr, StyleInfo *out) {
+  const char *val = XmlAttr(attr, "val");
+  if (in_ppr && !strcmp(local, "jc"))
+    out->jc = JcValue(val);
+  else if (in_ppr && !strcmp(local, "bidi"))
+    out->bidi = OnOffValue(val);
+}
 
 static void styles_start(void *userdata, const char *el, const char **attr) {
   StylesState *s = (StylesState *)userdata;
   s->depth++;
   const char *local = XmlLocalName(el);
+  if (!strcmp(local, "docDefaults")) {
+    s->in_defaults = true;
+    return;
+  }
+  if (s->in_defaults) {
+    if (!strcmp(local, "pPr"))
+      s->in_style_ppr = true;
+    else if (!strcmp(local, "rPr") && !s->in_style_ppr)
+      s->in_style_rpr = true;
+    else
+      ApplyParagraphSetting(local, attr, s->in_style_ppr, s->defaults);
+    return;
+  }
   if (!strcmp(local, "style")) {
     const char *type = XmlAttr(attr, "type");
     const char *id = XmlAttr(attr, "styleId");
@@ -275,6 +328,10 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
         strlen(id) <= kDocxStyleStringMax) {
       s->current_id = id;
       s->style_depth = s->depth;
+      const char *is_default = XmlAttr(attr, "default");
+      if (type && !strcmp(type, "paragraph") && is_default &&
+          OnOffValue(is_default) == 1)
+        *s->default_style = id;
     }
     return;
   }
@@ -301,6 +358,8 @@ static void styles_start(void *userdata, const char *el, const char **attr) {
     s->current.num_id = docx_numbering::ParseId(val);
   } else if (!strcmp(local, "ilvl") && s->in_style_ppr) {
     s->current.ilvl = docx_numbering::ParseId(val);
+  } else {
+    ApplyParagraphSetting(local, attr, s->in_style_ppr, &s->current);
   }
 }
 
@@ -311,6 +370,8 @@ static void styles_end(void *userdata, const char *el) {
     s->in_style_ppr = false;
   if (!strcmp(local, "rPr"))
     s->in_style_rpr = false;
+  if (!strcmp(local, "docDefaults"))
+    s->in_defaults = false;
   if (s->style_depth && s->depth == s->style_depth && !strcmp(local, "style")) {
     if (!s->current_id.empty() && s->styles->size() < kDocxStyleCountMax)
       (*s->styles)[s->current_id] = s->current;
@@ -407,6 +468,8 @@ struct DocxState {
   parsedata_t *parsedata;
   Book *book;
   const StyleMap *styles;
+  const StyleInfo *defaults; // w:docDefaults
+  const std::string *default_style;
   const std::map<std::string, std::string> *images; // rId -> image target
   bool images_enabled;
   int skip_depth;
@@ -433,6 +496,9 @@ struct DocxState {
   bool has_words;
   u16 para_page;
   std::string heading_text;
+  signed char jc, bidi; // direct formatting, -1 unset
+  bool flow;            // open as a flow paragraph (body, not a heading)
+  bool heading_aligned; // a centred or right-aligned heading
   // run
   bool in_r;
   bool in_rpr;
@@ -470,12 +536,14 @@ struct DocxState {
   int note_number;
 
   DocxState()
-      : parsedata(NULL), book(NULL), styles(NULL), images(NULL),
+      : parsedata(NULL), book(NULL), styles(NULL), defaults(NULL),
+        default_style(NULL), images(NULL),
         images_enabled(false), skip_depth(0), in_body(false), table_depth(0),
         cell_break_owed(false), in_p(false), in_ppr(false), outline(-1),
         page_break_before(-1), section_end(false), section_pending(false),
         numbered(false), num_id(-1), ilvl(-1), mark_deleted(false),
         marker_bullet(false), marker_level(0), numbering(NULL), has_text(false), has_words(false), para_page(0),
+        jc(-1), bidi(-1), flow(false), heading_aligned(false),
         in_r(false), in_rpr(false), run_dirty(true), para_props_ready(false),
         in_t(false), t_preserve(false), pending_space(false), last_ws(true),
         drawing_depth(0), txbx_depth(0), extent_width(0), box_bytes(0),
@@ -652,6 +720,82 @@ static void DocxHeadingSpace(DocxState *s) {
     s->heading_text.push_back(' ');
 }
 
+// The nearest that says anything decides: the paragraph, its style chain (the
+// default style's when it names none), then w:docDefaults.
+static int DocxSetting(const DocxState *s, signed char direct,
+                       signed char StyleInfo::*field) {
+  if (direct >= 0)
+    return direct;
+  std::string cur = s->style_id.empty() ? *s->default_style : s->style_id;
+  for (int hop = 0; hop < 8 && !cur.empty(); hop++) {
+    StyleMap::const_iterator it = s->styles->find(cur);
+    if (it == s->styles->end())
+      break;
+    if (it->second.*field >= 0)
+      return it->second.*field;
+    cur = it->second.based_on;
+  }
+  return s->defaults->*field;
+}
+
+// CSS for the open paragraph's alignment, "" when Word says nothing.
+static const char *DocxAlignStyle(const DocxState *s) {
+  int jc = DocxSetting(s, s->jc, &StyleInfo::jc);
+  if (jc == kJcStart || jc == kJcEnd) {
+    const bool rtl = DocxSetting(s, s->bidi, &StyleInfo::bidi) == 1;
+    jc = (jc == kJcStart) != rtl ? kJcLeft : kJcRight;
+  }
+  switch (jc) {
+  case kJcLeft:
+    return "text-align: left";
+  case kJcRight:
+    return "text-align: right";
+  case kJcCenter:
+    return "text-align: center";
+  case kJcJustify:
+    return "text-align: justify";
+  default:
+    return "";
+  }
+}
+
+// Headings stay preformatted, neither justified nor hyphenated, but keep a
+// centred or right alignment. It is noted at the bottom of the stack so that
+// a new page restores it.
+static void DocxHeadingAlign(DocxState *s) {
+  using book_xml_css_style_utils::TextAlign;
+  const char *css = DocxAlignStyle(s);
+  const bool center = !strcmp(css, "text-align: center");
+  if (!center && strcmp(css, "text-align: right"))
+    return;
+  parsedata_t *p = s->parsedata;
+  const TextAlign align = center ? TextAlign::Center : TextAlign::Right;
+  DocxFlush(s);
+  p->block_text_align_stack[0] = true;
+  p->block_text_align_value_stack[0] = (u8)align;
+  book_xml_parser_support::AppendParagraphAlignMarker(p, align);
+  s->heading_aligned = true;
+}
+
+static void DocxBreakLine(DocxState *s) {
+  if (s->flow) {
+    book_xml_parser_support::BreakFlowLine(s->parsedata);
+    s->last_ws = true;
+  } else {
+    DocxEmitRaw(s, "\n", 1);
+  }
+}
+
+// Flow text collapses a tab to one space: no-break spaces keep its width.
+static void DocxEmitTab(DocxState *s) {
+  if (s->flow) {
+    DocxEmitRaw(s, "\xc2\xa0\xc2\xa0\xc2\xa0\xc2\xa0", 8);
+    s->last_ws = true;
+  } else {
+    DocxEmitRaw(s, "\t", 1);
+  }
+}
+
 // A heading with no room for text below it moves to the next screen, as in
 // Markdown.
 static void DocxKeepHeadingWithNext(DocxState *s, int level) {
@@ -692,6 +836,9 @@ static void DocxStartCellContent(DocxState *s) {
   if (s->table_depth == 0 || !s->parsedata)
     return;
   DocxFlush(s);
+  // The paragraph before may still owe its spacing.
+  book_xml_parser_support::FlushPendingBlockSpacingBeforeContent(s->parsedata,
+                                                                 "p");
   const bool at_line_start = !s->parsedata->linebegan; // after a block picture
   std::string sep;
   bool same_line = false;
@@ -783,7 +930,7 @@ static void DocxResolveMarker(DocxState *s) {
 static void DocxEmitMarker(DocxState *s, bool heading) {
   DocxFlush(s);
   std::string out;
-  if (!heading && !s->parsedata->linebegan)
+  if (!s->flow && !heading && !s->parsedata->linebegan)
     out.append(2 * (s->marker_level < kDocxListIndentMax ? s->marker_level
                                                          : kDocxListIndentMax),
                ' ');
@@ -810,8 +957,30 @@ static void DocxBeginContent(DocxState *s) {
       DocxPageBreak(s);
   }
   s->has_text = true;
-  if (s->table_depth == 0)
-    DocxKeepHeadingWithNext(s, DocxHeadingLevel(s));
+  if (s->table_depth == 0) {
+    parsedata_t *p = s->parsedata;
+    const int level = DocxHeadingLevel(s);
+    DocxFlush(s);
+    if (level < 0) {
+      book_xml_parser_support::OpenFlowParagraph(p, DocxAlignStyle(s));
+      s->flow = true;
+    }
+    // Before the heading checks and the page number are read.
+    book_xml_parser_support::FlushPendingBlockSpacingBeforeContent(p, "p");
+    if (s->book)
+      s->para_page = s->book->GetPageCount();
+    DocxKeepHeadingWithNext(s, level);
+    if (level >= 0)
+      DocxHeadingAlign(s);
+    // Nested list levels are indented, at most kDocxListIndentMax of them.
+    if (s->flow && !s->marker.empty() && s->marker_level > 0) {
+      const int levels = s->marker_level < kDocxListIndentMax
+                             ? s->marker_level
+                             : kDocxListIndentMax;
+      parse_set_current_block_margins(p, levels * 2 * p->ts->GetAdvance(' '),
+                                      0);
+    }
+  }
   DocxStartCellContent(s);
   if (s->label_pending) {
     s->label_pending = false;
@@ -858,6 +1027,9 @@ static void DocxEmitText(DocxState *s, const std::string &raw, bool preserve) {
   if (!visible || s->out.empty())
     return;
   DocxBeginContent(s);
+  if (s->flow)
+    book_xml_parser_support::KeepRtlPreformatted(s->parsedata, s->out.data(),
+                                                 s->out.size());
   DocxEmitRaw(s, s->out.c_str(), (int)s->out.size());
   s->heading_text += s->out;
   s->has_words = true;
@@ -924,8 +1096,12 @@ static void DocxEmitImage(DocxState *s, const PictureRef &picture) {
   fns.advance_page_overflow = book_xml_parser_support::AdvanceParsedPageOnOverflow;
   fns.emit_chardata = DocxEmitChardata;
   epub_css_class_map::CssClassMargins css;
+  // Pictures are placed as they always were, not as a paragraph's leading one.
+  const bool in_paragraph = p->in_paragraph;
+  p->in_paragraph = false;
   HandleInlineImageStart(p, p->ts, attr, css, fns);
   parse_pop(p);
+  p->in_paragraph = in_paragraph;
   // A block picture ended the line; after an inline one a space still counts.
   s->last_ws = !p->linebegan;
 }
@@ -949,6 +1125,14 @@ static void DocxBeginParagraph(DocxState *s) {
   s->pending_space = false;
   s->para_props_ready = false;
   s->run_dirty = true;
+  s->jc = s->bidi = -1;
+}
+
+static void DocxCloseFlow(DocxState *s) {
+  if (!s->flow)
+    return;
+  s->flow = false;
+  book_xml_parser_support::CloseFlowParagraph(s->parsedata, s->has_words);
 }
 
 static void DocxCloseParagraph(DocxState *s) {
@@ -961,6 +1145,12 @@ static void DocxCloseParagraph(DocxState *s) {
   const int level = DocxHeadingLevel(s);
   if (level >= 0 && s->book && !s->notes_mode)
     AddChapterAtPageIfUnique(s->book, s->para_page, s->heading_text, (u8)level);
+  if (s->flow) {
+    DocxCloseFlow(s);
+    s->pending_space = false;
+    s->last_ws = true;
+    return;
+  }
   if (s->table_depth > 0) {
     // The row decides what follows: a new line or the next cell.
     s->cell_break_owed = s->has_words || s->parsedata->linebegan;
@@ -977,6 +1167,12 @@ static void DocxCloseParagraph(DocxState *s) {
     return;
   }
   DocxEmitRaw(s, "\n\n", 2);
+  if (s->heading_aligned) {
+    s->heading_aligned = false;
+    DocxFlush(s);
+    s->parsedata->block_text_align_stack[0] = false;
+    book_xml_parser_support::RestoreActiveBlockTextAlignMarker(s->parsedata);
+  }
   s->pending_space = false;
 }
 
@@ -1180,6 +1376,10 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
       s->outline = atoi(val);
     } else if (!strcmp(local, "pageBreakBefore")) {
       s->page_break_before = OnOffValue(val);
+    } else if (!strcmp(local, "jc")) {
+      s->jc = JcValue(val);
+    } else if (!strcmp(local, "bidi") && !s->section_end) { // sectPr has one too
+      s->bidi = OnOffValue(val);
     } else if (!strcmp(local, "sectPr")) {
       s->section_end = true;
     } else if (!strcmp(local, "numPr")) {
@@ -1240,7 +1440,7 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
   } else if (s->in_p && !strcmp(local, "tab")) {
     if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
-      DocxEmitRaw(s, "\t", 1);
+      DocxEmitTab(s);
       DocxHeadingSpace(s);
       s->pending_space = false;
     }
@@ -1250,14 +1450,14 @@ static void docx_start(void *userdata, const char *el, const char **attr) {
       DocxPageBreak(s);
     } else if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
-      DocxEmitRaw(s, "\n", 1);
+      DocxBreakLine(s);
       DocxHeadingSpace(s);
       s->pending_space = false;
     }
   } else if (s->in_p && !strcmp(local, "cr")) {
     if (DocxPrepareRun(s)) {
       DocxBeginContent(s);
-      DocxEmitRaw(s, "\n", 1);
+      DocxBreakLine(s);
       DocxHeadingSpace(s);
       s->pending_space = false;
     }
@@ -1466,6 +1666,8 @@ struct Preparation::State {
   std::vector<char> buffer;
   std::string main_part, styles_part, numbering_part, note_parts[2];
   StyleMap styles;
+  StyleInfo doc_defaults;
+  std::string default_style;
   RelsState rels;
   StylesState styles_state;
   docx_numbering::Numbering numbering;
@@ -1484,6 +1686,9 @@ struct Preparation::State {
     styles_state.style_depth = 0;
     styles_state.in_style_ppr = false;
     styles_state.in_style_rpr = false;
+    styles_state.in_defaults = false;
+    styles_state.defaults = &doc_defaults;
+    styles_state.default_style = &default_style;
   }
   ~State() {
     EndPart();
@@ -1622,13 +1827,19 @@ bool Preparation::Begin(Book *book, const std::string &path) {
   pd.docpath = kDocxDocPath;
   // Adjacent runs of one paragraph wrap as one text, like EPUB inline text.
   pd.coalesce_text_segments = true;
-  parse_push(&pd, TAG_PRE);
+  // Preformatted (tables, headings) except inside the flow paragraphs. Not
+  // TAG_PRE, which would rule out hyphenation in those.
+  parse_push(&pd, TAG_UNKNOWN);
+  pd.style_white_space_stack[0] =
+      (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
   book->ClearChapters();
   book->ClearTocConfidence();
 
   s.docx.parsedata = &pd;
   s.docx.book = book;
   s.docx.styles = &s.styles;
+  s.docx.defaults = &s.doc_defaults;
+  s.docx.default_style = &s.default_style;
   s.docx.numbering = &s.numbering;
   s.docx.images = &s.rels.images;
   s.docx.images_enabled = s.images_enabled;
@@ -1691,8 +1902,11 @@ ReflowPreparation::Result Preparation::Step() {
       }
     } else {
       const int r = s.Feed();
-      if (r < 0)
+      if (r < 0) {
         s.styles.clear();
+        s.doc_defaults = StyleInfo();
+        s.default_style.clear();
+      }
       if (r <= 0) {
         s.EndPart();
         s.phase = State::Numbering;
@@ -1771,6 +1985,7 @@ ReflowPreparation::Result Preparation::Step() {
         s.docx.notes_endnotes = (s.note_part == 1);
       }
     } else if (s.Feed() <= 0) {
+      DocxCloseFlow(&s.docx); // a broken part can stop inside a paragraph
       s.EndPart();
       s.note_part++;
       s.note_rels_done = false;
@@ -1780,7 +1995,7 @@ ReflowPreparation::Result Preparation::Step() {
   case State::Finish:
     unzClose(s.uf);
     s.uf = NULL;
-    // Flush first: the last paragraph is laid out like the rest (TAG_PRE).
+    // Flush first: what is queued is laid out preformatted, as it was meant.
     DocxFlush(&s.docx);
     parse_pop(s.parsedata.get());
     FinalizePlainPage(s.parsedata.get());
