@@ -27,12 +27,16 @@ inline void NoteWrite(unsigned long long elapsed_ms) {
   if (elapsed_ms > sd_space_policy::kSlowWriteMs)
     ++Get().slow_writes;
 }
+// Too little room to spare: a new cache may have to take any other one. The
+// same limits as the "almost full" notice; unknown space does not count.
+inline bool SpaceIsShort() {
+  return sd_space_policy::IsLowSpace(Get().free_bytes, Get().total_bytes);
+}
 // True when new cache files should reuse stale ones instead of allocating:
 // the card is low on space or a write was already slow this session.
 inline bool ShouldRecycle() {
   const State &s = Get();
-  return s.slow_writes > 0 ||
-         sd_space_policy::IsLowSpace(s.free_bytes, s.total_bytes);
+  return s.slow_writes > 0 || SpaceIsShort();
 }
 // Re-queries free space and decides whether a notice becomes pending.
 // Returns true when the query ran.

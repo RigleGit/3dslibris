@@ -1,4 +1,5 @@
 #include "shared/cache_file_utils.h"
+#include "shared/sd_space_monitor.h"
 #include <cassert>
 #include <cstdlib>
 #include <string>
@@ -164,6 +165,66 @@ int main() {
     fclose(fp);
     NoteClosed(fam + "/held.epc");
     assert(!IsHeldOpen(fam + "/held.epc"));
+  }
+
+  // A slow card reuses old caches, but keeps the one written last while there
+  // is room.
+  {
+    std::vector<char> alt_storage(pattern.begin(), pattern.end());
+    alt_storage.push_back(0);
+    assert(mkdtemp(alt_storage.data()));
+    const std::string alt = alt_storage.data();
+    auto put = [&alt](const std::string &name, time_t mtime) {
+      const std::string p = alt + "/" + name;
+      FILE *f = fopen(p.c_str(), "wb");
+      fwrite("cache", 1, 5, f);
+      fclose(f);
+      struct timeval tv[2] = {{mtime, 0}, {mtime, 0}};
+      utimes(p.c_str(), tv);
+    };
+    // The cache `name` is opened for writing with recycling asked for, and
+    // published; returns the file it took.
+    auto write = [&alt, &put](const std::string &name, time_t mtime) {
+      const std::string target = alt + "/" + name;
+      std::string from;
+      FILE *fp = OpenTemporary(target + ".tmp", target + ".bak", target, &from);
+      assert(fp);
+      fwrite("cache", 1, 5, fp);
+      assert(Finish(fp, target + ".tmp", 5) &&
+             Publish(target, target + ".tmp", target + ".bak"));
+      put(name, mtime);
+      return from;
+    };
+    auto has = [&alt](const char *name) { return Exists(alt + "/" + name); };
+    const uint64_t gib = 1024ull * 1024 * 1024;
+    sd_space_monitor::Get().total_bytes = 64 * gib;
+    sd_space_monitor::Get().free_bytes = 32 * gib;
+
+    // Two books in turn keep both caches.
+    put("a.epc", 1000);
+    assert(write("b.epc", 2000).empty());
+    assert(has("a.epc") && has("b.epc"));
+    // A third takes the older one, never the one just written.
+    assert(write("c.epc", 3000) == "a.epc");
+    assert(has("b.epc") && has("c.epc"));
+    // Previous generations are still reused, however recent.
+    put("c.epc.bak", 4000);
+    assert(write("d.epc", 5000) == "c.epc.bak");
+    // Two written in the same second: neither can be called the older.
+    remove((alt + "/b.epc").c_str());
+    remove((alt + "/d.epc").c_str());
+    put("e.epc", 3000);
+    assert(write("f.epc", 6000).empty());
+    assert(has("c.epc") && has("e.epc"));
+
+    // Space really short: the only other cache is reused, as before.
+    remove((alt + "/c.epc").c_str());
+    remove((alt + "/e.epc").c_str());
+    sd_space_monitor::Get().free_bytes = gib;
+    assert(write("g.epc", 7000) == "f.epc");
+    sd_space_monitor::Get().free_bytes = sd_space_monitor::Get().total_bytes = 0;
+    remove((alt + "/g.epc").c_str());
+    rmdir(alt.c_str());
   }
 
   puts("cache file utils: in-place rewrite, trim and failure safety passed");

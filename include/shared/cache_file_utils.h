@@ -17,6 +17,9 @@
 #include <unistd.h>
 #include <vector>
 
+#include "shared/path_utils.h"
+#include "shared/sd_space_monitor.h"
+
 namespace cache_file_utils {
 // Single switch for the unmeasured pre-allocation experiment. When enabled a
 // brand-new temporary is grown to kReserveBytes with one ftruncate before the
@@ -69,7 +72,10 @@ inline bool EndsWith(const std::string &s, const std::string &tail) {
 // (*.ext.bak); otherwise the least recently modified cache that is big enough
 // for the new one (sized like the family's cache held open by the reader, plus
 // a quarter, or kRecycleMinBytes), else the largest. Never takes `path`,
-// temporaries or files held open by a reader. Returns the recycled file name
+// temporaries or files held open by a reader. While space is not short it also
+// leaves the cache written last, so two books read in turn keep both; caches
+// written in the same second, or with no date, all count as last. Returns the
+// recycled file name
 // (empty when nothing was recycled).
 constexpr off_t kRecycleMinBytes = 256 * 1024;
 inline std::string RecycleStale(const std::string &path,
@@ -99,7 +105,8 @@ inline std::string RecycleStale(const std::string &path,
       continue;
     const std::string full = dir + "/" + name;
     struct stat info;
-    if (stat(full.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+    // Plain stat() gives no modification time on the console.
+    if (!paths::StatWithMtime(full.c_str(), &info) || !S_ISREG(info.st_mode))
       continue;
     if (IsHeldOpen(full)) {
       if (info.st_size > held_size)
@@ -112,6 +119,15 @@ inline std::string RecycleStale(const std::string &path,
     candidates.push_back(c);
   }
   closedir(d);
+  if (!sd_space_monitor::SpaceIsShort()) {
+    time_t newest = 0;
+    for (const Candidate &c : candidates)
+      if (!c.is_bak && c.mtime > newest)
+        newest = c.mtime;
+    for (size_t i = candidates.size(); i-- > 0;)
+      if (!candidates[i].is_bak && candidates[i].mtime >= newest)
+        candidates.erase(candidates.begin() + i);
+  }
   const off_t wanted =
       held_size > 0 ? held_size + held_size / 4 : kRecycleMinBytes;
   int best = -1;
