@@ -8,6 +8,7 @@
 
 #include "formats/common/xml_parse_utils.h"
 #include "formats/epub/epub_limits.h"
+#include "shared/path_utils.h"
 #include "shared/string_utils.h"
 #include <algorithm>
 #include <ctype.h>
@@ -27,42 +28,6 @@ static const char *AttrValue(const char **attr, const char *key) {
       return attr[i + 1];
   }
   return NULL;
-}
-
-static std::string ResolveRelativePath(const std::string &base,
-                                       const std::string &rel) {
-  if (rel.empty())
-    return rel;
-  if (rel.find("://") != std::string::npos || rel[0] == '/')
-    return rel;
-
-  std::string dir = base;
-  size_t slash = dir.find_last_of('/');
-  if (slash != std::string::npos)
-    dir = dir.substr(0, slash + 1);
-  else
-    dir = "";
-
-  std::string result = dir + rel;
-
-  size_t pos = 0;
-  while ((pos = result.find("./", pos)) != std::string::npos) {
-    result.erase(pos, 2);
-  }
-
-  while (true) {
-    size_t pos = result.find("/../");
-    if (pos == std::string::npos)
-      break;
-    size_t prev = result.rfind('/', pos - 1);
-    if (prev == std::string::npos) {
-      result.erase(0, pos + 4);
-    } else {
-      result.erase(prev, pos - prev + 3);
-    }
-  }
-
-  return result;
 }
 
 struct ncx_navpoint_state_t {

@@ -410,6 +410,16 @@ int main() {
     test::ExpectStrEq("ResolveRelativePath works without a base folder",
                       resolved.c_str(), "images/cover.jpg");
   }
+  {
+    std::string resolved = ResolveRelativePath("OEBPS/nav.xhtml", "#top");
+    test::ExpectStrEq("ResolveRelativePath keeps the base file for a fragment",
+                      resolved.c_str(), "OEBPS/nav.xhtml#top");
+  }
+  {
+    std::string resolved = ResolveRelativePath("OEBPS/a.xhtml", "%231.png");
+    test::ExpectStrEq("an encoded # belongs to the name", resolved.c_str(),
+                      "OEBPS/#1.png");
+  }
 
   return 0;
 }

@@ -261,9 +261,53 @@ void TestParseNavWithFragment() {
   ExpectStrEq("nav fragment: href", entries[0].href, "ch1.html#intro");
 }
 
+// ---- Href resolution (NCX, lightweight NCX and NAV) ----
+
+struct HrefCase {
+  const char *ref;
+  const char *expected;
+};
+
+void TestHrefResolution() {
+  const char *base = "OEBPS/Misc/index.xhtml";
+  const HrefCase cases[] = {
+      {"ch.xhtml", "OEBPS/Misc/ch.xhtml"},
+      {"sub/ch.xhtml", "OEBPS/Misc/sub/ch.xhtml"},
+      {"./ch.xhtml", "OEBPS/Misc/ch.xhtml"},
+      {"../Text/ch.xhtml#a", "OEBPS/Text/ch.xhtml#a"},
+      {"../../ch.xhtml", "ch.xhtml"},
+      {"../Text/My%20Ch.xhtml", "OEBPS/Text/My Ch.xhtml"},
+      // Decoded once, like the manifest path of the same file.
+      {"a%2520b.xhtml", "OEBPS/Misc/a%20b.xhtml"},
+      // A fragment alone points inside the index document itself.
+      {"#frag", "OEBPS/Misc/index.xhtml#frag"},
+  };
+  for (const HrefCase &c : cases) {
+    const std::string ncx = std::string("<ncx><navMap><navPoint><navLabel>"
+                                        "<text>T</text></navLabel><content src='") +
+                            c.ref + "'/></navPoint></navMap></ncx>";
+    const std::string lite = std::string("<ncx><content src='") + c.ref +
+                             "'/><text>T</text></ncx>";
+    const std::string nav =
+        std::string("<html><body><nav epub:type='toc'><ol><li><a href='") +
+        c.ref + "'>T</a></li></ol></nav></body></html>";
+    std::vector<toc_entry_t> a, b, d;
+    ExpectTrue("href ncx: ok",
+               epub_ncx_parser::ParseNcxWithExpat(ncx, base, &a));
+    ExpectStrEq("href ncx", a[0].href, c.expected);
+    ExpectTrue("href lite: ok",
+               epub_ncx_parser::ParseNcxLightweight(lite, base, &b));
+    ExpectStrEq("href lite", b[0].href, c.expected);
+    ExpectTrue("href nav: ok",
+               epub_ncx_parser::ParseNavWithExpat(nav, base, &d));
+    ExpectStrEq("href nav", d[0].href, c.expected);
+  }
+}
+
 } // namespace
 
 int main() {
+  TestHrefResolution();
   TestParseNcxBasic();
   TestParseNcxWithBasePath();
   TestParseNcxNestedLevels();

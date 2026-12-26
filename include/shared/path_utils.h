@@ -128,6 +128,10 @@ inline std::string ResolveRelativePath(const std::string &base_file,
     return NormalizePath(ref);
   }
 
+  // A fragment alone points inside the base file itself.
+  if (ref_raw[0] == '#')
+    return NormalizePath(base_file) + ref;
+
   std::string base = base_file;
   size_t slash = base.find_last_of('/');
   std::string folder =
