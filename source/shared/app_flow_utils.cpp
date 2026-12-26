@@ -74,16 +74,6 @@ float GetMuPdfReadingBaseZoom(MuPdfDocumentKind kind) {
   }
 }
 
-bool MuPdfWantsFinalQualityRender(MuPdfDocumentKind kind) {
-  (void)kind;
-  return !debug_runtime::ForceSynchronousMuPdfRender();
-}
-
-bool MuPdfShouldPrefetchAdjacent(MuPdfDocumentKind kind) {
-  (void)kind;
-  return false;
-}
-
 bool ShouldIndexBookFilename(const char *filename) {
   if (!filename || !*filename)
     return false;

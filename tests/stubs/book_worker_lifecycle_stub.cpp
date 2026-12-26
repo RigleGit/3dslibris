@@ -4,5 +4,4 @@
  */
 #include "book/book.h"
 
-void Book::SuspendFixedLayoutWorkers() {}
-void Book::ResumeFixedLayoutWorkers() {}
+void Book::ResetFixedLayoutAfterResume() {}

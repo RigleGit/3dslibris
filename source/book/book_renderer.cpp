@@ -133,11 +133,11 @@ bool HasPendingFixedLayoutDeferredWork(const Book *book) {
   return false;
 }
 
-bool PumpDeferredFixedLayoutWork(Book *book, u32 budget_ms) {
+bool PumpDeferredFixedLayoutWork(Book *book) {
   if (!book)
     return false;
   if (book->IsPdf())
-    return book->PumpDeferredMuPdfWork(budget_ms);
+    return book->PumpDeferredMuPdfWork();
   return false;
 }
 

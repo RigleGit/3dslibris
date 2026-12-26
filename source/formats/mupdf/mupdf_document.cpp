@@ -59,14 +59,11 @@ static fz_font *MuPdfLoadCjkFont(fz_context *ctx, const char * /*name*/,
 void Book::ResetMuPdfState() {
   if (!mupdf_state)
     return;
-  ShutdownMuPdfWorker(mupdf_state);
   if (mupdf_state->ctx) {
     if (mupdf_state->cached_display_list)
       fz_drop_display_list(mupdf_state->ctx, mupdf_state->cached_display_list);
     if (mupdf_state->kept_display_list)
       fz_drop_display_list(mupdf_state->ctx, mupdf_state->kept_display_list);
-    ResetAdjacentSlot(&mupdf_state->prev_slot, mupdf_state->ctx);
-    ResetAdjacentSlot(&mupdf_state->next_slot, mupdf_state->ctx);
     fz_drop_outline(mupdf_state->ctx, mupdf_state->outline);
     fz_drop_document(mupdf_state->ctx, mupdf_state->doc);
     fz_drop_context(mupdf_state->ctx);
@@ -99,9 +96,6 @@ void Book::InitMuPdfView(u16 page_count, fz_context *ctx, fz_document *doc,
   mupdf_state->viewport.zoom_index = policy.default_zoom_index;
   mupdf_state->viewport.center_x = 0.5f;
   mupdf_state->viewport.center_y = 0.5f;
-  mupdf_state->final_cache_pending =
-      app_flow_utils::MuPdfWantsFinalQualityRender(document_kind);
-  InitMuPdfWorker(mupdf_state);
 }
 
 uint8_t ParseMuPdfFile(Book *book, const char *path) {

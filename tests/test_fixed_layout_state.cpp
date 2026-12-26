@@ -31,7 +31,6 @@ struct Book {
     fz_outline *outline = nullptr;
     fz_display_list *cached_display_list = nullptr;
     fz_display_list *kept_display_list = nullptr;
-    int prev_slot = 0, next_slot = 0;
   };
   bool cbz;
   int position = 0;
@@ -49,8 +48,6 @@ struct Book {
   }
   void ResetMuPdfState();
 };
-static void ShutdownMuPdfWorker(Book::MuPdfState *) {}
-static void ResetAdjacentSlot(int *, fz_context *) {}
 #include "fixed_layout.inc"
 
 static void TestChapterKeys(bool cbz) {

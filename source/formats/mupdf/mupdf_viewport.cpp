@@ -8,7 +8,6 @@
 #include "formats/common/fixed_layout_viewport_utils.h"
 #include "settings/prefs.h"
 #include "shared/debug_log.h"
-#include "shared/debug_runtime_mode.h"
 #include "ui/text.h"
 
 bool MuPdfInteractiveTileCoversViewport(
@@ -53,11 +52,9 @@ bool CanReuseMuPdfInteractiveRaster(
 
 namespace {
 
-static void ResetMuPdfDeferredCachesForSynchronousRender(
-    Book::MuPdfState *mupdf_state) {
+static void UpdateMuPdfCachesForZoom(Book::MuPdfState *mupdf_state) {
   if (!mupdf_state)
     return;
-  CancelMuPdfIncrementalRenderState(mupdf_state);
   const auto viewport = ComputeCurrentMuPdfViewport(mupdf_state);
   const int tile_page = mupdf_state->current_interactive_tile.page;
   mupdf_state->refine_pending = false;
@@ -87,15 +84,9 @@ static void ResetMuPdfDeferredCachesForSynchronousRender(
       ResetBitmapCache(&mupdf_state->current_interactive_tile);
     }
   }
-  ResetBitmapCache(&mupdf_state->current_final_zoom);
   // Zoom changes raster dimensions, not the page's drawing commands.
   // Keep the list; EnsureMuPdfDisplayListForPage invalidates it on page change.
-  if (mupdf_state->ctx) {
-    ResetAdjacentSlot(&mupdf_state->prev_slot, mupdf_state->ctx);
-    ResetAdjacentSlot(&mupdf_state->next_slot, mupdf_state->ctx);
-  }
   ResetMuPdfRenderFailureState(mupdf_state);
-  mupdf_state->final_cache_pending = false;
 }
 
 } // namespace
@@ -227,21 +218,7 @@ bool Book::ChangeMuPdfZoom(int delta) {
   if (next == mupdf_state->viewport.zoom_index)
     return false;
   mupdf_state->viewport.zoom_index = next;
-  if (debug_runtime::ForceSynchronousMuPdfRender()) {
-    ResetMuPdfDeferredCachesForSynchronousRender(mupdf_state);
-    return true;
-  }
-  if (app_flow_utils::MuPdfWantsFinalQualityRender(
-          mupdf_state->document_kind) &&
-      (mupdf_state->current_final_zoom.page != position ||
-       mupdf_state->current_final_zoom.zoom_index <
-           mupdf_state->viewport.max_zoom_index)) {
-    mupdf_state->final_cache_pending = true;
-    CancelMuPdfIncrementalRenderState(mupdf_state);
-  } else if (!app_flow_utils::MuPdfWantsFinalQualityRender(
-                 mupdf_state->document_kind)) {
-    mupdf_state->final_cache_pending = false;
-  }
+  UpdateMuPdfCachesForZoom(mupdf_state);
   return true;
 }
 

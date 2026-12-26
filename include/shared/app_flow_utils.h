@@ -70,8 +70,6 @@ bool CbzSupportEnabled();
 MuPdfDocumentKind DetectMuPdfDocumentKind(const char *filename);
 const char *GetMuPdfDocumentLabel(MuPdfDocumentKind kind);
 float GetMuPdfReadingBaseZoom(MuPdfDocumentKind kind);
-bool MuPdfWantsFinalQualityRender(MuPdfDocumentKind kind);
-bool MuPdfShouldPrefetchAdjacent(MuPdfDocumentKind kind);
 bool ShouldIndexBookFilename(const char *filename);
 bool SupportsMetadataIndexing(format_t format);
 bool ShouldReopenBookOnStartup(bool reopen_enabled, bool has_current_book);

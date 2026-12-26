@@ -22,9 +22,6 @@ pdf_view_utils::NormalizedRect ComputeMuPdfViewportRect(
     float center_x, float center_y, float content_left, float content_top,
     float content_width, float content_height);
 int ClampMuPdfPageIndex(int page_index, u16 page_count);
-MuPdfDeferredStage GetNextMuPdfDeferredStage(
-    const Book::MuPdfState *mupdf_state, int page_index,
-    const pdf_view_utils::NormalizedRect &viewport);
 pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport(
     const Book::MuPdfState *mupdf_state);
 

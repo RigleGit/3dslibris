@@ -35,12 +35,6 @@ static const int kPdfPreviewPadding = fixed_layout_preview::kPadding;
 static const int kPdfZoomScreenWidth = fixed_layout_screen::kTopScreenWidth;
 static const int kPdfZoomScreenHeight = fixed_layout_screen::kTopScreenHeight;
 static const int kMuPdfAaLevel = 8;
-static const float kPdfInteractiveScale = 1.0f;
-static const u32 kPdfInteractiveDeferredDelayMs = 180;
-static const u32 kPdfFinalDeferredDelayMs = 2200;
-static const u32 kPdfPrefetchDeferredDelayMs = 3500;
-static const int kPdfStripsOld3DS = 8;
-static const int kPdfStripsNew3DS = 8;
 static const u16 kPdfPaper = fixed_layout_preview::kPaper;
 static const u16 kPdfFrame = fixed_layout_preview::kFrame;
 static const u16 kPdfAccent = fixed_layout_preview::kViewportAccent;
@@ -78,14 +72,6 @@ struct MuPdfNavigationBounds {
   MuPdfNavigationBounds() : left(0.0f), top(0.0f), width(1.0f), height(1.0f) {}
 };
 
-enum class MuPdfDeferredStage {
-  None = 0,
-  Preview,
-  Interactive,
-  Final,
-  Prefetch,
-};
-
 void InitMuPdfLocks();
 void EnsureGrayLut();
 bool DetectNew3ds();
@@ -115,18 +101,6 @@ inline void ResetBitmapCache(Book::MuPdfState::BitmapCache *cache) {
   cache->bitmap_height = 0;
   std::vector<u16>().swap(cache->pixels);
   cache->native_pixels.reset();
-}
-
-inline void ResetAdjacentSlot(Book::MuPdfState::AdjacentSlot *slot,
-                              fz_context *ctx) {
-  if (!slot)
-    return;
-  if (slot->display_list && ctx)
-    fz_drop_display_list(ctx, slot->display_list);
-  slot->page = -1;
-  slot->display_list = NULL;
-  ResetBitmapCache(&slot->preview);
-  ResetBitmapCache(&slot->interactive_tile);
 }
 
 inline void StoreBitmapCache(Book::MuPdfState::BitmapCache *cache, int page,

@@ -35,7 +35,7 @@ struct App {
   void HandleAppletHook(APT_HookType);
 };
 struct Book {
-  struct MuPdfState { void *worker=(void*)1; } pdf;
+  struct MuPdfState {} pdf;
   struct CbzState {} cbz;
   MuPdfState *mupdf_state=&pdf;
   CbzState *cbz_state=&cbz;
@@ -43,24 +43,14 @@ struct Book {
   bool IsPdf() { return format == Pdf; }
   bool IsCbz() { return format == Cbz; }
   bool IsFixedLayout() const { return format != Reflowable; }
-  void SuspendFixedLayoutWorkers();
-  void ResumeFixedLayoutWorkers();
+  void ResetFixedLayoutAfterResume();
   void ResetCbzTransientViewState() {
     events.push_back("cbz-reset");
   }
   void ReleaseMuPdfMemoryForSuspend() {
-    assert(!pdf.worker && "resources must survive until worker join");
-    events.push_back("pdf-release");
+    if (IsPdf() && mupdf_state) events.push_back("pdf-release");
   }
 };
-void SignalMuPdfWorkerShutdown(Book::MuPdfState *) { events.push_back("pdf-signal"); }
-void ShutdownMuPdfWorker(Book::MuPdfState *s) {
-  events.push_back("pdf-join"); s->worker=nullptr;
-}
-void InitMuPdfWorker(Book::MuPdfState *s) {
-  assert(events.back() == "pdf-release");
-  events.push_back("pdf-init"); s->worker=(void*)1;
-}
 struct PreparationSignals {
   bool paused=false;
   void SignalPause(){paused=true;}
@@ -96,7 +86,7 @@ int main() {
   // aptMainLoop yields; only the main-loop resume path may join or free.
   app.HandleAppletHook(APTHOOK_ONSUSPEND);
   assert(reader.preparation_->paused);
-  assert((events == std::vector<std::string>{"pdf-signal"}));
+  assert(events.empty());  // nothing is freed inside the hook
   assert(app.lifecycle_state_.suspended && app.lifecycle_state_.handled);
   assert(stats_ended == 1);  // reading clock stops before HOME/sleep
   assert(!app.touch && app.last_x == -1 && app.last_y == -1);
@@ -105,7 +95,7 @@ int main() {
   assert(reader.preparation_->paused && !reader.search.dirty);
   reader.OnAppletResumed();
   assert(!reader.preparation_->paused && reader.search.dirty);
-  assert((events == std::vector<std::string>{"pdf-signal", "pdf-join", "pdf-release", "pdf-init"}));
+  assert((events == std::vector<std::string>{"pdf-release"}));
 
   events.clear(); b.format=Book::Cbz;
   app.HandleAppletHook(APTHOOK_ONSLEEP);
@@ -139,13 +129,13 @@ int main() {
   // Repeated HOME/sleep notifications must remain safe and keep the session.
   app.HandleAppletHook(APTHOOK_ONSLEEP);
   assert(!viewer.image.pixels && !viewer.preview.pixels && events.empty());
-  b.format=Book::Pdf; b.pdf.worker=nullptr;
+  b.format=Book::Pdf;
   app.HandleAppletHook(APTHOOK_ONSUSPEND);
   assert(events.empty());
-  b.ResumeFixedLayoutWorkers();
-  assert((events == std::vector<std::string>{"pdf-release", "pdf-init"}));
+  b.ResetFixedLayoutAfterResume();
+  assert((events == std::vector<std::string>{"pdf-release"}));
   events.clear(); b.mupdf_state=nullptr; b.cbz_state=nullptr;
-  b.SuspendFixedLayoutWorkers(); b.ResumeFixedLayoutWorkers();
+  b.ResetFixedLayoutAfterResume();
   app.current=nullptr;
   app.HandleAppletHook(APTHOOK_ONSUSPEND);
   assert(events.empty());

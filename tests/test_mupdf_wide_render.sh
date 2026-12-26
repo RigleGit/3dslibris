@@ -22,9 +22,9 @@ for signature in 'TextRenderer::TextRenderer(' 'TextRenderer::~TextRenderer(' 'v
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/ui/text_renderer.cpp" "$signature" >> "$TASK_TMP/renderer_accessors.inc"
 done
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf_draw.cpp" 'static bool BlitBitmapCacheViewport(' > "$TASK_TMP/viewport_blit.inc"
-# Exercise the actual interactive-cache owner with real MuPDF. Only inactive
-# worker platform operations are substituted in the test.
-for signature in 'void ResetMuPdfRenderFailureState(' 'bool HasMuPdfInteractiveRenderFailed(' 'bool IsMuPdfPageRenderBlocked(' 'void CancelMuPdfIncrementalRenderState(' 'bool PromoteMuPdfAdjacentSlotIfMatching(' 'static void RetireMuPdfDisplayList(' 'bool EnsureMuPdfDisplayListForPage(' 'bool EnsureCurrentMuPdfInteractiveTile(' 'bool EnsureCurrentMuPdfPreviewCache('; do
+# Exercise the actual interactive-cache owner with real MuPDF. The GPU
+# mosaic is substituted in the test.
+for signature in 'void ResetMuPdfRenderFailureState(' 'bool HasMuPdfInteractiveRenderFailed(' 'bool IsMuPdfPageRenderBlocked(' 'static void RetireMuPdfDisplayList(' 'bool EnsureMuPdfDisplayListForPage(' 'bool EnsureCurrentMuPdfInteractiveTile(' 'bool EnsureCurrentMuPdfPreviewCache('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf_worker.cpp" "$signature" >> "$TASK_TMP/interactive_owner.inc"
 done
 for signature in 'bool MuPdfInteractiveTileCoversViewport(' 'bool CanReuseMuPdfInteractiveRaster(' 'MuPdfNavigationBounds GetMuPdfNavigationBounds(' 'static void GetMuPdfPreviewContentBounds(' 'pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport('; do

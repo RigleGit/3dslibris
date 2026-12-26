@@ -95,14 +95,10 @@ void ReaderController::OnAppletSuspendRequested()
   // before aptMainLoop waits in HOME; the session rebuilds on a safe frame.
   SuspendImageViewer();
   if (preparation_) preparation_->SignalPause();
-  // Called synchronously from the APT hook: signal only for workers. In-progress reflow
-  // and opening state remain owned by their workers across OS suspension.
-  Book *bookcurrent_ = app_.GetCurrentBook();
+  // Called synchronously from the APT hook: no joins, SD access or drawing.
   app_.SetPdfTouchDragActive(false);
   app_.SetPdfTouchLastX(-1);
   app_.SetPdfTouchLastY(-1);
-  if (bookcurrent_)
-    bookcurrent_->SuspendFixedLayoutWorkers();
 }
 
 void ReaderController::OnAppletSuspended()
@@ -128,7 +124,7 @@ void ReaderController::OnAppletResumed()
            bookcurrent_->GetFileName() ? bookcurrent_->GetFileName() : "");
 #endif
   if (bookcurrent_->IsFixedLayout())
-    bookcurrent_->ResumeFixedLayoutWorkers();
+    bookcurrent_->ResetFixedLayoutAfterResume();
 }
 
 void ReaderController::MarkProgressDirty(Book *book)

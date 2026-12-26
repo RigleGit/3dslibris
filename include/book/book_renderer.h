@@ -17,6 +17,6 @@ bool MoveFixedLayoutViewportToPreview(Book *book, int touch_x, int touch_y);
 bool TranslateFixedLayoutViewport(Book *book, float dx, float dy);
 bool JumpFixedLayoutChapter(Book *book, int delta);
 bool HasPendingFixedLayoutDeferredWork(const Book *book);
-bool PumpDeferredFixedLayoutWork(Book *book, u32 budget_ms);
+bool PumpDeferredFixedLayoutWork(Book *book);
 
 } // namespace book_renderer

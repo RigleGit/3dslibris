@@ -38,10 +38,6 @@ void AddMuPdfOutlineEntries(Book *book, fz_context *ctx, fz_document *doc,
 void PopulateMuPdfMetadata(Book *book, fz_context *ctx, fz_document *doc);
 float ComputeMuPdfPreviewScale(float page_width, float page_height,
                                int target_width, int target_height);
-float ComputeMuPdfFinalScale(app_flow_utils::MuPdfDocumentKind document_kind,
-                             float page_width, float page_height,
-                             int max_zoom_index, int target_width,
-                             int target_height);
 void ComputeBitmapContentBoundsNormalized(const RenderedMuPdfBitmap &bitmap,
                                           float *left, float *top,
                                           float *width, float *height);

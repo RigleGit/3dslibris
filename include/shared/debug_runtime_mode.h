@@ -21,6 +21,4 @@ inline bool DisableReflowPageResidency() {
 
 inline bool BrowserWarmupDisabled() { return false; }
 
-inline bool ForceSynchronousMuPdfRender() { return true; }
-
 } // namespace debug_runtime

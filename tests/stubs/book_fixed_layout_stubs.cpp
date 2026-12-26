@@ -58,8 +58,6 @@ void Book::SetMuPdfViewportInteraction(bool) {}
 void Book::ResetMuPdfViewport() {}
 bool Book::JumpMuPdfChapter(int) { return false; }
 bool Book::HasPendingMuPdfDeferredWork() const { return false; }
-void Book::CancelMuPdfIncrementalRender() {}
-u32 Book::GetMuPdfDeferredDelayMs() const { return 0; }
 void Book::DrawCurrentMuPdfView(Text *) {}
 
-bool Book::PumpDeferredMuPdfWork(u32) { return false; }
+bool Book::PumpDeferredMuPdfWork() { return false; }

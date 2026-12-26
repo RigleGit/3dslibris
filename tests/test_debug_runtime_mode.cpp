@@ -39,8 +39,7 @@ int main() {
   // Update expected values here when a flag is re-enabled.
   FlagExpectation flags[] = {
       {"BrowserWarmupDisabled",     debug_runtime::BrowserWarmupDisabled(),     false},
-      {"ForceSynchronousMuPdfRender", debug_runtime::ForceSynchronousMuPdfRender(), true},
   };
-  CheckFlags(flags, 2);
+  CheckFlags(flags, 1);
   return 0;
 }

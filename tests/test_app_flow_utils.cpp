@@ -143,25 +143,6 @@ void TestMuPdfDocumentKindHelpers() {
                 app_flow_utils::GetMuPdfReadingBaseZoom(
                     MuPdfDocumentKind::Unknown),
                 1.0f);
-
-  ExpectFalse("pdf final render disabled",
-              app_flow_utils::MuPdfWantsFinalQualityRender(
-                  MuPdfDocumentKind::Pdf));
-  ExpectFalse("xps final render disabled",
-              app_flow_utils::MuPdfWantsFinalQualityRender(
-                  MuPdfDocumentKind::Xps));
-  ExpectFalse("unknown no final render",
-              app_flow_utils::MuPdfWantsFinalQualityRender(
-                  MuPdfDocumentKind::Unknown));
-  ExpectFalse("pdf prefetch disabled",
-              app_flow_utils::MuPdfShouldPrefetchAdjacent(
-                  MuPdfDocumentKind::Pdf));
-  ExpectFalse("xps prefetch disabled",
-              app_flow_utils::MuPdfShouldPrefetchAdjacent(
-                  MuPdfDocumentKind::Xps));
-  ExpectFalse("unknown no prefetch",
-              app_flow_utils::MuPdfShouldPrefetchAdjacent(
-                  MuPdfDocumentKind::Unknown));
 }
 
 void TestShouldIndexBookFilename() {

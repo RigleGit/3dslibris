@@ -455,8 +455,7 @@ public:
                    DjvuDocument *djvu = NULL);
   // HOME/APT-sensitive worker lifecycle. Kept on Book until fixed-layout
   // worker ownership is split safely.
-  void SuspendFixedLayoutWorkers();
-  void ResumeFixedLayoutWorkers();
+  void ResetFixedLayoutAfterResume();
   // Drop MuPDF bitmap caches, adjacent-slot display lists, and the inline
   // image cache so the HOME menu has room to allocate. Called from the APT
   // suspend path. Bitmaps regenerate on resume from the live fz_document.
@@ -474,11 +473,8 @@ public:
   bool MoveMuPdfViewportToPreview(int touch_x, int touch_y);
   bool TranslateMuPdfViewport(float dx, float dy);
   bool JumpMuPdfChapter(int delta);
-  void PrefetchAdjacentMuPdfPage();
   bool HasPendingMuPdfDeferredWork() const;
-  u32 GetMuPdfDeferredDelayMs() const;
-  bool PumpDeferredMuPdfWork(u32 budget_ms);
-  void CancelMuPdfIncrementalRender();
+  bool PumpDeferredMuPdfWork();
   void Close();
   void IndexHTML();
   int ParseHTML();

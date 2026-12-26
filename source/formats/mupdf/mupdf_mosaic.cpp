@@ -384,7 +384,6 @@ void BuildDraws(const Mosaic &m, const pdf_view_utils::NormalizedRect &vp,
 
 bool UseMuPdfMosaic(const Book::MuPdfState *s) {
   if (!fixed_layout_mosaic::kEnabled || !s || !s->ctx || !s->doc ||
-      !debug_runtime::ForceSynchronousMuPdfRender() ||
       debug_runtime::DisableFixedLayoutGpuRenderer() ||
       s->gpu_draw_failed || s->mosaic.failed)
     return false;

@@ -272,10 +272,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, const FrameInput &input,
   if (!status_dirty && !viewport_drawn &&
       !(held & KEY_TOUCH) && keys == 0 &&
       book_renderer::HasPendingFixedLayoutDeferredWork(book)) {
-    const uint32_t budget_ms = 4;
-    const bool worked =
-        book_renderer::PumpDeferredFixedLayoutWork(book, budget_ms);
-    if (worked) {
+    if (book_renderer::PumpDeferredFixedLayoutWork(book)) {
       book_nav::DrawPage(book, ts);
       status_dirty = true;
     }

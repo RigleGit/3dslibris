@@ -78,7 +78,7 @@ bool JumpFixedLayoutChapter(Book *, int) { return false; }
 void ResetFixedLayoutViewportForNavigation(Book *) {}
 bool MoveFixedLayoutViewportToPreview(Book *b, int, int) { ++touch_moves; return b->can_move; }
 bool HasPendingFixedLayoutDeferredWork(Book *b) { return b->pending; }
-bool PumpDeferredFixedLayoutWork(Book *, uint32_t budget) { assert(budget == 4); ++pumps; return true; }
+bool PumpDeferredFixedLayoutWork(Book *) { ++pumps; return true; }
 }
 namespace book_nav {
 void DrawPage(Book *b, Text *t) {

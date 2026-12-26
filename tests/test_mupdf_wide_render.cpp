@@ -9,7 +9,6 @@
 #include <string>
 #include <cmath>
 #include <algorithm>
-#include "shared/debug_runtime_mode.h"
 #include "shared/debug_log.h"
 #include "shared/fixed_layout_perf.h"
 #include "formats/common/fixed_layout_mosaic_utils.h"
@@ -40,12 +39,6 @@ void *operator new[](size_t bytes, const std::nothrow_t &) noexcept {
 // This test exercises the legacy raster path, not the separate GPU mosaic.
 bool UseMuPdfMosaic(const Book::MuPdfState *) { return false; }
 #include "viewport_owner.inc"
-// No worker is started in the runtime policy under test. Fail if the owner
-// unexpectedly reaches a platform worker operation.
-void ShutdownMuPdfWorker(Book::MuPdfState *) { assert(false); }
-void LightEvent_Clear(LightEvent *) { assert(false); }
-void CancelMuPdfIncrementalRenderState(Book::MuPdfState *);
-bool PromoteMuPdfAdjacentSlotIfMatching(Book::MuPdfState *, int);
 #include "interactive_owner.inc"
 
 static void WritePdf(const char *path, const std::string &stream, int width, int height) {
