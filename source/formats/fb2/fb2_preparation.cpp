@@ -117,7 +117,7 @@ bool Preparation::Begin(Book *book, const std::string &source) {
     return false;
   }
   StartParse(&s.data, book, BuildBookParseDeps(book));
-  s.data.fb2_mode = true;
+  s.data.fb2.active = true;
   s.parser = XML_ParserCreate(NULL);
   if (!s.parser) {
     s.result = ReflowPreparation::NoMemory;

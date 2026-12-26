@@ -218,7 +218,7 @@ void OpenFlowParagraph(parsedata_t *p, const char *style) {
         (u8)book_xml_css_style_utils::WhiteSpaceMode::Normal + 1;
   // A new page restores the alignment from this; the block stack has the one
   // in effect, after the reader's setting.
-  p->last_p_style.clear();
+  p->last_p.style.clear();
   p->keep_punctuation_inside = true;
 }
 

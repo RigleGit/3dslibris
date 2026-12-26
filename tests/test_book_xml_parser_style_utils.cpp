@@ -77,7 +77,7 @@ void TestRestoreParsedStyleMarkersKeepsParagraphAlignmentContext() {
   parsedata_t p{};
   parse_init(&p);
   parse_push(&p, TAG_P);
-  p.last_p_style = "text-align: right";
+  p.last_p.style = "text-align: right";
 
   book_xml_parser_style_utils::RestoreParsedStyleMarkers(&p);
 

@@ -632,8 +632,8 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
                              (ti.unit == MarginTopResult::Unit::Em) ? "em" : "?";
       DBG_LOGF(p->book->GetStatusReporter(),
         "TextIndent cls=%s sty=%s unit=%s val=%d neg=%d dispw=%d pxsz=%d",
-        p->last_p_class.empty() ? "-" : p->last_p_class.c_str(),
-        p->last_p_style.empty() ? "-" : p->last_p_style.c_str(),
+        p->last_p.klass.empty() ? "-" : p->last_p.klass.c_str(),
+        p->last_p.style.empty() ? "-" : p->last_p.style.c_str(),
         unit_str, ti.value, ti.negative ? 1 : 0,
         ts->display.width, (int)ts->GetPixelSize());
     }

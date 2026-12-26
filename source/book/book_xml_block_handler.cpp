@@ -133,9 +133,9 @@ static void LogResolvedBlockMargin(
     style_attr.empty() ? "-" : style_attr.c_str(),
     unit_str, m.value, m.negative ? 1 : 0,
     line_h, default_lf, final_lf,
-    p->pending_block_break ? 1 : 0,
-    p->pending_block_spacing_lf,
-    p->pending_block_spacing_from_css ? 1 : 0,
+    p->pending.line_break ? 1 : 0,
+    p->pending.blank_lines,
+    p->pending.from_css ? 1 : 0,
     p->pen.y, p->linebegan ? 1 : 0);
 #else
   (void)p; (void)tag; (void)phase; (void)style_attr;
@@ -229,12 +229,12 @@ static void StartMinorHeading(
     const epub_css_class_map::CssClassMargins &elem_css, context_t context,
     int level, const char *tag) {
   parse_push(p, context);
-  p->last_h_style = book_xml_css_resolver::ExtractStyleAttr(attr);
-  p->last_h_class = book_xml_css_resolver::ExtractClassAttr(attr);
-  ApplyHeadingFontSize(p, ts, level, p->last_h_style, p->last_h_class);
+  p->last_h.style = book_xml_css_resolver::ExtractStyleAttr(attr);
+  p->last_h.klass = book_xml_css_resolver::ExtractClassAttr(attr);
+  ApplyHeadingFontSize(p, ts, level, p->last_h.style, p->last_h.klass);
   AppendParagraphAlignMarker(
       p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
-             p->last_h_style, p->last_h_class,
+             p->last_h.style, p->last_h.klass,
              book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, tag),
       false);
   parse_append_page_byte(p, TEXT_BOLD_ON);
@@ -249,19 +249,19 @@ static void StartMinorHeading(
       default_lf, mtr, line_h,
       text_screen_geometry::ResolveReadingScreenGeometry(
           p->book ? p->book->GetOrientation() : 0, p->screen).width);
-  LogResolvedBlockMargin(p, tag, "top", p->last_h_style,
-                         p->last_h_class, mtr, line_h, default_lf, lf_count);
+  LogResolvedBlockMargin(p, tag, "top", p->last_h.style,
+                         p->last_h.klass, mtr, line_h, default_lf, lf_count);
   book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
       p, tag, "heading-top", mtr, line_h, default_lf);
-  if (p->pending_block_spacing_lf < 1)
-    p->pending_block_spacing_lf = 1;
+  if (p->pending.blank_lines < 1)
+    p->pending.blank_lines = 1;
 }
 
 static void StartRule(parsedata_t *p, Text *ts, const char **attr,
                       const epub_css_class_map::CssClassMargins &elem_css) {
   parse_push(p, TAG_UNKNOWN);
-  p->last_hr_style = book_xml_css_resolver::ExtractStyleAttr(attr);
-  p->last_hr_class = book_xml_css_resolver::ExtractClassAttr(attr);
+  p->last_hr.style = book_xml_css_resolver::ExtractStyleAttr(attr);
+  p->last_hr.klass = book_xml_css_resolver::ExtractClassAttr(attr);
   const book_xml_css_style_utils::MarginTopResult mtr =
       ParsePublisherElementMarginTop(p, attr, elem_css);
   ApplyPublisherBlockMargins(p, ts, attr, elem_css);
@@ -272,11 +272,11 @@ static void StartRule(parsedata_t *p, Text *ts, const char **attr,
       default_lf, mtr, line_h,
         text_screen_geometry::ResolveReadingScreenGeometry(
             p->book ? p->book->GetOrientation() : 0, p->screen).width);
-  LogResolvedBlockMargin(p, "hr", "top", p->last_hr_style,
-                         p->last_hr_class, mtr, line_h, default_lf, lf_count);
+  LogResolvedBlockMargin(p, "hr", "top", p->last_hr.style,
+                         p->last_hr.klass, mtr, line_h, default_lf, lf_count);
   book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
       p, "hr", "hr-top", mtr, line_h, default_lf);
-  if (ShouldRenderHrRule(p->last_hr_style, p->last_hr_class)) {
+  if (ShouldRenderHrRule(p->last_hr.style, p->last_hr.klass)) {
     book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(p, "hr");
     const int screen_width =
         p->book && orientation_utils::IsLandscape(p->book->GetOrientation())
@@ -294,7 +294,7 @@ static void StartRule(parsedata_t *p, Text *ts, const char **attr,
     int rule_x1 = content_right;
 
     const book_xml_css_style_utils::MarginTopResult width_spec =
-        book_xml_css_style_utils::ParseWidth(p->last_hr_style.c_str());
+        book_xml_css_style_utils::ParseWidth(p->last_hr.style.c_str());
     if (width_spec.unit != book_xml_css_style_utils::MarginTopResult::Unit::None &&
         !width_spec.negative && content_w > 0) {
       const int css_w = book_xml_css_style_utils::ResolveHorizontalMarginPx(
@@ -304,7 +304,7 @@ static void StartRule(parsedata_t *p, Text *ts, const char **attr,
           book_xml_css_style_utils::TextAlign::Center;
       book_xml_css_style_utils::TextAlign from_style;
       if (book_xml_css_style_utils::TryParseTextAlign(
-              p->last_hr_style.c_str(), &from_style)) {
+              p->last_hr.style.c_str(), &from_style)) {
         align = from_style;
       } else if (elem_css.has_text_align) {
         align = elem_css.text_align;
@@ -408,17 +408,17 @@ bool HandleBlockElementStart(
     parse_push(p, TAG_HTML);
   } else if (!strcmp(el, "aside")) {
     StartSpacedBlock(p, ts, attr, elem_css, TAG_ASIDE, "aside", "aside-top",
-                     &p->last_aside_style, &p->last_aside_class);
+                     &p->last_aside.style, &p->last_aside.klass);
   } else if (!strcmp(el, "blockquote")) {
     StartSpacedBlock(p, ts, attr, elem_css, TAG_BLOCKQUOTE, "blockquote", "blockquote-top",
-                     &p->last_blockquote_style, &p->last_blockquote_class);
+                     &p->last_blockquote.style, &p->last_blockquote.klass);
   } else if (!strcmp(el, "caption")) {
     StartSpacedBlock(p, ts, attr, elem_css, TAG_CAPTION, "caption", "caption-top",
-                     &p->last_caption_style, &p->last_caption_class);
+                     &p->last_caption.style, &p->last_caption.klass);
   } else if (!strcmp(el, "dd")) {
     parse_push(p, TAG_DD);
-    p->last_dd_style = book_xml_css_resolver::ExtractStyleAttr(attr);
-    p->last_dd_class = book_xml_css_resolver::ExtractClassAttr(attr);
+    p->last_dd.style = book_xml_css_resolver::ExtractStyleAttr(attr);
+    p->last_dd.klass = book_xml_css_resolver::ExtractClassAttr(attr);
     ApplyPublisherBlockMargins(p, ts, attr, elem_css);
     if (elem_css.margin_left.unit ==
         book_xml_css_style_utils::MarginTopResult::Unit::None) {
@@ -433,20 +433,20 @@ bool HandleBlockElementStart(
     QueueTopMargin(p, ts, attr, elem_css, "dd", "dd-top", 1);
   } else if (!strcmp(el, "body")) {
     parse_push(p, TAG_BODY);
-    p->last_body_style = book_xml_css_resolver::ExtractStyleAttr(attr);
-    p->last_body_class = book_xml_css_resolver::ExtractClassAttr(attr);
+    p->last_body.style = book_xml_css_resolver::ExtractStyleAttr(attr);
+    p->last_body.klass = book_xml_css_resolver::ExtractClassAttr(attr);
     p->body_text_indent = ResolveBlockTextIndent(
-        p, p->last_body_style, p->last_body_class, elem_css, true);
+        p, p->last_body.style, p->last_body.klass, elem_css, true);
   } else if (!strcmp(el, "div")) {
     // Image-only spacing suppression must not join later text divisions.
     if (!p->last_block_was_standalone_band_image || p->linebegan)
       book_xml_element_style::EnsureBlockBoundaryBeforeBlockStart(
           p, "div", "division-block-boundary");
     parse_push(p, TAG_DIV);
-    p->last_div_style = book_xml_css_resolver::ExtractStyleAttr(attr);
-    p->last_div_class = book_xml_css_resolver::ExtractClassAttr(attr);
+    p->last_div.style = book_xml_css_resolver::ExtractStyleAttr(attr);
+    p->last_div.klass = book_xml_css_resolver::ExtractClassAttr(attr);
     p->div_text_indent = ResolveBlockTextIndent(
-        p, p->last_div_style, p->last_div_class, elem_css, false);
+        p, p->last_div.style, p->last_div.klass, elem_css, false);
     ApplyPublisherBlockMargins(p, ts, attr, elem_css);
     QueueTopMargin(p, ts, attr, elem_css, "div", "div-top", 0);
   } else if (!strcmp(el, "dt")) {
@@ -454,7 +454,7 @@ bool HandleBlockElementStart(
     ApplyPublisherBlockMargins(p, ts, attr, elem_css);
   } else if (!strcmp(el, "figure")) {
     StartSpacedBlock(p, ts, attr, elem_css, TAG_FIGURE, "figure", "figure-top",
-                     &p->last_figure_style, &p->last_figure_class);
+                     &p->last_figure.style, &p->last_figure.klass);
   } else if (!strcmp(el, "h4")) {
     StartMinorHeading(p, ts, attr, elem_css, TAG_H4, 4, "h4");
   } else if (!strcmp(el, "h5")) {
@@ -478,13 +478,13 @@ bool HandleBlockElementStart(
     p->paragraph_has_standalone_band_image = false;
     p->paragraph_has_decorative_band_image = false;
     p->text_transform_word_start = true;
-    p->last_p_style = book_xml_css_resolver::ExtractStyleAttr(attr);
-    p->last_p_class = book_xml_css_resolver::ExtractClassAttr(attr);
+    p->last_p.style = book_xml_css_resolver::ExtractStyleAttr(attr);
+    p->last_p.klass = book_xml_css_resolver::ExtractClassAttr(attr);
     p->paragraph_text_indent = ResolveBlockTextIndent(
-        p, p->last_p_style, p->last_p_class, elem_css, true);
+        p, p->last_p.style, p->last_p.klass, elem_css, true);
     const book_xml_css_style_utils::TextAlign align =
         book_xml_css_resolver::ResolveElementTextAlignWithClass(
-            p->last_p_style, p->last_p_class,
+            p->last_p.style, p->last_p.klass,
             book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, "p");
     AppendParagraphAlignMarker(p, ApplyTextAlignMode(p, align));
     const bool tight_list_paragraph =
@@ -502,17 +502,17 @@ bool HandleBlockElementStart(
           default_lf, mtr, line_h,
           text_screen_geometry::ResolveReadingScreenGeometry(
               p->book ? p->book->GetOrientation() : 0, p->screen).width);
-      LogResolvedBlockMargin(p, "p", "top", p->last_p_style,
-                             p->last_p_class, mtr, line_h, default_lf, lf_count);
+      LogResolvedBlockMargin(p, "p", "top", p->last_p.style,
+                             p->last_p.klass, mtr, line_h, default_lf, lf_count);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "p", "paragraph-top", mtr, line_h, default_lf);
 #if defined(DSLIBRIS_DEBUG) && BLOCK_MARGIN_TRACE
       DBG_LOGF(p->book->GetStatusReporter(),
         "P-START cls=%s pbb=%d pbl=%d from_css=%d pen_y=%d lb=%d scr=%d buflen=%d",
-        p->last_p_class.empty() ? "-" : p->last_p_class.c_str(),
-        p->pending_block_break ? 1 : 0,
-        p->pending_block_spacing_lf,
-        p->pending_block_spacing_from_css ? 1 : 0,
+        p->last_p.klass.empty() ? "-" : p->last_p.klass.c_str(),
+        p->pending.line_break ? 1 : 0,
+        p->pending.blank_lines,
+        p->pending.from_css ? 1 : 0,
         p->pen.y, p->linebegan ? 1 : 0, p->screen, p->buflen);
 #endif
     } else {
@@ -523,7 +523,7 @@ bool HandleBlockElementStart(
         phase = "top-skipped-tight-block";
       else if (after_standalone_band_image)
         phase = "top-skipped-after-band-image";
-      LogResolvedBlockMargin(p, "p", phase, p->last_p_style, p->last_p_class,
+      LogResolvedBlockMargin(p, "p", phase, p->last_p.style, p->last_p.klass,
                              mtr, line_h, 0, 0);
     }
     p->last_block_was_standalone_band_image = false;
@@ -574,7 +574,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_aside_style, p->last_aside_class, p->css_class_map, "aside");
+              p, p->last_aside.style, p->last_aside.klass, p->css_class_map, "aside");
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "aside", "aside-bottom", mbr, line_h, 2);
     }
@@ -586,7 +586,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_blockquote_style, p->last_blockquote_class, p->css_class_map, "blockquote");
+              p, p->last_blockquote.style, p->last_blockquote.klass, p->css_class_map, "blockquote");
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "blockquote", "blockquote-bottom", mbr, line_h, 1);
     }
@@ -598,7 +598,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_caption_style, p->last_caption_class, p->css_class_map, "caption");
+              p, p->last_caption.style, p->last_caption.klass, p->css_class_map, "caption");
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "caption", "caption-bottom", mbr, line_h, 1);
     }
@@ -610,7 +610,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_dd_style, p->last_dd_class, p->css_class_map, "dd");
+              p, p->last_dd.style, p->last_dd.klass, p->css_class_map, "dd");
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "dd", "dd-bottom", mbr, line_h, 1);
     }
@@ -622,7 +622,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_figure_style, p->last_figure_class, p->css_class_map, "figure");
+              p, p->last_figure.style, p->last_figure.klass, p->css_class_map, "figure");
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "figure", "figure-bottom", mbr, line_h, 1);
     }
@@ -637,15 +637,15 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       book_xml_css_style_utils::MarginTopResult mbr;
       if (p->book->GetPublisherBlockMarginsEnabled()) {
         mbr = ParsePublisherElementMarginBottom(
-              p, p->last_p_style, p->last_p_class, p->css_class_map, "p");
+              p, p->last_p.style, p->last_p.klass, p->css_class_map, "p");
       }
       const int default_lf = 1 + p->book->GetParagraphSpacing();
       const int lf_count = book_xml_parser_style_utils::ResolveBlockBottomLinefeeds(
           default_lf, mbr, line_h,
           text_screen_geometry::ResolveReadingScreenGeometry(
               p->book ? p->book->GetOrientation() : 0, p->screen).width);
-      LogResolvedBlockMargin(p, "p", "bottom", p->last_p_style,
-                             p->last_p_class, mbr, line_h, default_lf, lf_count);
+      LogResolvedBlockMargin(p, "p", "bottom", p->last_p.style,
+                             p->last_p.klass, mbr, line_h, default_lf, lf_count);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "p", "paragraph-bottom", mbr, line_h, default_lf);
       if (p->book->GetParagraphSpacing() > 0) {
@@ -653,15 +653,15 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
             p, 1 + p->book->GetParagraphSpacing(), "p",
             "paragraph-user-spacing", false);
       }
-      if (!p->pending_block_spacing_from_css && p->pending_block_spacing_lf < 1)
-        p->pending_block_spacing_lf = 1;
+      if (!p->pending.from_css && p->pending.blank_lines < 1)
+        p->pending.blank_lines = 1;
 #if defined(DSLIBRIS_DEBUG) && BLOCK_MARGIN_TRACE
       DBG_LOGF(p->book->GetStatusReporter(),
         "P-END cls=%s pbb=%d pbl=%d from_css=%d pen_y=%d lb=%d scr=%d",
-        p->last_p_class.empty() ? "-" : p->last_p_class.c_str(),
-        p->pending_block_break ? 1 : 0,
-        p->pending_block_spacing_lf,
-        p->pending_block_spacing_from_css ? 1 : 0,
+        p->last_p.klass.empty() ? "-" : p->last_p.klass.c_str(),
+        p->pending.line_break ? 1 : 0,
+        p->pending.blank_lines,
+        p->pending.from_css ? 1 : 0,
         p->pen.y, p->linebegan ? 1 : 0, p->screen);
 #endif
     }
@@ -671,7 +671,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_p_style, p->last_p_class, p->css_class_map, "p");
+              p, p->last_p.style, p->last_p.klass, p->css_class_map, "p");
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "p", "image-paragraph-bottom", mbr, line_h, 0);
     }
@@ -690,14 +690,14 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_div_style, p->last_div_class, p->css_class_map, "div");
+              p, p->last_div.style, p->last_div.klass, p->css_class_map, "div");
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "div", "div-bottom", mbr, line_h, 0);
     }
     p->block_margin_left = 0;
     p->block_margin_right = 0;
-    p->last_div_class.clear();
-    p->last_div_style.clear();
+    p->last_div.klass.clear();
+    p->last_div.style.clear();
     p->div_text_indent = book_xml_css_style_utils::MarginTopResult();
   } else if (!strcmp(el, "h1")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
@@ -705,14 +705,14 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_h1_style, p->last_h1_class, p->css_class_map, "h1");
+              p, p->last_h1.style, p->last_h1.klass, p->css_class_map, "h1");
       const int default_lf = 2;
       const int lf_count = book_xml_parser_style_utils::ResolveBlockBottomLinefeeds(
           default_lf, mbr, line_h,
           text_screen_geometry::ResolveReadingScreenGeometry(
               p->book ? p->book->GetOrientation() : 0, p->screen).width);
-      LogResolvedBlockMargin(p, "h1", "bottom", p->last_h1_style,
-                             p->last_h1_class, mbr, line_h, default_lf, lf_count);
+      LogResolvedBlockMargin(p, "h1", "bottom", p->last_h1.style,
+                             p->last_h1.klass, mbr, line_h, default_lf, lf_count);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "h1", "heading-bottom", mbr, line_h, default_lf);
     }
@@ -728,14 +728,14 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_h2_style, p->last_h2_class, p->css_class_map, "h2");
+              p, p->last_h2.style, p->last_h2.klass, p->css_class_map, "h2");
       const int default_lf = 1;
       const int lf_count = book_xml_parser_style_utils::ResolveBlockBottomLinefeeds(
           default_lf, mbr, line_h,
           text_screen_geometry::ResolveReadingScreenGeometry(
               p->book ? p->book->GetOrientation() : 0, p->screen).width);
-      LogResolvedBlockMargin(p, "h2", "bottom", p->last_h2_style,
-                             p->last_h2_class, mbr, line_h, default_lf, lf_count);
+      LogResolvedBlockMargin(p, "h2", "bottom", p->last_h2.style,
+                             p->last_h2.klass, mbr, line_h, default_lf, lf_count);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "h2", "heading-bottom", mbr, line_h, default_lf);
     }
@@ -752,15 +752,15 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_hr_style, p->last_hr_class, p->css_class_map, "hr");
+              p, p->last_hr.style, p->last_hr.klass, p->css_class_map, "hr");
       const int default_lf = 2;
       const int lf_count = book_xml_parser_style_utils::ResolveBlockBottomLinefeeds(
           default_lf, mbr, line_h,
           text_screen_geometry::ResolveReadingScreenGeometry(
               p->book ? p->book->GetOrientation() : 0, p->screen).width);
-      LogResolvedBlockMargin(p, "hr", "bottom", p->last_hr_style,
-                             p->last_hr_class, mbr, line_h, default_lf, lf_count);
-      if (ShouldRenderHrRule(p->last_hr_style, p->last_hr_class)) {
+      LogResolvedBlockMargin(p, "hr", "bottom", p->last_hr.style,
+                             p->last_hr.klass, mbr, line_h, default_lf, lf_count);
+      if (ShouldRenderHrRule(p->last_hr.style, p->last_hr.klass)) {
         // TEXT_HR_BOUNDS was emitted, so the renderer has linebegan=false.
         // Emit \n bytes for overflow check only — do NOT advance pen.y.
         for (int i = 0; i < lf_count; i++)
@@ -773,14 +773,14 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       const int line_h = ts->GetHeight() + ts->linespacing;
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
-              p, p->last_h_style, p->last_h_class, p->css_class_map, el);
+              p, p->last_h.style, p->last_h.klass, p->css_class_map, el);
       const int default_lf = 2;
       const int lf_count = book_xml_parser_style_utils::ResolveBlockBottomLinefeeds(
           default_lf, mbr, line_h,
           text_screen_geometry::ResolveReadingScreenGeometry(
               p->book ? p->book->GetOrientation() : 0, p->screen).width);
-      LogResolvedBlockMargin(p, el, "bottom", p->last_h_style,
-                             p->last_h_class, mbr, line_h, default_lf, lf_count);
+      LogResolvedBlockMargin(p, el, "bottom", p->last_h.style,
+                             p->last_h.klass, mbr, line_h, default_lf, lf_count);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, el, "heading-bottom", mbr, line_h, default_lf);
       RestoreHeadingFontSize(p, ts);

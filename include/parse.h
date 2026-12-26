@@ -106,6 +106,80 @@ struct ElementState {
 	int block_margin_right = 0;
 };
 
+// ---------------------------------------------------------------------------
+// Pending block-layout spacing model.
+//
+// Two distinct concepts are tracked separately:
+//
+// 1. line_break (mandatory):
+//    The next block must start on a new visual line.  Set whenever any
+//    block-level element ends or begins.  Flushed just before real content
+//    by emitting one real linefeed if the current line has drawable content
+//    (linebegan == true).  Cannot be suppressed by CSS margin rules.
+//
+// 2. blank_lines (optional):
+//    Extra blank lines of vertical spacing beyond the mandatory break.
+//    Collapses (max-collapse): new value = max(current, new).
+//    CSS margin > 0 raises it.  CSS margin == 0 or negative suppresses it.
+//    Discarded at the top of a truly empty screen/page.
+//    Content-aware rule: never consumes the last available slot.
+//
+// Screen state:
+//    current_screen_has_drawable_content tracks whether any drawable text/
+//    image/hr has been emitted since the last screen or page advance.
+//    Used to distinguish "top of fresh screen" (discard optional spacing)
+//    from "first-line baseline after drawing content" (keep pending).
+//    Note: pen.y == top_y is NOT sufficient — text drawn at the first baseline
+//    does not advance pen.y until the next linefeed, so pen.y == top_y even
+//    with drawable content on the first line.
+//
+// Cleared on every screen/page advance.
+// ---------------------------------------------------------------------------
+struct PendingSpacing {
+	bool line_break;    // mandatory: emit 1 lf if linebegan
+	int blank_lines;    // optional spacing lines (>= 0)
+	const char *reason; // last queue label (static string)
+	bool from_css;      // set by explicit CSS margin
+	bool advance_ok;    // CSS added blank lines; cleared by user spacing
+	bool suppress_only; // set only by Suppress, not by queue
+};
+
+//! style= and class= of one element.
+struct SourceAttrs {
+	std::string style;
+	std::string klass;
+};
+
+//! Table being captured until its end tag, when it is laid out.
+struct ParsedTable {
+	bool in_header_section;
+	bool in_caption;
+	bool in_row;
+	bool in_cell;
+	bool cell_is_header;
+	bool cell_is_row_header;
+	std::string caption_text;
+	std::string cell_text;
+	std::vector<std::string> header_cells;
+	std::vector<std::string> row_cells;
+	std::vector<u8> row_header_flags;
+	std::vector<std::vector<std::string> > body_rows;
+	std::vector<std::vector<u8> > body_row_header_flags;
+};
+
+struct Fb2State {
+	bool active;
+	bool collecting_binary;
+	bool binary_too_large;
+	std::string binary_id;
+	std::string binary_data;
+	int section_depth;
+	int title_depth;
+	int title_capture_depth;
+	bool section_has_chapter[32];
+	std::string title_text;
+};
+
 typedef struct parsedata_t parsedata_t;
 typedef bool (*parse_page_flush_fn)(parsedata_t *data, void *ctx);
 
@@ -174,63 +248,32 @@ struct parsedata_t {
 	bool deferred_target_superscript;
 	bool deferred_target_subscript;
 	bool deferred_target_mono;
-	bool table_in_header_section;
-	bool table_in_caption;
-	bool table_in_row;
-	bool table_in_cell;
-	bool table_current_cell_is_header;
-	bool table_current_cell_is_row_header;
-	std::string table_caption_text;
-	std::string table_current_cell_text;
-	std::vector<std::string> table_header_cells;
-	std::vector<std::string> table_current_row_cells;
-	std::vector<u8> table_current_row_header_flags;
-	std::vector<std::vector<std::string> > table_body_rows;
-	std::vector<std::vector<u8> > table_body_row_header_flags;
+	ParsedTable table;
 	std::string docpath; //! Current XHTML document path inside EPUB.
 	std::string doc_title;   //! Current XHTML <title> text (best chapter label).
 	std::string doc_heading; //! Fallback heading text from h1/h2/h3.
 	bool doc_heading_complete;
-	std::string last_p_style;    //! style= attr of the most-recently-opened <p>.
-	std::string last_h1_style;   //! style= attr of the most-recently-opened <h1>.
-	std::string last_h2_style;   //! style= attr of the most-recently-opened <h2>.
-	std::string last_h_style;    //! style= attr of the most-recently-opened <h3..h6>.
-	std::string last_hr_style;   //! style= attr of the most-recently-opened <hr>.
-	std::string last_div_style;
-	std::string last_body_style;
-	std::string last_aside_style;
-	std::string last_blockquote_style;
-	std::string last_figure_style;
-	std::string last_caption_style;
-	std::string last_dd_style;
-	std::string last_p_class;
-	std::string last_h1_class;
-	std::string last_h2_class;
-	std::string last_h_class;
-	std::string last_hr_class;
-	std::string last_div_class;
-	std::string last_body_class;
-	std::string last_aside_class;
-	std::string last_blockquote_class;
-	std::string last_figure_class;
-	std::string last_caption_class;
-	std::string last_dd_class;
+	//! Attributes of the most recently opened element of each kind. The end tag
+	//! needs them for the bottom margin.
+	SourceAttrs last_p;
+	SourceAttrs last_h1;
+	SourceAttrs last_h2;
+	SourceAttrs last_h; // h3 to h6
+	SourceAttrs last_hr;
+	SourceAttrs last_div;
+	SourceAttrs last_body;
+	SourceAttrs last_aside;
+	SourceAttrs last_blockquote;
+	SourceAttrs last_figure;
+	SourceAttrs last_caption;
+	SourceAttrs last_dd;
 	book_xml_css_style_utils::MarginTopResult paragraph_text_indent;
 	book_xml_css_style_utils::MarginTopResult div_text_indent;
 	book_xml_css_style_utils::MarginTopResult body_text_indent;
 	epub_css_class_map::CssClassMap css_class_map;
 	int block_margin_left;
 	int block_margin_right;
-	bool collecting_fb2_binary;
-	bool fb2_binary_too_large;
-	std::string fb2_binary_id;
-	std::string fb2_binary_data;
-	bool fb2_mode;
-	int fb2_section_depth;
-	int fb2_title_depth;
-	int fb2_title_capture_depth;
-	bool fb2_section_has_chapter[32];
-	std::string fb2_title_text;
+	Fb2State fb2;
 	u64 perf_chardata_ms;
 	u32 perf_chardata_calls;
 	u64 perf_element_ms;
@@ -252,42 +295,8 @@ struct parsedata_t {
 	//! Reusable BiDi run buffer for ShapeTextRunBidi.
 	std::vector<text_bidi_utils::BidiRun> bidi_runs;
 
-	// ---------------------------------------------------------------------------
-	// Pending block-layout spacing model.
-	//
-	// Two distinct concepts are tracked separately:
-	//
-	// 1. pending_block_break (mandatory):
-	//    The next block must start on a new visual line.  Set whenever any
-	//    block-level element ends or begins.  Flushed just before real content
-	//    by emitting one real linefeed if the current line has drawable content
-	//    (linebegan == true).  Cannot be suppressed by CSS margin rules.
-	//
-	// 2. pending_block_spacing_lf (optional):
-	//    Extra blank lines of vertical spacing beyond the mandatory break.
-	//    Collapses (max-collapse): new value = max(current, new).
-	//    CSS margin > 0 raises it.  CSS margin == 0 or negative suppresses it.
-	//    Discarded at the top of a truly empty screen/page.
-	//    Content-aware rule: never consumes the last available slot.
-	//
-	// Screen state:
-	//    current_screen_has_drawable_content tracks whether any drawable text/
-	//    image/hr has been emitted since the last screen or page advance.
-	//    Used to distinguish "top of fresh screen" (discard optional spacing)
-	//    from "first-line baseline after drawing content" (keep pending).
-	//    Note: pen.y == top_y is NOT sufficient — text drawn at the first baseline
-	//    does not advance pen.y until the next linefeed, so pen.y == top_y even
-	//    with drawable content on the first line.
-	//
-	// Cleared on every screen/page advance.
-	// ---------------------------------------------------------------------------
-	bool        pending_block_break;            // mandatory: emit 1 lf if linebegan
-	int         pending_block_spacing_lf;       // optional spacing lines (>= 0)
-	const char *pending_block_spacing_reason;   // last queue label (static string)
-	bool        pending_block_spacing_from_css;    // set by explicit CSS margin
-	bool        pending_block_spacing_advance_ok;  // CSS contributed new_opt > 0; cleared by user spacing
-	bool        pending_block_spacing_suppress_only; // set only by Suppress, not by queue
-	bool        current_screen_has_drawable_content; // false until text/img/hr drawn
+	PendingSpacing pending;
+	bool current_screen_has_drawable_content; // false until text/img/hr drawn
 	//! When set, a page whose first screen has content may be held here instead
 	//! of appended, so a following full-page image can use its second screen.
 	//! NULL keeps every break immediate (non-EPUB callers).

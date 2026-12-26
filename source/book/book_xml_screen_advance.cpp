@@ -176,12 +176,12 @@ void DropBlankLinesOpeningScreen(parsedata_t *p, int lines) {
 void ClearPendingBlockSpacing(parsedata_t *p) {
   if (!p)
     return;
-  p->pending_block_break = false;
-  p->pending_block_spacing_lf = 0;
-  p->pending_block_spacing_reason = NULL;
-  p->pending_block_spacing_from_css = false;
-  p->pending_block_spacing_advance_ok = false;
-  p->pending_block_spacing_suppress_only = false;
+  p->pending.line_break = false;
+  p->pending.blank_lines = 0;
+  p->pending.reason = NULL;
+  p->pending.from_css = false;
+  p->pending.advance_ok = false;
+  p->pending.suppress_only = false;
 }
 
 void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
@@ -426,37 +426,37 @@ void QueueBlockSpacingLines(parsedata_t *p, int lines, const char *tag,
                             const char *reason, bool from_css) {
   if (!p || lines <= 0)
     return;
-  p->pending_block_break = true;
-  p->pending_block_spacing_suppress_only = false;
+  p->pending.line_break = true;
+  p->pending.suppress_only = false;
   const int new_opt = lines - 1;
-  const int prev_opt = p->pending_block_spacing_lf;
+  const int prev_opt = p->pending.blank_lines;
   // When CSS explicitly specifies spacing after non-CSS default accumulation,
   // CSS takes precedence (margin collapsing: CSS value overrides default).
-  const bool css_overrides_default = from_css && !p->pending_block_spacing_from_css;
+  const bool css_overrides_default = from_css && !p->pending.from_css;
   const int next_opt = css_overrides_default
       ? new_opt
       : (new_opt > prev_opt ? new_opt : prev_opt);
-  p->pending_block_spacing_lf = next_opt;
+  p->pending.blank_lines = next_opt;
   if (reason)
-    p->pending_block_spacing_reason = reason;
+    p->pending.reason = reason;
   if (from_css)
-    p->pending_block_spacing_from_css = true;
+    p->pending.from_css = true;
   // advance_ok tracks whether CSS itself contributed new_opt > 0 without a
   // subsequent user-spacing override.  Phase 2 only calls AdvanceParsedScreen
   // when both css_sourced and advance_ok are true, preventing spurious screen
   // advances when a tiny CSS bottom margin (new_opt==0) sets from_css and the
   // user spacing later raises opt to 1.
   if (from_css && new_opt > 0)
-    p->pending_block_spacing_advance_ok = true;
+    p->pending.advance_ok = true;
   else if (!from_css)
-    p->pending_block_spacing_advance_ok = false;
+    p->pending.advance_ok = false;
 #if defined(DSLIBRIS_DEBUG) && EPUB_SPACING_TRACE
   if (from_css) {
     DBG_LOGF_CAT(
         p->book->GetStatusReporter(), DBG_LEVEL_DEBUG, DBG_CAT_EPUB,
         "SPTRACE QUEUE tag=%s reason=%s lines=%d opt=%d css=1 pen_y=%d lb=%d scr=%d vis=%d",
         tag ? tag : "?", reason ? reason : "?", lines,
-        p->pending_block_spacing_lf, p->pen.y, p->linebegan ? 1 : 0,
+        p->pending.blank_lines, p->pen.y, p->linebegan ? 1 : 0,
         p->screen, p->current_screen_has_drawable_content ? 1 : 0);
   }
 #endif
@@ -479,17 +479,17 @@ void SuppressPendingBlockSpacingFromCss(parsedata_t *p, const char *tag,
   DBG_LOGF(p->book->GetStatusReporter(),
     "Suppress[%s/%s] pbb=%d pbl=%d->0 pen_y=%d lb=%d",
     tag ? tag : "?", reason ? reason : "?",
-    p->pending_block_break ? 1 : 0,
-    p->pending_block_spacing_lf,
+    p->pending.line_break ? 1 : 0,
+    p->pending.blank_lines,
     p->pen.y, p->linebegan ? 1 : 0);
 #else
   (void)tag; (void)reason;
 #endif
-  p->pending_block_spacing_lf = 0;
-  p->pending_block_spacing_reason = "css-suppress";
-  p->pending_block_spacing_from_css = true;
-  p->pending_block_spacing_suppress_only = true;
-  // pending_block_break is intentionally NOT cleared.
+  p->pending.blank_lines = 0;
+  p->pending.reason = "css-suppress";
+  p->pending.from_css = true;
+  p->pending.suppress_only = true;
+  // pending.line_break is intentionally NOT cleared.
 }
 
 void QueueBlockSpacingFromMarginResult(
@@ -508,7 +508,7 @@ void QueueBlockSpacingFromMarginResult(
       tag ? tag : "?", reason ? reason : "?",
       unit_str, mtr.value, mtr.negative ? 1 : 0,
       line_h, default_lf,
-      p->pending_block_break ? 1 : 0, p->pending_block_spacing_lf);
+      p->pending.line_break ? 1 : 0, p->pending.blank_lines);
   }
 #endif
   if (mtr.unit == Unit::None) {
@@ -517,9 +517,9 @@ void QueueBlockSpacingFromMarginResult(
   }
   if (mtr.negative || mtr.value == 0) {
     if (book_xml_parser_style_utils::ShouldZeroMarginSuppressPendingSpacing(
-            reason, p->pending_block_spacing_from_css,
-            p->pending_block_spacing_suppress_only,
-            p->pending_block_spacing_lf)) {
+            reason, p->pending.from_css,
+            p->pending.suppress_only,
+            p->pending.blank_lines)) {
       SuppressPendingBlockSpacingFromCss(p, tag, reason);
     }
     return;
@@ -527,7 +527,7 @@ void QueueBlockSpacingFromMarginResult(
   // Snapshot suppress_only before the queue clears it: if the preceding element
   // explicitly suppressed its bottom margin (via CSS margin: 0), we need to
   // restore one line of spacing after this element's CSS margin-top queues.
-  const bool was_suppressed = p->pending_block_spacing_suppress_only;
+  const bool was_suppressed = p->pending.suppress_only;
   const int css_lf = book_xml_parser_style_utils::ResolveCssMarginLinefeeds(
       mtr, line_h, text_screen_geometry::ResolveReadingScreenGeometry(
           p->book ? p->book->GetOrientation() : 0, p->screen).width);
@@ -538,8 +538,8 @@ void QueueBlockSpacingFromMarginResult(
   QueueBlockSpacingLines(p, clamped, tag, reason, true);
   // After a CSS suppress → CSS margin-top sequence, ensure at least one optional
   // spacing line so the stanza/section separator renders visibly.
-  if (was_suppressed && p->pending_block_spacing_lf < 1)
-    p->pending_block_spacing_lf = 1;
+  if (was_suppressed && p->pending.blank_lines < 1)
+    p->pending.blank_lines = 1;
 }
 
 // FLUSHPENDING_TRACE: per-call FlushPending ENTER/METRICS/EXIT logs.
@@ -558,15 +558,15 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
   DBG_LOGF(p->book->GetStatusReporter(),
     "FlushPending ENTER[->%s] pbb=%d pbl=%d from_css=%d adv_ok=%d pen_y=%d lb=%d scr=%d vis=%d empty=%d",
     next_tag ? next_tag : "?",
-    p->pending_block_break ? 1 : 0,
-    p->pending_block_spacing_lf,
-    p->pending_block_spacing_from_css ? 1 : 0,
-    p->pending_block_spacing_advance_ok ? 1 : 0,
+    p->pending.line_break ? 1 : 0,
+    p->pending.blank_lines,
+    p->pending.from_css ? 1 : 0,
+    p->pending.advance_ok ? 1 : 0,
     p->pen.y, p->linebegan ? 1 : 0, p->screen,
     p->current_screen_has_drawable_content ? 1 : 0,
     IsCurrentReadingScreenVisuallyEmpty(p) ? 1 : 0);
 #endif
-  if (!p->pending_block_break && p->pending_block_spacing_lf <= 0) {
+  if (!p->pending.line_break && p->pending.blank_lines <= 0) {
     ClearPendingBlockSpacing(p);
     return;
   }
@@ -605,14 +605,14 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
       metrics.max_height, metrics.bottom_margin,
       screen_limit, usable, floor_available, available,
       p->linebegan ? 1 : 0,
-      p->pending_block_spacing_reason ? p->pending_block_spacing_reason : "-");
+      p->pending.reason ? p->pending.reason : "-");
 #endif
   }
 
   // ---- Phase 1: mandatory block break -----------------------------------
   bool phase1_advanced = false;
   bool phase1_emitted = false;
-  if (p->pending_block_break && p->linebegan) {
+  if (p->pending.line_break && p->linebegan) {
     // Only emit the mandatory break when there is visible content on screen.
     // When the screen is visually empty (e.g. after a text-overflow advance
     // that left no drawable characters on the new screen), the screen break
@@ -622,7 +622,7 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
       // When spacing originates from explicit CSS margins, avoid squeezing the
       // visual separation into the last remaining line at the bottom edge.
       // Advancing keeps paragraph rhythm consistent with paged readers.
-      const int min_available = p->pending_block_spacing_from_css ? 2 : 1;
+      const int min_available = p->pending.from_css ? 2 : 1;
       if (available >= min_available) {
         LinefeedRLocal(p, next_tag ? next_tag : "?", "mandatory-break", 0);
         available--;
@@ -655,12 +655,12 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
       }
     }
   }
-  p->pending_block_break = false;
+  p->pending.line_break = false;
 
   // ---- Phase 2: optional spacing ----------------------------------------
-  const int opt = p->pending_block_spacing_lf;
-  const bool css_sourced = p->pending_block_spacing_from_css;
-  const bool advance_ok = p->pending_block_spacing_advance_ok;
+  const int opt = p->pending.blank_lines;
+  const bool css_sourced = p->pending.from_css;
+  const bool advance_ok = p->pending.advance_ok;
   (void)css_sourced;
   (void)advance_ok;
   int emit_opt = 0;
@@ -679,7 +679,7 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
       DBG_LOGF(p->book->GetStatusReporter(),
         "FlushPending ADVANCE[->%s] reason=%s css_sourced=%d opt=%d slots=%d floor_avail=%d limit=%d usable=%d pen_y=%d scr=%d lb=%d vis=%d phase1_adv=%d phase1_emit=%d",
         next_tag ? next_tag : "?",
-        p->pending_block_spacing_reason ? p->pending_block_spacing_reason : "-",
+        p->pending.reason ? p->pending.reason : "-",
         css_sourced ? 1 : 0, opt, available, floor_available, screen_limit,
         usable, p->pen.y, p->screen, p->linebegan ? 1 : 0,
         p->current_screen_has_drawable_content ? 1 : 0,
@@ -727,7 +727,7 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
         p->book->GetStatusReporter(), DBG_LEVEL_DEBUG, DBG_CAT_EPUB,
         "SPTRACE FLUSH decision tag=%s reason=%s opt=%d emit_opt=%d advance_screen=%d empty_skip=%d css=%d adv_ok=%d slots=%d floor_avail=%d limit=%d usable=%d pen_y=%d lb=%d scr=%d vis=%d empty=%d phase1_adv=%d phase1_emit=%d",
         next_tag ? next_tag : "?",
-        p->pending_block_spacing_reason ? p->pending_block_spacing_reason : "-",
+        p->pending.reason ? p->pending.reason : "-",
         opt, emit_opt, advance_screen ? 1 : 0,
         empty_skip ? 1 : 0, css_sourced ? 1 : 0, advance_ok ? 1 : 0,
         available, floor_available, screen_limit, usable, p->pen.y,

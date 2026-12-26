@@ -429,7 +429,7 @@ void TestBlockIndentSurvivesPageOverflow() {
 }
 
 void TestFontSizeRestoreClearsSuppressOnlyFlag() {
-  // Rule: pending_block_spacing_suppress_only set inside a font-size scope
+  // Rule: pending.suppress_only set inside a font-size scope
   // (e.g. from a zero-margin image container inside a 200%-font <div>) must
   // NOT propagate past the scope boundary.  After restore_font_size_px fires
   // the flag should be false so the following block element does not
@@ -446,9 +446,9 @@ void TestFontSizeRestoreClearsSuppressOnlyFlag() {
 
   // Simulate the suppress_only flag being set by a zero-margin image paragraph
   // that closed while inside the font-size scope.
-  p.pending_block_spacing_suppress_only = true;
-  p.pending_block_spacing_from_css = true;
-  p.pending_block_spacing_lf = 0;
+  p.pending.suppress_only = true;
+  p.pending.from_css = true;
+  p.pending.blank_lines = 0;
 
   // Push stack entry for the open <div style="font-size:200%">.
   parse_push(&p, TAG_DIV);
@@ -460,7 +460,7 @@ void TestFontSizeRestoreClearsSuppressOnlyFlag() {
   ExpectTrue("font-restore-clears-suppress: font restored",
              (int)tc.text.GetPixelSize() == (int)base_px);
   ExpectFalse("font-restore-clears-suppress: suppress_only cleared",
-              p.pending_block_spacing_suppress_only);
+              p.pending.suppress_only);
 }
 
 void TestFontSizeRestoreAdjustsPenYAfterBlockImageOverflow() {
@@ -503,7 +503,7 @@ void TestFontSizeRestoreAdjustsPenYAfterBlockImageOverflow() {
 }
 
 void TestSuppressOnlyDoesNotCrossBlockFontScopeStart() {
-  // Rule: pending_block_spacing_suppress_only set by a zero-margin block
+  // Rule: pending.suppress_only set by a zero-margin block
   // must NOT propagate through a block-level font-size scope boundary into
   // the first paragraph inside, even when the declared font-size is clamped
   // to the same pixel value as the current font (kTextPixelSizeMax reached).
@@ -552,10 +552,10 @@ void TestCssSpacingNearBottomAdvancesScreen() {
   p.buf[0] = 'A';
   p.linebegan = true;
   p.current_screen_has_drawable_content = true;
-  p.pending_block_break = true;
-  p.pending_block_spacing_lf = 0;
-  p.pending_block_spacing_from_css = true;
-  p.pending_block_spacing_advance_ok = false;
+  p.pending.line_break = true;
+  p.pending.blank_lines = 0;
+  p.pending.from_css = true;
+  p.pending.advance_ok = false;
   p.screen = 0;
 
   const int line_step = tc.text.GetHeight() + tc.text.linespacing;
@@ -585,11 +585,11 @@ void TestOverflowContinuationKeepsParagraphBoundary() {
   p.buf[0] = TEXT_SCREEN_BREAK;
   p.linebegan = true;
   p.current_screen_has_drawable_content = false;
-  p.pending_block_break = true;
-  p.pending_block_spacing_lf = 1;
-  p.pending_block_spacing_reason = "paragraph-top";
-  p.pending_block_spacing_from_css = true;
-  p.pending_block_spacing_advance_ok = false;
+  p.pending.line_break = true;
+  p.pending.blank_lines = 1;
+  p.pending.reason = "paragraph-top";
+  p.pending.from_css = true;
+  p.pending.advance_ok = false;
   p.screen = 1;
   p.pen.y = 66;
 
@@ -667,11 +667,11 @@ void TestCssTopSpacingKeepsRenderableSlotsAtKnownPens() {
     p.buf[0] = 'A';
     p.linebegan = false;
     p.current_screen_has_drawable_content = true;
-    p.pending_block_break = true;
-    p.pending_block_spacing_lf = 1;
-    p.pending_block_spacing_reason = "paragraph-top";
-    p.pending_block_spacing_from_css = true;
-    p.pending_block_spacing_advance_ok = false;
+    p.pending.line_break = true;
+    p.pending.blank_lines = 1;
+    p.pending.reason = "paragraph-top";
+    p.pending.from_css = true;
+    p.pending.advance_ok = false;
     p.screen = 0;
     p.pen.y = pens[i];
 
@@ -708,11 +708,11 @@ void TestCssTopSpacingPreservesVisualParagraphGapNearBottom() {
   p.buf[0] = 'A';
   p.linebegan = false;
   p.current_screen_has_drawable_content = true;
-  p.pending_block_break = true;
-  p.pending_block_spacing_lf = 1;
-  p.pending_block_spacing_reason = "paragraph-top";
-  p.pending_block_spacing_from_css = true;
-  p.pending_block_spacing_advance_ok = false;
+  p.pending.line_break = true;
+  p.pending.blank_lines = 1;
+  p.pending.reason = "paragraph-top";
+  p.pending.from_css = true;
+  p.pending.advance_ok = false;
   p.screen = 0;
   p.pen.y = 316;
 
@@ -736,11 +736,11 @@ void TestCssTopOneLineSpacingNearBottomKeepsGapAndAdvances() {
   p.buf[0] = 'A';
   p.linebegan = false;
   p.current_screen_has_drawable_content = true;
-  p.pending_block_break = true;
-  p.pending_block_spacing_lf = 1;
-  p.pending_block_spacing_reason = "paragraph-top";
-  p.pending_block_spacing_from_css = true;
-  p.pending_block_spacing_advance_ok = false;
+  p.pending.line_break = true;
+  p.pending.blank_lines = 1;
+  p.pending.reason = "paragraph-top";
+  p.pending.from_css = true;
+  p.pending.advance_ok = false;
   p.screen = 0;
 
   const int line_step = tc.text.GetHeight() + tc.text.linespacing;
@@ -769,11 +769,11 @@ void TestUserParagraphSpacingNearBottomKeepsGapAndAdvances() {
   p.buf[0] = 'A';
   p.linebegan = true;
   p.current_screen_has_drawable_content = true;
-  p.pending_block_break = true;
-  p.pending_block_spacing_lf = 1;
-  p.pending_block_spacing_reason = "paragraph";
-  p.pending_block_spacing_from_css = false;
-  p.pending_block_spacing_advance_ok = false;
+  p.pending.line_break = true;
+  p.pending.blank_lines = 1;
+  p.pending.reason = "paragraph";
+  p.pending.from_css = false;
+  p.pending.advance_ok = false;
   p.screen = 0;
 
   const int line_step = tc.text.GetHeight() + tc.text.linespacing;
@@ -1017,11 +1017,11 @@ void TestDecorativeBandImageSuppressesWrapperMargins() {
   p.current_screen_has_drawable_content = true;
   p.pen.x = tc.text.margin.left;
   p.pen.y = 225;
-  p.pending_block_break = true;
-  p.pending_block_spacing_lf = 1;
-  p.pending_block_spacing_reason = "paragraph-top";
-  p.pending_block_spacing_from_css = true;
-  p.pending_block_spacing_advance_ok = true;
+  p.pending.line_break = true;
+  p.pending.blank_lines = 1;
+  p.pending.reason = "paragraph-top";
+  p.pending.from_css = true;
+  p.pending.advance_ok = true;
 
   const char *img_attr[] = {"src", "../Images/image00182.jpeg", nullptr};
   epub_css_class_map::CssClassMargins elem_css{};
@@ -1046,9 +1046,9 @@ void TestDecorativeBandImageSuppressesWrapperMargins() {
   ExpectFalse("decorative-band: wrapper paragraph remains non-content",
               p.paragraph_has_content);
   ExpectFalse("decorative-band: clears pending wrapper spacing",
-              p.pending_block_break);
+              p.pending.line_break);
   ExpectIntEq("decorative-band: clears pending optional spacing",
-              p.pending_block_spacing_lf, 0);
+              p.pending.blank_lines, 0);
 
   ResetBookInlineImageStubState();
 }
@@ -1141,9 +1141,9 @@ void TestBandImageSeparatorSequenceMatchesRenderedHeight() {
   ExpectFalse("band-sequence: consumed image-only suppression",
               p.last_block_was_standalone_band_image);
   ExpectFalse("band-sequence: no pending top spacing after separator",
-              p.pending_block_break);
+              p.pending.line_break);
   ExpectIntEq("band-sequence: no optional top spacing after separator",
-              p.pending_block_spacing_lf, 0);
+              p.pending.blank_lines, 0);
 
   ResetBookInlineImageStubState();
 }
@@ -1221,9 +1221,9 @@ void TestImageOnlyParagraphKeepsExplicitBottomMargin() {
   book_xml_block_handler::HandleBlockElementEnd(&p, &tc.text, "p");
 
   ExpectTrue("image-bottom-margin: queues explicit spacing",
-             p.pending_block_spacing_from_css);
+             p.pending.from_css);
   ExpectTrue("image-bottom-margin: keeps substantial 4em gap",
-             p.pending_block_spacing_lf >= 3);
+             p.pending.blank_lines >= 3);
   ResetBookInlineImageStubState();
 }
 
@@ -1254,7 +1254,7 @@ void TestPublisherMarginsAreIndependent() {
         ExpectIntEq("publisher right margin follows side setting",
                     parse_current_block_margin_right(&p), horizontal ? 24 : 0);
         ExpectTrue("publisher vertical spacing is independent of sides",
-                   (p.pending_block_spacing_lf > 0) == vertical);
+                   (p.pending.blank_lines > 0) == vertical);
       }
     }
   }

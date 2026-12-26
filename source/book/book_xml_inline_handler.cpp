@@ -261,10 +261,10 @@ void HandleCssInlineStylingStart(
             "FontScope ENTER[%s] clamp=%d->%d cur_px=%d suppress_only=%d->0 pbl=%d",
             el, (int)ts->GetPixelSize(), new_font_px ? (int)new_font_px : (int)ts->GetPixelSize(),
             (int)ts->GetPixelSize(),
-            p->pending_block_spacing_suppress_only ? 1 : 0,
-            p->pending_block_spacing_lf);
+            p->pending.suppress_only ? 1 : 0,
+            p->pending.blank_lines);
 #endif
-          p->pending_block_spacing_suppress_only = false;
+          p->pending.suppress_only = false;
         }
       }
     }

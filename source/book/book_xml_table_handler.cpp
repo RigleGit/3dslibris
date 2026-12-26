@@ -63,19 +63,19 @@ static void HideFlags(const char **attr, bool *out) {
 
 static void ResetCapturedTable(parsedata_t *p) {
   if (!p) return;
-  p->table_in_header_section = false;
-  p->table_in_caption = false;
-  p->table_in_row = false;
-  p->table_in_cell = false;
-  p->table_current_cell_is_header = false;
-  p->table_current_cell_is_row_header = false;
-  p->table_caption_text.clear();
-  p->table_current_cell_text.clear();
-  p->table_header_cells.clear();
-  p->table_current_row_cells.clear();
-  p->table_current_row_header_flags.clear();
-  p->table_body_rows.clear();
-  p->table_body_row_header_flags.clear();
+  p->table.in_header_section = false;
+  p->table.in_caption = false;
+  p->table.in_row = false;
+  p->table.in_cell = false;
+  p->table.cell_is_header = false;
+  p->table.cell_is_row_header = false;
+  p->table.caption_text.clear();
+  p->table.cell_text.clear();
+  p->table.header_cells.clear();
+  p->table.row_cells.clear();
+  p->table.row_header_flags.clear();
+  p->table.body_rows.clear();
+  p->table.body_row_header_flags.clear();
 }
 
 static void AppendCapturedTableSeparator(parsedata_t *p, char separator) {
@@ -100,37 +100,37 @@ static bool AttrScopeEqualsRow(const char **attr) {
 }
 
 static void FinishCapturedTableCell(parsedata_t *p) {
-  if (!p || !p->table_in_cell) return;
-  p->table_current_row_cells.push_back(
-      book_xml_table_utils::NormalizeTableCellText(p->table_current_cell_text));
-  p->table_current_row_header_flags.push_back(
-      p->table_current_cell_is_row_header ? 1
-                                          : (p->table_current_cell_is_header ? 2 : 0));
-  p->table_current_cell_text.clear();
-  p->table_current_cell_is_header = false;
-  p->table_current_cell_is_row_header = false;
+  if (!p || !p->table.in_cell) return;
+  p->table.row_cells.push_back(
+      book_xml_table_utils::NormalizeTableCellText(p->table.cell_text));
+  p->table.row_header_flags.push_back(
+      p->table.cell_is_row_header ? 1
+                                          : (p->table.cell_is_header ? 2 : 0));
+  p->table.cell_text.clear();
+  p->table.cell_is_header = false;
+  p->table.cell_is_row_header = false;
 }
 
 static void FinishCapturedTableRow(parsedata_t *p) {
-  if (!p || p->table_current_row_cells.empty()) return;
+  if (!p || p->table.row_cells.empty()) return;
 
-  bool all_header = p->table_in_header_section;
+  bool all_header = p->table.in_header_section;
   if (!all_header) {
     all_header = true;
-    for (size_t i = 0; i < p->table_current_row_header_flags.size(); i++) {
-      if (p->table_current_row_header_flags[i] != 2) { all_header = false; break; }
+    for (size_t i = 0; i < p->table.row_header_flags.size(); i++) {
+      if (p->table.row_header_flags[i] != 2) { all_header = false; break; }
     }
   }
 
-  if (p->table_header_cells.empty() && all_header) {
-    p->table_header_cells = p->table_current_row_cells;
+  if (p->table.header_cells.empty() && all_header) {
+    p->table.header_cells = p->table.row_cells;
   } else {
-    p->table_body_rows.push_back(p->table_current_row_cells);
-    p->table_body_row_header_flags.push_back(p->table_current_row_header_flags);
+    p->table.body_rows.push_back(p->table.row_cells);
+    p->table.body_row_header_flags.push_back(p->table.row_header_flags);
   }
 
-  p->table_current_row_cells.clear();
-  p->table_current_row_header_flags.clear();
+  p->table.row_cells.clear();
+  p->table.row_header_flags.clear();
 }
 
 static std::vector<std::string> BuildCapturedTableLines(const parsedata_t *p) {
@@ -139,10 +139,10 @@ static std::vector<std::string> BuildCapturedTableLines(const parsedata_t *p) {
 
   book_xml_table_utils::TableRow header_row;
   book_xml_table_utils::TableRow *header_ptr = NULL;
-  if (!p->table_header_cells.empty()) {
-    for (size_t i = 0; i < p->table_header_cells.size(); i++) {
+  if (!p->table.header_cells.empty()) {
+    for (size_t i = 0; i < p->table.header_cells.size(); i++) {
       book_xml_table_utils::TableCell cell;
-      cell.text = p->table_header_cells[i];
+      cell.text = p->table.header_cells[i];
       cell.is_header = true;
       cell.is_row_header = false;
       header_row.cells.push_back(cell);
@@ -151,11 +151,11 @@ static std::vector<std::string> BuildCapturedTableLines(const parsedata_t *p) {
   }
 
   std::vector<book_xml_table_utils::TableRow> rows;
-  rows.reserve(p->table_body_rows.size());
-  for (size_t r = 0; r < p->table_body_rows.size(); r++) {
+  rows.reserve(p->table.body_rows.size());
+  for (size_t r = 0; r < p->table.body_rows.size(); r++) {
     book_xml_table_utils::TableRow row;
-    const std::vector<std::string> &src_cells = p->table_body_rows[r];
-    const std::vector<u8> &src_flags = p->table_body_row_header_flags[r];
+    const std::vector<std::string> &src_cells = p->table.body_rows[r];
+    const std::vector<u8> &src_flags = p->table.body_row_header_flags[r];
     for (size_t c = 0; c < src_cells.size(); c++) {
       book_xml_table_utils::TableCell cell;
       cell.text = src_cells[c];
@@ -166,7 +166,7 @@ static std::vector<std::string> BuildCapturedTableLines(const parsedata_t *p) {
     rows.push_back(row);
   }
 
-  return book_xml_table_utils::BuildTableLines(p->table_caption_text, header_ptr, rows);
+  return book_xml_table_utils::BuildTableLines(p->table.caption_text, header_ptr, rows);
 }
 
 static void EmitCapturedTable(parsedata_t *p, Text *ts,
@@ -246,8 +246,8 @@ static void CloseCapturedEmphasis(parsedata_t *p) {
 
 std::string *GetActiveCapturedTableText(parsedata_t *p) {
   if (!p) return NULL;
-  if (p->table_in_cell) return &p->table_current_cell_text;
-  if (p->table_in_caption) return &p->table_caption_text;
+  if (p->table.in_cell) return &p->table.cell_text;
+  if (p->table.in_caption) return &p->table.caption_text;
   return NULL;
 }
 
@@ -297,13 +297,13 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   if (!strcmp(el, "caption")) {
     parse_push(p, TAG_CAPTION);
     HideCurrentStack(p, hidden);
-    p->table_in_caption = !hidden;
+    p->table.in_caption = !hidden;
     return true;
   }
   if (!strcmp(el, "thead")) {
     parse_push(p, TAG_THEAD);
     HideCurrentStack(p, hidden);
-    p->table_in_header_section = !hidden;
+    p->table.in_header_section = !hidden;
     return true;
   }
   if (!strcmp(el, "tbody")) {
@@ -314,27 +314,27 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   if (!strcmp(el, "tr")) {
     parse_push(p, TAG_TR);
     HideCurrentStack(p, hidden);
-    p->table_in_row = !hidden;
-    p->table_current_row_cells.clear();
-    p->table_current_row_header_flags.clear();
+    p->table.in_row = !hidden;
+    p->table.row_cells.clear();
+    p->table.row_header_flags.clear();
     return true;
   }
   if (!strcmp(el, "th")) {
     parse_push(p, TAG_TH);
     HideCurrentStack(p, hidden);
-    p->table_in_cell = !hidden;
-    p->table_current_cell_is_header = !hidden;
-    p->table_current_cell_is_row_header = !hidden && AttrScopeEqualsRow(attr);
-    p->table_current_cell_text.clear();
+    p->table.in_cell = !hidden;
+    p->table.cell_is_header = !hidden;
+    p->table.cell_is_row_header = !hidden && AttrScopeEqualsRow(attr);
+    p->table.cell_text.clear();
     return true;
   }
   if (!strcmp(el, "td")) {
     parse_push(p, TAG_TD);
     HideCurrentStack(p, hidden);
-    p->table_in_cell = !hidden;
-    p->table_current_cell_is_header = false;
-    p->table_current_cell_is_row_header = false;
-    p->table_current_cell_text.clear();
+    p->table.in_cell = !hidden;
+    p->table.cell_is_header = false;
+    p->table.cell_is_row_header = false;
+    p->table.cell_text.clear();
     return true;
   }
   if (!strcmp(el, "br")) {
@@ -395,22 +395,22 @@ bool HandleTableEnd(parsedata_t *p, Text *ts, const char *el,
 
   if (!strcmp(el, "th") || !strcmp(el, "td")) {
     FinishCapturedTableCell(p);
-    p->table_in_cell = false;
-    p->table_current_cell_is_header = false;
-    p->table_current_cell_is_row_header = false;
+    p->table.in_cell = false;
+    p->table.cell_is_header = false;
+    p->table.cell_is_row_header = false;
     parse_pop(p);
     return true;
   }
   if (!strcmp(el, "tr")) {
-    if (p->table_in_cell) FinishCapturedTableCell(p);
-    p->table_in_cell = false;
+    if (p->table.in_cell) FinishCapturedTableCell(p);
+    p->table.in_cell = false;
     FinishCapturedTableRow(p);
-    p->table_in_row = false;
+    p->table.in_row = false;
     parse_pop(p);
     return true;
   }
   if (!strcmp(el, "thead")) {
-    p->table_in_header_section = false;
+    p->table.in_header_section = false;
     parse_pop(p);
     return true;
   }
@@ -419,13 +419,13 @@ bool HandleTableEnd(parsedata_t *p, Text *ts, const char *el,
     return true;
   }
   if (!strcmp(el, "caption")) {
-    p->table_in_caption = false;
+    p->table.in_caption = false;
     parse_pop(p);
     return true;
   }
   if (!strcmp(el, "table")) {
-    if (p->table_in_cell) FinishCapturedTableCell(p);
-    if (p->table_in_row) FinishCapturedTableRow(p);
+    if (p->table.in_cell) FinishCapturedTableCell(p);
+    if (p->table.in_row) FinishCapturedTableRow(p);
     EmitCapturedTable(p, ts, fns);
     ResetCapturedTable(p);
     parse_pop(p);

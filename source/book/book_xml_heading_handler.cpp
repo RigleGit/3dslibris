@@ -235,7 +235,7 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
 
   heading_layout::KeepWithNextRequest req{};
   {
-    const int pending_lf = p->pending_block_spacing_lf;
+    const int pending_lf = p->pending.blank_lines;
     const int lh_step = ts->GetHeight() + std::max(0, ts->linespacing);
     req.pen_y = p->pen.y + (pending_lf > 0 ? pending_lf * lh_step : 0);
   }
@@ -254,31 +254,31 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
   const char *tag_name = "h1";
   if (heading_level == 1) {
     parse_push(p, TAG_H1);
-    p->last_h1_style = heading_style;
-    p->last_h1_class = heading_class;
-    ApplyHeadingFontSize(p, ts, 1, p->last_h1_style, p->last_h1_class);
+    p->last_h1.style = heading_style;
+    p->last_h1.klass = heading_class;
+    ApplyHeadingFontSize(p, ts, 1, p->last_h1.style, p->last_h1.klass);
     AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
-                             p->last_h1_style, p->last_h1_class,
+                             p->last_h1.style, p->last_h1.klass,
                              book_xml_inline_state::ActiveBlockTextAlign(p),
                              p->css_class_map, "h1"));
     tag_name = "h1";
   } else if (heading_level == 2) {
     parse_push(p, TAG_H2);
-    p->last_h2_style = heading_style;
-    p->last_h2_class = heading_class;
-    ApplyHeadingFontSize(p, ts, 2, p->last_h2_style, p->last_h2_class);
+    p->last_h2.style = heading_style;
+    p->last_h2.klass = heading_class;
+    ApplyHeadingFontSize(p, ts, 2, p->last_h2.style, p->last_h2.klass);
     AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
-                             p->last_h2_style, p->last_h2_class,
+                             p->last_h2.style, p->last_h2.klass,
                              book_xml_inline_state::ActiveBlockTextAlign(p),
                              p->css_class_map, "h2"));
     tag_name = "h2";
   } else {
     parse_push(p, TAG_H3);
-    p->last_h_style = heading_style;
-    p->last_h_class = heading_class;
-    ApplyHeadingFontSize(p, ts, 3, p->last_h_style, p->last_h_class);
+    p->last_h.style = heading_style;
+    p->last_h.klass = heading_class;
+    ApplyHeadingFontSize(p, ts, 3, p->last_h.style, p->last_h.klass);
     AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
-                             p->last_h_style, p->last_h_class,
+                             p->last_h.style, p->last_h.klass,
                              book_xml_inline_state::ActiveBlockTextAlign(p),
                              p->css_class_map, "h3"));
     tag_name = "h3";
@@ -294,6 +294,6 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
   const int line_h = ts->GetHeight() + ts->linespacing;
   const int default_lf = 2;
   fns.queue_block_spacing(p, tag_name, "heading-top", mtr, line_h, default_lf);
-  if (p->pending_block_spacing_lf < 1)
-    p->pending_block_spacing_lf = 1;
+  if (p->pending.blank_lines < 1)
+    p->pending.blank_lines = 1;
 }

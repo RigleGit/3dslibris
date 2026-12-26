@@ -76,10 +76,10 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
   } else if (parse_in(p, TAG_P)) {
     in_alignable_block = true;
     have_align = book_xml_css_style_utils::TryParseTextAlign(
-        p->last_p_style.c_str(), &align);
+        p->last_p.style.c_str(), &align);
     if (!have_align) {
       have_align = epub_css_class_map::LookupTextAlignForClassAttr(
-          p->last_p_class, p->css_class_map, &align);
+          p->last_p.klass, p->css_class_map, &align);
     }
     if (!have_align) {
       have_align = epub_css_class_map::LookupTextAlignForTag(
@@ -88,10 +88,10 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
   } else if (parse_in(p, TAG_H1)) {
     in_alignable_block = true;
     have_align = book_xml_css_style_utils::TryParseTextAlign(
-        p->last_h1_style.c_str(), &align);
+        p->last_h1.style.c_str(), &align);
     if (!have_align) {
       have_align = epub_css_class_map::LookupTextAlignForClassAttr(
-          p->last_h1_class, p->css_class_map, &align);
+          p->last_h1.klass, p->css_class_map, &align);
     }
     if (!have_align) {
       have_align = epub_css_class_map::LookupTextAlignForTag(
@@ -100,10 +100,10 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
   } else if (parse_in(p, TAG_H2)) {
     in_alignable_block = true;
     have_align = book_xml_css_style_utils::TryParseTextAlign(
-        p->last_h2_style.c_str(), &align);
+        p->last_h2.style.c_str(), &align);
     if (!have_align) {
       have_align = epub_css_class_map::LookupTextAlignForClassAttr(
-          p->last_h2_class, p->css_class_map, &align);
+          p->last_h2.klass, p->css_class_map, &align);
     }
     if (!have_align) {
       have_align = epub_css_class_map::LookupTextAlignForTag(
@@ -113,10 +113,10 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
              parse_in(p, TAG_H6)) {
     in_alignable_block = true;
     have_align = book_xml_css_style_utils::TryParseTextAlign(
-        p->last_h_style.c_str(), &align);
+        p->last_h.style.c_str(), &align);
     if (!have_align) {
       have_align = epub_css_class_map::LookupTextAlignForClassAttr(
-          p->last_h_class, p->css_class_map, &align);
+          p->last_h.klass, p->css_class_map, &align);
     }
     if (!have_align) {
       const char *htag = parse_in(p, TAG_H3) ? "h3"
@@ -217,14 +217,14 @@ inline void RestoreParsedHeadingFontSizeMarker(parsedata_t *p) {
   std::string heading_style;
   std::string heading_class;
   if (heading_level == 1) {
-    heading_style = p->last_h1_style;
-    heading_class = p->last_h1_class;
+    heading_style = p->last_h1.style;
+    heading_class = p->last_h1.klass;
   } else if (heading_level == 2) {
-    heading_style = p->last_h2_style;
-    heading_class = p->last_h2_class;
+    heading_style = p->last_h2.style;
+    heading_class = p->last_h2.klass;
   } else {
-    heading_style = p->last_h_style;
-    heading_class = p->last_h_class;
+    heading_style = p->last_h.style;
+    heading_class = p->last_h.klass;
   }
 
   const int heading_px = ComputeHeadingFontSizeForContext(

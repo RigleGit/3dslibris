@@ -45,7 +45,7 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
     return XML_ERROR_NO_MEMORY;
   parsedata_t &parsedata = *parsedata_owner;
   StartParse(&parsedata, book, deps);
-  parsedata.fb2_mode = fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
+  parsedata.fb2.active = fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
 #ifdef DSLIBRIS_DEBUG
   const u64 xml_parse_begin = osGetTime();
   const u16 xml_pages_before = book->GetPageCount();
@@ -95,7 +95,7 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
     }
   }
 
-  if (rc == 0 && fulltext && parsedata.fb2_mode) {
+  if (rc == 0 && fulltext && parsedata.fb2.active) {
     bool has_structured_toc = !book->GetChapters().empty();
     if (!has_structured_toc && build_fb2_fallback)
       build_fb2_fallback(book);
@@ -114,7 +114,7 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
                             osGetTime() - xml_parse_begin, 0,
                             book->GetPageCount() - xml_pages_before, &perf);
     LogPlainTextStreamPerf(
-        deps.reporter, parsedata.fb2_mode ? "FB2 layout" : "XML layout", perf,
+        deps.reporter, parsedata.fb2.active ? "FB2 layout" : "XML layout", perf,
         rc == 0);
   }
 #endif

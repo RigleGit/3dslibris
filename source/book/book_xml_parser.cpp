@@ -616,11 +616,11 @@ void end(void *data, const char *el) {
       DBG_CAT_LAYOUT,
       "FontScope EXIT[%s] restore_px=%d old_lh=%d new_lh=%d suppress_only=%d->0 pbl=%d pbb=%d",
       el, (int)restore_font_size_px, old_lh, new_lh,
-      p->pending_block_spacing_suppress_only ? 1 : 0,
-      p->pending_block_spacing_lf,
-      p->pending_block_break ? 1 : 0);
+      p->pending.suppress_only ? 1 : 0,
+      p->pending.blank_lines,
+      p->pending.line_break ? 1 : 0);
 #endif
-    p->pending_block_spacing_suppress_only = false;
+    p->pending.suppress_only = false;
   }
 
   book_xml_inline_handler::SyncInlineStyleAfterPop(p, ts);

@@ -18,7 +18,7 @@ struct parsedata_t;
 namespace book_xml_fb2_handler {
 
 // Call from start() before the element dispatch.
-// Updates fb2_section_depth and fb2_title_capture_depth when inside TAG_BODY.
+// Updates fb2.section_depth and fb2.title_capture_depth when inside TAG_BODY.
 void HandleFb2SectionStart(parsedata_t *p, const char *el);
 
 // Call from start() as an else-if in the element dispatch.
@@ -27,7 +27,7 @@ bool HandleFb2BinaryStart(parsedata_t *p, const char *el, const char **attr);
 
 // Call from chardata() before the text emission pipeline.
 // Returns true if the data was consumed — caller must return immediately.
-// Handles: collecting_fb2_binary path and TAG_TITLE path (both FB2 and EPUB).
+// Handles: fb2.collecting_binary path and TAG_TITLE path (both FB2 and EPUB).
 bool HandleFb2Chardata(parsedata_t *p, const char *txt, int txtlen);
 
 // Call from end() before the element chain.
@@ -36,7 +36,7 @@ bool HandleFb2Chardata(parsedata_t *p, const char *txt, int txtlen);
 bool HandleFb2BinaryEnd(parsedata_t *p, const char *el);
 
 // Call from end() after HandleFb2BinaryEnd returns false.
-// Handles title finalization and section depth decrement in fb2_mode.
+// Handles title finalization and section depth decrement when fb2.active.
 // Does NOT call parse_pop.
 void HandleFb2TitleSectionEnd(parsedata_t *p, const char *el);
 
