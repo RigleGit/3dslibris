@@ -20,20 +20,18 @@ Durations `us` are microseconds (divide by 1000 for milliseconds). `at_us` is th
 | `pdf.load_page`, `pdf.display_list` | Page loading/bounds and display-list construction |
 | `pdf.raster`, `pdf.rgb565` | Rasterization including pixmap setup; output allocation/conversion to RGB565 |
 | `pdf.preview_total`, `pdf.interactive_total` | Whole render calls, including their subphases and cleanup |
-| `pdf.strip_worker`, `pdf.strip_sync` | Each final-quality strip, including rasterization and conversion |
 | `cbz.index_zip`, `cbz.open_total` | Archive indexing and total document opening |
 | `cbz.read_zip`, `cbz.decode` | Entry lookup/read/inflate; image decoding including fallback attempts |
 | `cbz.scale_preview`, `cbz.scale_interactive` | Scaling for each cache |
-| `cbz.prefetch_*` | Read, decode and combined scaling during prefetch |
-| `first_present`, `preview_present`, `interactive_present`, `final_present` | Elapsed time from the first draw of that view until a buffer swap containing that quality |
+| `first_present`, `preview_present`, `interactive_present` | Elapsed time from the first draw of that view until a buffer swap containing that quality |
 
-A new `view` starts when the document, page, zoom or target dimensions change, or after leaving the reader. Presentation timings start in the draw path, **not** at button press/book selection; opening is measured separately. They include scheduled quality delays and intervening logging. A buffer swap is not a physical display-latency measurement. Each quality is recorded only once per view. CBZ uses interactive quality as its best cached level and does not emit `final_present`.
+A new `view` starts when the document, page, zoom or target dimensions change, or after leaving the reader. Presentation timings start in the draw path, **not** at button press/book selection; opening is measured separately. They include scheduled quality delays and intervening logging. A buffer swap is not a physical display-latency measurement. Each quality is recorded only once per view.
 
 Use `doc` and the filename mapping to associate records. CBZ opening uses a separate `CBZ_OPEN` identity; match it to the rendering identity by filename. Filenames are truncated to 127 bytes. Cached pages can omit read/decode/render stages. Missing completion records after a failure or cancellation do not mean zero duration. Totals include their subphases: do not add both when calculating work. PDF file/image/font reads can occur inside MuPDF parsing and rendering, so these timings do not isolate SD I/O.
 
-`bytes` and `size` describe the relevant payload/output; strip bytes describe the shared destination buffer, not additional allocation per strip. Prefetch scaling size describes the interactive output. Memory rows sample heap usage/free space, free linear memory and free memory regions after presentation, in bytes. Region free space is different from allocator free space. These are snapshots, **not peak-memory measurements**.
+`bytes` and `size` describe the relevant payload/output. Memory rows sample heap usage/free space, free linear memory and free memory regions after presentation, in bytes. Region free space is different from allocator free space. These are snapshots, **not peak-memory measurements**.
 
-Workers enqueue records in a fixed 64-event RAM queue. The main thread writes them after presentation; workers do not write these logs to SD. `PERF dropped=N` means the capture is incomplete. Debug logging itself adds overhead, especially on slow SD cards. Compare equivalent debug captures; emulator timings do not predict console performance. Existing lifecycle/error logs remain available for crash diagnosis.
+Records wait in a fixed 64-event RAM queue and are written after presentation. `PERF dropped=N` means the capture is incomplete. Debug logging itself adds overhead, especially on slow SD cards. Compare equivalent debug captures; emulator timings do not predict console performance. Existing lifecycle/error logs remain available for crash diagnosis.
 
 ## Zoom reuse and ZIP breakdown
 
@@ -79,7 +77,7 @@ Compare `pdf.draw_total + draw_to_present` with `first_present` (small differenc
 The main CBZ view retains a private ZIP handle across page changes. `cbz.zip_reuse`
 (`us=0`) replaces `cbz.zip_open` on subsequent reads. Covers and background work
 still use independent handles. The reader closes on destruction, unrecovered read
-failure, path changes and view resets that restart workers (including resume).
+failure, path changes and view resets (including resume).
 The next read opens lazily. Archive teardown is no longer part of every page read.
 
 On 3DS, `cbz.decode_*` splits the existing `cbz.decode` total into context setup,
