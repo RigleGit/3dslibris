@@ -733,8 +733,9 @@ void App::RunBookInfoFrame(const FrameInput &input)
     return;
   }
 
-  if (keys == 0 && !ts->HasDirtyScreens())
+  if (keys == 0 && !nav_.book_info_dirty && !ts->HasDirtyScreens())
     return;
+  nav_.book_info_dirty = false;
 
   if ((keys & key.x) && reader_state_.bookcurrent)
     ToggleBookFinished(reader_state_.bookcurrent);

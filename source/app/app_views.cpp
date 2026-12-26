@@ -245,6 +245,8 @@ void App::ShowBookInfoView()
   buttonnext.SetIcon(UI_BUTTON_ICON_NEXT);
 
   nav_.book_info_page = 0;
+  // Not a screen flag: this same frame presents the screen and clears those.
+  nav_.book_info_dirty = true;
   SetMode(AppMode::BookInfo);
   ts->SetScreen(ts->screenbottom);
   ts->MarkScreenDirty(ts->screenbottom);
