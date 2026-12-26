@@ -37,6 +37,7 @@
 #include "parse.h"
 #include "shared/path_constants.h"
 #include "settings/prefs.h"
+#include "settings/color_mode_cycle.h"
 #include "settings/prefs_action_utils.h"
 #include "settings/prefs_button_context_utils.h"
 #include "settings/cache_cleanup_utils.h"
@@ -118,20 +119,6 @@ static void ToggleReopenLastBookSetting(App *app) {
   app->reopen = settings::ToggleSetting(app->reopen);
   if (app->prefs)
     app->prefs->RequestWrite();
-}
-
-static void CycleColorMode(Text *ts, App *app) {
-  if (!ts)
-    return;
-  int mode = ts->GetColorMode();
-  const int next = settings::NextCyclicSetting(mode, 6);
-  ts->SetColorMode(next);
-  UiButtonSkin_SetColorMode(next);
-  if (app) {
-    app->colorMode = next;
-    ts->MarkAllScreensDirty();
-    DBG_LOGF(app, "CycleColorMode: %d -> %d", mode, next);
-  }
 }
 
 // Redraws the library on the page that holds the selection, after its view or
@@ -1421,9 +1408,8 @@ void SettingsController::PrefsHandlePress() {
   }
 
   if (selected_button == PREFS_BUTTON_COLORMODE) {
-    CycleColorMode(app_.ts.get(), &app_);
+    settings::CycleColorMode(app_.ts.get(), &app_.colorMode, app_.prefs.get());
     PrefsRefreshButton(PREFS_BUTTON_COLORMODE);
-    app_.prefs->RequestWrite();
     app_.MarkPrefsDirty();
     return;
   }

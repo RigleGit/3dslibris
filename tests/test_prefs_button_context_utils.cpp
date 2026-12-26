@@ -1,6 +1,7 @@
 #include "reader/reader_layout_state.h"
 #include "settings/prefs_button_context_utils.h"
 #include "test_assert.h"
+#include "settings/color_mode_cycle.h"
 #include "settings/prefs_action_utils.h"
 #include "settings/prefs_input_utils.h"
 #include "settings/prefs_style_value_utils.h"
@@ -17,7 +18,7 @@ struct Text {
   void MarkAllScreensDirty() { ++redraws; }
 };
 struct App {
-  Prefs *prefs=nullptr; bool reopen=false; int colorMode=0, layout_dirty=0;
+  Prefs *prefs=nullptr; bool reopen=false; u8 colorMode=0; int layout_dirty=0;
   reader::ReaderLayoutState reader_layout;
   void MarkBookLayoutDirty() { ++layout_dirty; }
 };
@@ -94,10 +95,11 @@ static void TestSettingsActions() {
   assert(app.reopen && prefs.writes == 3);
   // The real action keeps text, button skin and App color synchronized.
   for (int color : {2, 5, -1, 8}) {
-    text.color=color; const int redraws=text.redraws;
-    CycleColorMode(&text, &app);
+    text.color=color; const int redraws=text.redraws, requested=prefs.writes;
+    settings::CycleColorMode(&text, &app.colorMode, app.prefs);
     const int expected=color == 2 ? 3 : 0;
     assert(text.color == expected && app.colorMode == expected && skin_color == expected);
+    assert(prefs.writes == requested + 1);
     assert(text.redraws == redraws + 1);
   }
   // Per-book tri-state changes must leave global defaults untouched and
@@ -169,7 +171,7 @@ static void TestSettingsActions() {
   ToggleEbookImagesSetting(nullptr);
   ToggleClockFormatSetting(nullptr); ToggleReopenLastBookSetting(nullptr);
   TogglePublisherTextIndentSetting(nullptr, &book, true);
-  CycleColorMode(nullptr, &app);
+  settings::CycleColorMode((Text *)nullptr, &app.colorMode, app.prefs);
   assert(prefs.writes == writes);
 }
 static void TestSettingsInputContext() {
