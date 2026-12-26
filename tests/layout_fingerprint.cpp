@@ -1,24 +1,28 @@
 // Prints one line per page: a hash of its tokens and of both drawn screens.
 // Two builds that print the same lines lay out and draw every page alike.
 // It also reopens each book and prints REOPEN DIFFERS if the tokens or
-// chapters change.
+// chapters change, and prints the version of the page cache the book gets.
 // Run through layout_fingerprint.sh; compare with layout_compare.sh.
 #include "book/book.h"
 #include "book/book_context.h"
 #include "book/book_parser.h"
 #include "book/page.h"
+#include "formats/common/reflow_preparation.h"
 #include "formats/epub/epub_page_cache.h"
 #include "formats/fb2/fb2_page_cache.h"
 #include "formats/mobi/mobi_page_cache.h"
 #include "minizip/unzip.h"
 #include "shared/app_flow_utils.h"
+#include "shared/book_ext_utils.h"
 #include "shared/stb_image_gif_utils.h"
 #include "ui/text.h"
 #include "ui/text_renderer.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <dirent.h>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
 // The integration recipe redirects these calls to observe them.
@@ -97,8 +101,50 @@ void SetCacheDir(const std::string &dir) {
   fb2_page_cache::SetCacheDirForTest(dir.c_str());
 }
 
+// Reads the header of the cache the app writes for this book, so that it works
+// with any tree, whatever its code calls the version.
+void PrintCacheVersion(Book &book, const std::string &name,
+                       const std::string &dir) {
+  mkdir(dir.c_str(), 0700);
+  SetCacheDir(dir);
+  const std::string path =
+      std::string(book.GetFolderName()) + "/" + book.GetFileName();
+  ReflowPreparation preparation;
+  if (!preparation.Begin(&book, path))
+    return;
+  ReflowPreparation::Result result;
+  do
+    result = preparation.Step();
+  while (result == ReflowPreparation::Pending);
+  // A failed preparation can leave half a file behind: it is not a cache.
+  if (result != ReflowPreparation::Complete)
+    return;
+  DIR *d = opendir(dir.c_str());
+  if (!d)
+    return;
+  while (struct dirent *e = readdir(d)) {
+    FILE *fp = fopen((dir + "/" + e->d_name).c_str(), "rb");
+    if (!fp)
+      continue;
+    unsigned char h[6];
+    const bool read = fread(h, 1, sizeof(h), fp) == sizeof(h);
+    fclose(fp);
+    // Magic "?PCG" and version, both little-endian.
+    if (!read || h[0] != 'G' || h[1] != 'C' || h[2] != 'P')
+      continue;
+    const char *format = h[3] == 'E'   ? "EPUB"
+                         : h[3] == 'M' ? "MOBI"
+                         : h[3] == 'F' ? "FB2"
+                                       : NULL;
+    if (format)
+      printf("CACHE %s %u %s\n", format, (unsigned)(h[4] | (h[5] << 8)),
+             name.c_str());
+  }
+  closedir(d);
+}
+
 void Print(const std::string &folder, const std::string &name,
-           const Config &c, const char *fonts) {
+           const Config &c, const char *fonts, const std::string &probe_dir) {
   Text text;
   text.SetFontDir(fonts);
   if (text.Init() != 0) {
@@ -125,6 +171,13 @@ void Print(const std::string &folder, const std::string &name,
   book.SetFolderName(folder.c_str());
   book.SetFileName(name.c_str());
   book.format = app_flow_utils::DetectBookFormat(name.c_str());
+  if (!probe_dir.empty()) {
+    if (book.format == FORMAT_EPUB ||
+        book_ext_utils::IsMobiFamily(name.c_str()) ||
+        book_ext_utils::IsFb2Family(name.c_str()))
+      PrintCacheVersion(book, name, probe_dir);
+    return;
+  }
   char label[256];
   snprintf(label, sizeof(label), "%s size=%d orient=%d align=%d ls=%d img=%d",
            name.c_str(), c.size, c.orientation, c.align, c.spacing,
@@ -182,6 +235,8 @@ int main(int argc, char **argv) {
       {11, 1, 2, 4, true},  {24, 2, 0, 1, true},
   };
   for (const Config &c : configs)
-    Print(argv[3], argv[4], c, argv[1]);
+    Print(argv[3], argv[4], c, argv[1], "");
+  Print(argv[3], argv[4], configs[0], argv[1],
+        std::string(argv[2]) + "/probe");
   return 0;
 }

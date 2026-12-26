@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Shows which pages change between a commit and this tree.
 # Usage: layout_compare.sh [COMMIT]   (default: HEAD, against uncommitted work)
-# Exit: 0 identical, 1 pages differ, 2 not valid, 3 the reopen check failed.
+# Exit: 0 identical, 1 pages differ, 2 not valid, 3 a cache version or reopen
+# check failed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
@@ -18,7 +19,7 @@ if grep -h '^tool failed on ' "$WORK/before" "$WORK/after"; then
 fi
 echo "pages compared: $(grep -c ' tokens=' "$WORK/after")"
 for side in before after; do
-  grep -v '^REOPEN DIFFERS ' "$WORK/$side" > "$WORK/$side.pages" || true
+  grep -v -e '^CACHE ' -e '^REOPEN DIFFERS ' "$WORK/$side" > "$WORK/$side.pages" || true
 done
 status=0
 if cmp -s "$WORK/before.pages" "$WORK/after.pages"; then
@@ -35,4 +36,36 @@ if grep '^REOPEN DIFFERS ' "$WORK/after"; then
   echo "FAIL: a book does not reopen with the pages of its first opening" >&2
   status=3
 fi
+# Cached pages outlive the code that made them: if what a cache stores (tokens,
+# chapters) changes, its version must change too. Drawing alone does not count.
+python3 - "$WORK/before" "$WORK/after" <<'PY' || status=3
+import re, sys
+
+def load(path):
+    versions, stored = {}, {}
+    for line in open(path, errors="replace"):
+        line = line.rstrip("\n")
+        if line.startswith("CACHE "):
+            _, fmt, version, name = line.split(" ", 3)
+            versions[name] = (fmt, version)
+        elif not line.startswith("REOPEN "):
+            name = line.split(" size=")[0]
+            stored.setdefault(name, []).append(
+                re.sub(r" first=\S+ second=\S+$", "", line))
+    return versions, stored
+
+old_versions, old = load(sys.argv[1])
+versions, new = load(sys.argv[2])
+if not old_versions or not versions:
+    sys.exit("FAIL: no page cache version could be read")
+stale = {}
+for name, (fmt, version) in versions.items():
+    if old_versions.get(name) == (fmt, version) and old.get(name) != new.get(name):
+        stale.setdefault((fmt, version), []).append(name)
+for (fmt, version), names in sorted(stale.items()):
+    print("FAIL: %s tokens or chapters changed but its page cache version is "
+          "still %s: raise it in reflow_block_cache::Version() (%s)"
+          % (fmt, version, ", ".join(sorted(names))), file=sys.stderr)
+sys.exit(1 if stale else 0)
+PY
 exit $status
