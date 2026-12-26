@@ -295,9 +295,12 @@ static BandChoice ChooseBand(const InlineImageLayoutRequest &req,
   // structural context to be classified as figures. If the image scaled to the
   // text width still leaves room for follow-up prose on this or the next
   // screen, treat it as a band instead of forcing page mode.
+  // Bands are not upscaled, so a narrow picture takes only its own height.
+  const int band_height =
+      image.width > space.text_width ? full_width_height : image.height;
   choice.leaves_room_for_text =
-      full_width_height <= std::max(space.max_height_with_text,
-                                    space.next_max_height_with_text);
+      band_height <= std::max(space.max_height_with_text,
+                              space.next_max_height_with_text);
 
   if (image.width >= image.height * 3 &&
       full_width_height <= space.wide_max_height)
@@ -309,7 +312,7 @@ static BandChoice ChooseBand(const InlineImageLayoutRequest &req,
     choice.kind = BAND_CAPTIONED;
   else if (choice.leaves_room_for_text)
     choice.kind = BAND_WITH_TEXT;
-  else if (full_width_height <= space.wide_max_height)
+  else if (band_height <= space.wide_max_height)
     choice.kind = BAND_MEDIUM;
   else
     choice.kind = BAND_NONE;

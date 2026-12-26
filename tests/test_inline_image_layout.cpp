@@ -646,5 +646,26 @@ int main() {
              moved.vertical_space_after_draw, 107);
   }
 
+  {
+    // A small picture alone at the top of the second screen is not art for a
+    // whole page: it is judged by the size it would be drawn at.
+    auto req = BaseRequest();
+    req.current_screen = 1;
+    req.screen_height = 320;
+    req.next_screen_height = 400;
+    req.margin_bottom = 20;
+    req.next_margin_bottom = 36;
+    req.line_height = 13;
+    req.pen_y = 23;
+    req.line_began = false;
+    const auto small = PlanInlineImageLayout(req, Metadata(57, 82));
+    ExpectMode("small picture stays a band", small, INLINE_IMAGE_LAYOUT_BAND);
+    ExpectEq("small picture keeps its width", small.draw_width, 57);
+    ExpectEq("small picture keeps its height", small.draw_height, 82);
+    const auto plate = PlanInlineImageLayout(req, Metadata(600, 900));
+    ExpectMode("a large scan still fills the page", plate,
+               INLINE_IMAGE_LAYOUT_PAGE);
+  }
+
   return 0;
 }
