@@ -21,7 +21,9 @@ static void ScaleHtmlToTextMap(
   uint32_t prev = 0;
   for (size_t i = 0; i < map->size(); i++) {
     const size_t target = (size_t)(*map)[i].second;
-    size_t scaled = (target * post_len) / pre_len;
+    // 64-bit product: size_t has 32 bits on the console and would wrap once
+    // both offsets pass 64 KB.
+    size_t scaled = (size_t)((uint64_t)target * post_len / pre_len);
     if (scaled < prev)
       scaled = prev;
     if (scaled > post_len)
