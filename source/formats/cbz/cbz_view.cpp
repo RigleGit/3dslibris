@@ -355,8 +355,6 @@ void Book::ResetCbzTransientViewState() {
 
   cbz_state->preview_panel.valid = false;
   cbz_state->viewport.interaction_active = false;
-  cbz_state->viewport.center_x = 0.5f;
-  cbz_state->viewport.center_y = 0.5f;
   ResetCbzFailureState();
   ResetCbzPageBitmap(&cbz_state->current_source);
   ResetCbzBitmapCache(&cbz_state->current_preview);

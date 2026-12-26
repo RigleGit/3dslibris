@@ -2577,6 +2577,46 @@ void TestCbzReadPageZoomCloseAndReopen() {
   book.Close();
 }
 
+// HOME, lid and library reopening drop the decoded page but not the framing.
+void TestCbzZoomFramingSurvivesTransientReset() {
+  Text text; text.display.width=240; text.display.height=240;
+  std::vector<u16> top(240 * 400, 0), bottom(240 * 320, 0);
+  text.screentop=top.data(); text.screenbottom=bottom.data();
+  text.capture_rendered_text=true;
+  BookContext ctx; ctx.text=&text; Book book(ctx);
+  book.SetFolderName(getenv("TEST_CBZ_READING_DIR")); book.SetFileName("first.cbz");
+  book.format=FORMAT_CBZ;
+  assert(book_parser::Open(&book) == 0);
+  // The last rectangle on the bottom screen outlines the visible part.
+  const auto draw = [&]() {
+    text.screenbottom_dirty = true; // redraw the whole preview
+    text.rendered_rects.clear();
+    book_renderer::DrawCurrentView(&book, &text);
+    assert(!text.rendered_rects.empty());
+    const auto &r = text.rendered_rects.back();
+    return std::vector<int>{(int)r.x0, (int)r.y0, (int)r.x1, (int)r.y1};
+  };
+  draw();
+  assert(book_renderer::ChangeFixedLayoutZoom(&book, 3));
+  const std::vector<int> centred = draw();
+  assert(book_renderer::TranslateFixedLayoutViewport(&book, -1.0f, -1.0f));
+  const std::vector<int> panned = draw();
+  assert(panned != centred);
+  book.ResetCbzTransientViewState();
+  assert(draw() == panned && "reset keeps the zoomed framing");
+
+  // A page turn starts at the reading corner, a new opening at the centre.
+  book.SetPosition(1); book_renderer::ResetFixedLayoutViewportForNavigation(&book);
+  const std::vector<int> turned = draw();
+  assert(book_renderer::TranslateFixedLayoutViewport(&book, -1.0f, -1.0f));
+  assert(draw() == turned && "page turn starts top left");
+  book.Close(); assert(book_parser::Open(&book) == 0);
+  book.SetPosition(0); draw();
+  assert(book_renderer::ChangeFixedLayoutZoom(&book, 3));
+  assert(draw() == centred && "new opening starts centred");
+  book.Close();
+}
+
 void TestDjvuReadPageZoomCloseAndReopen() {
   const char *folder=getenv("TEST_DJVU_READING_DIR"); assert(folder);
   Text text; text.display.width=240; text.display.height=240;
@@ -4924,6 +4964,7 @@ int main(int argc, char **argv) {
   TestOpenErrorMessages();
   TestEpubMetadataOpenCloseRecovery();
   TestCbzReadPageZoomCloseAndReopen();
+  TestCbzZoomFramingSurvivesTransientReset();
   TestDjvuReadPageZoomCloseAndReopen();
   TestCancelledOpenAndRecovery();
   TestPageCacheNamesStayTheSame();
