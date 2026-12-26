@@ -3043,6 +3043,37 @@ void TestPageCacheNamesStayTheSame() {
 
 // FB2 keeps its notes in a second <body>. It opens a new page, so it must be
 // laid out from the first screen even when the story ended on the second one.
+// Inline code keeps the spaces of its source and follows its own way to the
+// page: it must still respect the margins of the paragraph around it.
+void TestPreWrapKeepsBlockMargins() {
+  const std::string root = getenv("TEST_CBZ_READING_DIR");
+  fb2_page_cache::SetCacheDirForTest((root + "/pre-margins").c_str());
+  const std::string code =
+      "<code style=\"white-space:pre-wrap\">alpha beta gamma delta epsilon "
+      "zeta eta theta iota kappa lambda omicron</code>";
+  std::ofstream((root + "/pre-margins.fb2").c_str(), std::ios::binary)
+      << "<?xml version=\"1.0\" encoding=\"utf-8\"?><FictionBook><body><section>"
+         "<p style=\"margin-left:20px;margin-right:15px\">Some words before " +
+             code + " and quite a few more words after the code.</p>"
+         "</section></body></FictionBook>";
+  for (unsigned char orientation : {0, 1, 2}) {
+    DrawnDoc doc(orientation, 12);
+    test::ExpectEq("code in an indented paragraph opens",
+                   doc.Run("TEST_CBZ_READING_DIR", "pre-margins.fb2"), 0);
+    int lines = 0;
+    for (const DrawnDoc::Line &line : doc.lines) {
+      if (line.right <= 0)
+        continue;
+      ++lines;
+      test::ExpectEq((line.text + ": left margin").c_str(),
+                     line.left - line.margin, 20);
+      test::ExpectTrue((line.text + ": right margin").c_str(),
+                       line.right <= line.edge - 15);
+    }
+    test::ExpectGt("the paragraph wraps", lines, 2);
+  }
+}
+
 void TestSecondFb2BodyStartsOnTheFirstScreen() {
   const std::string root = getenv("TEST_CBZ_READING_DIR");
   fb2_page_cache::SetCacheDirForTest((root + "/fb2-bodies").c_str());
@@ -4622,6 +4653,7 @@ int main(int argc, char **argv) {
       TestOdtLayout();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
+    else if(std::string(argv[1])=="pre-margins") TestPreWrapKeepsBlockMargins();
     else if(std::string(argv[1])=="image-toggle") TestDisableEbookImages();
     else if (std::string(argv[1]) == "figure-transition")
       TestLateFigureScreenTransition();
@@ -4702,6 +4734,7 @@ int main(int argc, char **argv) {
   TestCancelledOpenAndRecovery();
   TestPageCacheNamesStayTheSame();
   TestSecondFb2BodyStartsOnTheFirstScreen();
+  TestPreWrapKeepsBlockMargins();
   TestEveryWordIsDrawn();
   TestMobiParseCloseCachedReopenAndRecovery();
   TestKf8Reading();

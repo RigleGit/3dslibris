@@ -279,6 +279,17 @@ static bool CurrentLineIsRtl(const parsedata_t *p) {
   return false;
 }
 
+// Puts the first text of a line at the left margin of its block.
+static void StartPreformattedLine(parsedata_t *p, int left) {
+  if (p->linebegan)
+    return;
+  p->pen.x = left;
+  if (left != p->ts->margin.left) {
+    parse_append_page_byte(p, TEXT_LINE_START_X);
+    parse_append_page_byte(p, (u32)left);
+  }
+}
+
 static void EmitPreformattedUtf8Segment(
     parsedata_t *p, const char *txt, size_t txtlen,
     const ParsedTextMeasureContext &measure_ctx, int lineheight,
@@ -288,6 +299,8 @@ static void EmitPreformattedUtf8Segment(
     return;
 
   Text *ts = p->ts;
+  const int left = ts->margin.left + p->block_margin_left;
+  const int margin_right = ts->margin.right + p->block_margin_right;
   if (!allow_wrap) {
     size_t offset = 0;
     while (offset < txtlen) {
@@ -313,6 +326,7 @@ static void EmitPreformattedUtf8Segment(
       }
 
       fns.advance_page_overflow(p, lineheight);
+      StartPreformattedLine(p, left);
       if (text_already_transformed)
         book_xml_text_emit::AppendParsedCodepointsRaw(p, txt + offset, step);
       else
@@ -356,7 +370,7 @@ static void EmitPreformattedUtf8Segment(
     // Re-resolve per iteration: a page advance may move to a screen with a
     // different wrap width in landscape.
     const int max_pre_line_width =
-        ReadingWidthForParseScreen(p, ts) - ts->margin.right - ts->margin.left;
+        ReadingWidthForParseScreen(p, ts) - margin_right - left;
     const text_layout_utils::ShapedGlyph &unit = pre_run[unit_index];
     if (unit.text.codepoint == '\r') {
       unit_index++;
@@ -374,8 +388,10 @@ static void EmitPreformattedUtf8Segment(
 
     // After a style change the line is already part full: fill the rest of it.
     // RTL segments carry their own line width and always take a whole line.
-    const int right_edge = ReadingWidthForParseScreen(p, ts) - ts->margin.right;
+    const int right_edge = ReadingWidthForParseScreen(p, ts) - margin_right;
     const bool continues_line = p->linebegan && !pre_has_rtl;
+    if (!p->linebegan)
+      p->pen.x = left;
     text_layout_utils::LineBreakMeasureResult segment =
         text_layout_utils::FindPreformattedLineBreakAndMeasure(
             pre_run, unit_index,
@@ -425,6 +441,7 @@ static void EmitPreformattedUtf8Segment(
                                           segment_end_index, p->bidi_runs,
                                           !text_already_transformed);
     } else {
+      StartPreformattedLine(p, left);
       if (text_already_transformed) {
         book_xml_text_emit::AppendParsedCodepointsRaw(
             p, txt + segment_start, segment_end - segment_start);
