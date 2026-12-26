@@ -333,16 +333,8 @@ bool TextRenderer::PrintNewLine() {
   int maxHeight = ScreenHeightPx(parent->screen, parent);
   int y = pen.y + height + parent->linespacing;
   if (!text_render_layout_utils::CurrentLineFitsScreen(
-          y, height, parent->linespacing, maxHeight, parent->margin.bottom)) {
-    if (style == TEXT_STYLE_BROWSER)
-      return false;
-    if (parent->screen == parent->screenleft) {
-      parent->screen = parent->screenright;
-      pen.y = parent->margin.top + height;
-      return true;
-    }
+          y, height, parent->linespacing, maxHeight, parent->margin.bottom))
     return false;
-  }
   pen.y += height + parent->linespacing;
   return true;
 }

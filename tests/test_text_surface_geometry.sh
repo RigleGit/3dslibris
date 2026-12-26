@@ -17,7 +17,7 @@ PY
 for signature in 'void TextRenderer::ClearScreen()' 'void TextRenderer::ClearRect(' 'void TextRenderer::MarkScreenDirty(' 'void TextRenderer::MarkScreenDirtyRect(' 'void TextRenderer::MarkCurrentScreenDirtyRect('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/ui/text_screen_surface.cpp" "$signature" >> "$TASK_TMP/text_surface_under_test.inc"
 done
-for signature in 'u16 *TextRenderer::GetScreen(' 'void TextRenderer::SetScreen(' 'int TextRenderer::GetColorMode(' 'void TextRenderer::SetColorMode(' 'void TextRenderer::PrintSplash('; do
+for signature in 'bool TextRenderer::PrintNewLine(' 'u16 *TextRenderer::GetScreen(' 'void TextRenderer::SetScreen(' 'int TextRenderer::GetColorMode(' 'void TextRenderer::SetColorMode(' 'void TextRenderer::PrintSplash('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/ui/text_renderer.cpp" "$signature" >> "$TASK_TMP/text_surface_under_test.inc"
 done
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/ui/gradient_utils.cpp" 'void DrawToScreen(' > "$TASK_TMP/gradient_under_test.inc"

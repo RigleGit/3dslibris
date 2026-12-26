@@ -1,5 +1,6 @@
 #include "shared/text_screen_geometry.h"
 #include "formats/common/fixed_layout_gpu_renderer.h"
+#include "shared/text_render_layout_utils.h"
 #include "ui/framebuffer_blit_utils.h"
 #include "ui/screen_layout_constants.h"
 #include "ui/text_buffer_utils.h"
@@ -24,6 +25,9 @@ struct Text {
   bool screenleft_dirty=false, screenright_dirty=false;
   framebuffer_blit_utils::DirtyRect screenleft_dirty_rect{}, screenright_dirty_rect{};
   struct { int width, height; } display;
+  struct { int left, right, top, bottom; } margin{12, 12, 10, 36};
+  int linespacing=2;
+  u8 GetHeight() const { return 14; }
   Text() : left(400*400), right(400*400), screenleft(left.data()),
            screenright(right.data()), screen(screenleft), orientation(0) {
     display.width=240; display.height=400;
@@ -47,6 +51,8 @@ int ScreenHeightPx(const u16 *screen, const Text *text) {
 class TextRenderer {
 public:
   Text *parent;
+  struct { u16 x, y; } pen{0, 0};
+  bool PrintNewLine();
   int colorMode;
   bool splash_light_attempted=false, splash_light_loaded=true;
   bool splash_dark_attempted=false, splash_dark_loaded=true;
@@ -80,6 +86,26 @@ namespace gradient_utils {
 #undef powf
 
 static const u16 kSentinel=0x1234;
+
+// Only the reading page decides when to go on to the other screen.
+static void TestNewLineNeverChangesScreen() {
+  Text text;
+  TextRenderer renderer(&text, 0);
+  for (unsigned char orientation : {0, 1, 2}) {
+    text.orientation=orientation;
+    for (u16 *screen : {text.screenleft, text.screenright}) {
+      text.screen=screen;
+      const int last=text.LogicalHeight() - text.margin.bottom;
+      renderer.pen.x=50;
+      renderer.pen.y=(u16)(last - 16);
+      assert(renderer.PrintNewLine());
+      assert(renderer.pen.x == 12 && renderer.pen.y == last);
+      renderer.pen.x=50;
+      assert(!renderer.PrintNewLine());
+      assert(text.screen == screen && renderer.pen.y == last);
+    }
+  }
+}
 
 static void TestGradientRectAndEndpoints() {
   Text text;
@@ -231,6 +257,7 @@ static void TestHudBackgroundCache() {
 }
 
 int main() {
+  TestNewLineNeverChangesScreen();
   TestAlternatingScreenBackgrounds();
   TestHudBackgroundCache();
   TestGradientRectAndEndpoints();

@@ -158,13 +158,8 @@ public:
     if (!capture_rendered_text) return false;
     pen_x = margin.left;
     const int next_y = pen_y + GetHeight() + linespacing;
-    if (next_y > LogicalHeight() - margin.bottom) {
-      if (screen != screenleft) return false;
-      screen = screenright;
-      pen_y = margin.top + GetHeight();
-    } else {
-      pen_y = next_y;
-    }
+    if (next_y > LogicalHeight() - margin.bottom) return false;
+    pen_y = next_y;
     return true;
   }
   void ClearScreen() {}
