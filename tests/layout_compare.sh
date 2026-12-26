@@ -11,6 +11,10 @@ git -C "$HERE/.." archive "${1:-HEAD}" 2>/dev/null | tar -x -C "$WORK/tree"
 before=$!
 "$HERE/layout_fingerprint.sh" > "$WORK/after"
 wait "$before"
+if grep -h '^tool failed on ' "$WORK/before" "$WORK/after"; then
+  echo "a book could not be laid out: comparison not valid" >&2
+  exit 2
+fi
 echo "pages compared: $(grep -c ' tokens=' "$WORK/after")"
 if cmp -s "$WORK/before" "$WORK/after"; then
   echo "IDENTICAL"

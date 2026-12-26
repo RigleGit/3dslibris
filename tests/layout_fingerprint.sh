@@ -8,8 +8,10 @@ TREE="$(cd "${1:-$HERE/..}" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export LAYOUT_TOOL="$HERE/layout_fingerprint.cpp" LAYOUT_WORK="$WORK"
-export TEST_OUTDIR="$WORK/out"
-mkdir -p "$TEST_OUTDIR"
+# test_build.sh puts binaries under TMPDIR: two trees compared at once must not
+# overwrite each other's tool.
+export TMPDIR="$WORK/tmp" TEST_OUTDIR="$WORK/tmp/3dslibris-tests"
+mkdir -p "$TMPDIR"
 # The real text renderer replaces the stand-in used by the unit tests.
 cp -R "$TREE/tests/stubs" "$WORK/stubs"
 rm -r "$WORK/stubs/ui"
@@ -50,7 +52,7 @@ run_one() {
   local key; key="$(printf '%s' "$1" | tr '/' '_')"
   "$TEST_OUTDIR/layout_fingerprint" "$FONTS" "$cache" "$(dirname "$1")" \
     "$(basename "$1")" > "$LAYOUT_WORK/result.$key" 2> "$LAYOUT_WORK/error.$key" ||
-    echo "$(basename "$1") exit=$?" >> "$LAYOUT_WORK/result.$key"
+    echo "tool failed on $(basename "$1")" >> "$LAYOUT_WORK/result.$key"
 }
 export -f run_one
 xargs -P 6 -I{} bash -c 'run_one "$1"' _ {} < "$LAYOUT_WORK/books"
