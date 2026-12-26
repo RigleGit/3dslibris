@@ -542,6 +542,49 @@ void TestPreformattedTextDoesNotOpenAScreenWithBlankLines() {
   test::ExpectEq("blank lines written before the first text", before, 0);
 }
 
+// A justified line can start inside a superscript (a note mark that wrapped). Its
+// gaps must be worked out at the size the rest of the line is drawn with.
+void TestJustifiedLineStartingInSuperscriptStaysOnScreen() {
+  Text text;
+  text.capture_rendered_text = true;
+  text.SetPixelSize(14);
+  std::vector<u16> top(400 * 400), bottom(400 * 400);
+  text.screentop = top.data();
+  text.screenbottom = bottom.data();
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.ts = &text;
+  parsed.book = &book;
+  parsed.pen.x = text.margin.left;
+  parsed.pen.y = text.margin.top + text.GetHeight();
+  const char *block[] = {"style", "text-align:justify", nullptr};
+  const char *none[] = {nullptr};
+  const std::string before = "word word word word word ";
+  std::string after;
+  for (int i = 0; i < 40; ++i)
+    after += " word";
+  xml::book::start(&parsed, "p", block);
+  xml::book::chardata(&parsed, before.c_str(), (int)before.size());
+  xml::book::start(&parsed, "sup", none);
+  xml::book::chardata(&parsed, "11111111", 8);
+  xml::book::end(&parsed, "sup");
+  xml::book::chardata(&parsed, after.c_str(), (int)after.size());
+  xml::book::end(&parsed, "p");
+  Page *page = book.AppendPage();
+  page->SetBuffer(parsed.buf, parsed.buflen);
+  page->Draw(&text);
+  int widest = 0;
+  for (const Text::RenderedGlyph &g : text.rendered_glyphs)
+    if (g.codepoint > ' ')
+      widest = std::max(widest, g.x + g.width);
+  test::ExpectTrue("text drawn", widest > 0);
+  test::ExpectTrue("no glyph past the right margin",
+                   widest <= text.LogicalWidth() - text.margin.right);
+}
+
 // A block's right margin is kept when its lines are aligned, not only when
 // they are wrapped.
 void TestAlignedTextKeepsTheBlockRightMargin() {
@@ -5566,6 +5609,7 @@ int main(int argc, char **argv) {
   TestPictureStaysOnTheRowItWasPaginated();
   TestPictureWordsAreNeverCutByThePageLimit();
   TestAlignedTextKeepsTheBlockRightMargin();
+  TestJustifiedLineStartingInSuperscriptStaysOnScreen();
   TestDrawnPenFollowsThePaginator();
   TestPreformattedTextDoesNotOpenAScreenWithBlankLines();
   TestAlignedLineCountsItsPictures();

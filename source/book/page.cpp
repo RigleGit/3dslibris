@@ -1000,9 +1000,9 @@ void Page::DrawState::AlignGlyph() {
   if (!ts->linebegan || line_alignment_pending)
     justify_line_active = false;
   const u8 script_size = ts->GetPixelSize();
+  // A line can start inside a script; the rest of it is drawn at text size.
   const bool at_text_size =
-      (superscript || subscript) && script_saved_pixelsize != 0 && book &&
-      book->measure_lines_at_text_size &&
+      (superscript || subscript) && script_saved_pixelsize != 0 &&
       (!ts->linebegan || line_alignment_pending);
   if (at_text_size)
     ts->SetPixelSize(script_saved_pixelsize);

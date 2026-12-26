@@ -254,9 +254,6 @@ public:
   Book(const Book &) = delete;
   Book &operator=(const Book &) = delete;
   format_t format;
-  // Word processor documents: a line that starts in a superscript or subscript
-  // is measured for alignment at the text's size, not the script's.
-  bool measure_lines_at_text_size;
   IStatusReporter *GetStatusReporter();
   Text *GetText();
   Prefs *GetPrefs();

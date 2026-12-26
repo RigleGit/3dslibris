@@ -585,7 +585,6 @@ u8 ParseOdtFile(Book *book, const char *path) {
       (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
   book->ClearChapters();
   book->ClearTocConfidence();
-  book->measure_lines_at_text_size = true;
 
   OdtParseState odt_state;
   odt_state.parsedata = &parsedata;
