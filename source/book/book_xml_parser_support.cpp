@@ -246,6 +246,30 @@ void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len) {
   }
 }
 
+bool AlignPreformatted(parsedata_t *p, const char *style) {
+  using book_xml_css_style_utils::TextAlign;
+  if (!p || !p->ts || !style || p->stacksize == 0)
+    return false;
+  const bool center = !strcmp(style, "text-align: center");
+  if (!center && strcmp(style, "text-align: right"))
+    return false;
+  const TextAlign align = center ? TextAlign::Center : TextAlign::Right;
+  FlushInlineTailAndDeferredStyle(p, p->ts);
+  // Noted on the stack, so that a new page restores it.
+  p->block_text_align_stack[p->stacksize - 1] = true;
+  p->block_text_align_value_stack[p->stacksize - 1] = (u8)align;
+  AppendParagraphAlignMarker(p, align);
+  return true;
+}
+
+void EndPreformattedAlign(parsedata_t *p) {
+  if (!p || !p->ts || p->stacksize == 0)
+    return;
+  FlushInlineTailAndDeferredStyle(p, p->ts);
+  p->block_text_align_stack[p->stacksize - 1] = false;
+  RestoreActiveBlockTextAlignMarker(p);
+}
+
 void BreakFlowLine(parsedata_t *p) {
   if (!p || !p->ts)
     return;

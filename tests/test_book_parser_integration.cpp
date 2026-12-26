@@ -1519,6 +1519,57 @@ void TestDocxParagraphSpacing() {
   test::ExpectGt("spacing 2 is wider", gap[2], gap[1]);
 }
 
+void TestOdtLayout() {
+  TestHyphenationPatterns patterns;
+  const struct { const char *tag, *book, *left, *justify; } cases[] = {
+      {"Q01", "justify", "left", "justify"}, // automatic over common style
+      {"Q02", "left", "left", "justify"},    // its own wins over the parent
+      {"Q03", "center", "center", "center"},
+      {"Q04", "right", "right", "right"},
+      {"Q05", "right", "right", "right"},    // start, right to left
+      {"Q06", "left", "left", "justify"},
+      {"Q07", "justify", "left", "justify"},
+      {"Q09", "justify", "left", "justify"},
+      {"Q10", "justify", "left", "justify"},
+      {"Q12", "justify", "left", "justify"}};
+  for (int mode = 0; mode < 3; ++mode) {
+    LayoutRun run(mode, true, 0);
+    test::ExpectEq("layout ODT opens",
+                   run.d.Run("TEST_ODT_READING_DIR", "layout.odt"), 0);
+    test::ExpectStrEq("ODT language", run.d.book->GetLanguage().c_str(),
+                      "es-ES");
+    for (const auto &c : cases) {
+      // Q10 is interrupted by its note.
+      if (std::string(c.tag) == "Q10")
+        continue;
+      const std::string label =
+          "ODT mode " + std::to_string(mode) + " " + c.tag;
+      test::ExpectStrEq(label.c_str(), run.Alignment(c.tag).c_str(),
+                        mode == 0 ? c.book : mode == 1 ? c.left : c.justify);
+    }
+    test::ExpectEq("ODT nothing past the edge", run.d.past_right_edge, 0);
+    test::ExpectEq("ODT nothing overlaps", run.d.overlaps, 0);
+    const std::string all = run.d.Joined();
+    for (const char *piece : {"Q00 Titulo", "Q08 celda", "nota1",
+                              "Q11 cuerpo de la nota", "uno dos", "tres", "cuatro"})
+      test::ExpectStrContains("ODT text kept", all.c_str(), piece);
+    const std::vector<DrawnDoc::Line> title = run.Paragraph("Q00"),
+                                      cell = run.Paragraph("Q08");
+    test::ExpectTrue("ODT centred heading",
+                     !title.empty() && title[0].left - title[0].margin > 20);
+    test::ExpectTrue("ODT table row stays left",
+                     !cell.empty() && cell[0].left == cell[0].margin);
+    if (mode == 0) {
+      test::ExpectGt("ODT justified text hyphenates", run.Hyphens("Q01"), 0);
+      test::ExpectEq("ODT left text is not hyphenated", run.Hyphens("Q06"), 0);
+    }
+  }
+  LayoutRun none(0, true, 0);
+  test::ExpectEq("ODT without language opens",
+                 none.d.Run("TEST_ODT_READING_DIR", "nolanguage.odt"), 0);
+  test::ExpectEq("ODT no language, no hyphens", none.Hyphens("Q01"), 0);
+}
+
 // Every word of the document must reach a screen, whatever opens it.
 void TestDocxDrawsEveryWord() {
   const struct { const char *name, *title; int images; } docs[] = {
@@ -4310,6 +4361,7 @@ int main(int argc, char **argv) {
       TestDocxHyphenation();
       TestDocxAroundJustified();
       TestDocxParagraphSpacing();
+      TestOdtLayout();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
     else if(std::string(argv[1])=="image-toggle") TestDisableEbookImages();
@@ -4378,6 +4430,7 @@ int main(int argc, char **argv) {
   TestDocxHyphenation();
   TestDocxAroundJustified();
   TestDocxParagraphSpacing();
+  TestOdtLayout();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();
   TestOpenErrorMessages();

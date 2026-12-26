@@ -765,24 +765,6 @@ static const char *DocxAlignStyle(const DocxState *s) {
   }
 }
 
-// Headings stay preformatted, neither justified nor hyphenated, but keep a
-// centred or right alignment. It is noted at the bottom of the stack so that
-// a new page restores it.
-static void DocxHeadingAlign(DocxState *s) {
-  using book_xml_css_style_utils::TextAlign;
-  const char *css = DocxAlignStyle(s);
-  const bool center = !strcmp(css, "text-align: center");
-  if (!center && strcmp(css, "text-align: right"))
-    return;
-  parsedata_t *p = s->parsedata;
-  const TextAlign align = center ? TextAlign::Center : TextAlign::Right;
-  DocxFlush(s);
-  p->block_text_align_stack[0] = true;
-  p->block_text_align_value_stack[0] = (u8)align;
-  book_xml_parser_support::AppendParagraphAlignMarker(p, align);
-  s->heading_aligned = true;
-}
-
 static void DocxBreakLine(DocxState *s) {
   if (s->flow) {
     book_xml_parser_support::BreakFlowLine(s->parsedata);
@@ -977,7 +959,8 @@ static void DocxBeginContent(DocxState *s) {
       s->para_page = s->book->GetPageCount();
     DocxKeepHeadingWithNext(s, level);
     if (level >= 0)
-      DocxHeadingAlign(s);
+      s->heading_aligned =
+          book_xml_parser_support::AlignPreformatted(p, DocxAlignStyle(s));
     // Nested list levels are indented, at most kDocxListIndentMax of them.
     if (s->flow && !s->marker.empty() && s->marker_level > 0) {
       const int levels = s->marker_level < kDocxListIndentMax
@@ -1175,9 +1158,7 @@ static void DocxCloseParagraph(DocxState *s) {
   DocxEmitRaw(s, "\n\n", 2);
   if (s->heading_aligned) {
     s->heading_aligned = false;
-    DocxFlush(s);
-    s->parsedata->block_text_align_stack[0] = false;
-    book_xml_parser_support::RestoreActiveBlockTextAlignMarker(s->parsedata);
+    book_xml_parser_support::EndPreformattedAlign(s->parsedata);
   }
   s->pending_space = false;
 }

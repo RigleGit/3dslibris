@@ -119,6 +119,45 @@ def odt(path, body):
     with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('content.xml', '<office:document-content %s><office:body><office:text>%s'
                          '</office:text></office:body></office:document-content>' % (ODT_NS, body))
+# Alignment, language, tables and notes. Every paragraph starts with "Qnn".
+STYLE_NS = ('xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" '
+            'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" '
+            'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"')
+def odt_style(name, align=None, parent=None, extra=''):
+    return '<style:style style:name="%s" style:family="paragraph"%s><style:paragraph-properties%s%s/></style:style>' % (
+        name, ' style:parent-style-name="%s"' % parent if parent else '',
+        ' fo:text-align="%s"' % align if align else '', extra)
+odt_filler = ('la internacionalizacion de las responsabilidades '
+              'extraordinariamente administrativas desafortunadamente ') * 4
+def odt_p(tag, style=None, inner=None):
+    return '<text:p%s>%s %s</text:p>' % (' text:style-name="%s"' % style if style else '', tag,
+                                         inner or odt_filler)
+def odt_layout(path, body, language=True):
+    with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        lang = ('<style:default-style style:family="paragraph"><style:text-properties '
+                'fo:language="es" fo:country="ES"/></style:default-style>') if language else ''
+        archive.writestr('styles.xml', '<office:document-styles %s %s><office:styles>%s%s%s%s</office:styles>'
+            '<office:automatic-styles>%s</office:automatic-styles></office:document-styles>' % (
+            ODT_NS, STYLE_NS, lang, odt_style('Justificado', 'justify'), odt_style('Centro', 'center'),
+            odt_style('Standard'), odt_style('P1', 'end')))
+        archive.writestr('content.xml', '<office:document-content %s %s><office:automatic-styles>%s%s%s%s%s'
+            '</office:automatic-styles><office:body><office:text>%s</office:text></office:body>'
+            '</office:document-content>' % (ODT_NS, STYLE_NS, odt_style('P1', parent='Justificado'),
+            odt_style('P2', 'left', 'Justificado'), odt_style('P3', parent='Centro'),
+            odt_style('P4', 'end'), odt_style('P5', 'start', extra=' style:writing-mode="rl-tb"'), body))
+odt_body = ''.join([
+    '<text:h text:outline-level="1" text:style-name="Centro">Q00 Titulo</text:h>',
+    odt_p('Q01', 'P1'), odt_p('Q02', 'P2'), odt_p('Q03', 'P3'), odt_p('Q04', 'P4'),
+    odt_p('Q05', 'P5'), odt_p('Q06'), odt_p('Q07', 'Justificado'),
+    '<table:table><table:table-row><table:table-cell><text:p>Q08 celda</text:p></table:table-cell>'
+    '</table:table-row></table:table>',
+    odt_p('Q09', 'P1', '<text:span>negrita</text:span> ' + odt_filler),
+    odt_p('Q10', 'P1', 'nota<text:note><text:note-citation>1</text:note-citation><text:note-body>'
+          '<text:p>Q11 cuerpo de la nota</text:p></text:note-body></text:note> ' + odt_filler),
+    '<text:list><text:list-item>' + odt_p('Q12', 'P1') + '</text:list-item></text:list>',
+    odt_p('Q13', 'P1', 'uno<text:line-break/>dos<text:tab/>tres<text:s text:c="3"/>cuatro')])
+odt_layout(odt_folder / 'layout.odt', odt_body)
+odt_layout(odt_folder / 'nolanguage.odt', odt_body, False)
 # A span that ends inside a word, at every column of the line.
 odt(odt_folder / 'spans.odt', ''.join(
     '<text:p>%s <text:span>quar</text:span>tz and the sentence goes on for a while.</text:p>' % ('a' * n)
