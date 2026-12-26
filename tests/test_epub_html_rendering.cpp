@@ -1243,16 +1243,17 @@ void TestPublisherMarginsAreIndependent() {
         parsedata_t p = MakeParseData(tc, book);
         p.linebegan = true;
         const char *attr[] = {
-            "style", "margin-left:30px;margin-right:24px;margin-top:48px",
+            // Both sides below the publisher cap, a tenth of 240 px.
+            "style", "margin-left:20px;margin-right:16px;margin-top:48px",
             nullptr};
         epub_css_class_map::CssClassMargins elem_css{};
         bool early = false;
         book_xml_block_handler::HandleBlockElementStart(
             &p, &tc.text, "blockquote", attr, elem_css, "", &early);
         ExpectIntEq("publisher left margin follows side setting",
-                    parse_current_block_margin_left(&p), horizontal ? 30 : 0);
+                    parse_current_block_margin_left(&p), horizontal ? 20 : 0);
         ExpectIntEq("publisher right margin follows side setting",
-                    parse_current_block_margin_right(&p), horizontal ? 24 : 0);
+                    parse_current_block_margin_right(&p), horizontal ? 16 : 0);
         ExpectTrue("publisher vertical spacing is independent of sides",
                    (p.pending.blank_lines > 0) == vertical);
       }
@@ -1497,8 +1498,12 @@ std::string ParseToColorText(const char *css, const char *body_html,
 // Page text with every style token (and its argument) dropped, keeping
 // spaces and newlines, so coloured and plain markup can be compared.
 static std::string ParseToPlainSpacing(const char *css, const char *body_html,
-                                       int pixel_size = 0) {
+                                       int pixel_size = 0,
+                                       bool landscape = false) {
+  unsigned char orientation = landscape ? 2 : 0;
   TestCtx tc;
+  tc.text.landscape = landscape;
+  tc.ctx.orientation = &orientation;
   if (pixel_size > 0)
     tc.text.SetPixelSize((u8)pixel_size);
   tc.paragraph_spacing = 0;
@@ -1582,8 +1587,10 @@ void TestSpaceAfterInlineEndTagKept() {
       snprintf(html, sizeof(html),
                "<p class=\"para\">En el siglo <%s>XVIII</%s> hasta mediados</p>",
                tag, tag);
+      // Landscape: at the larger sizes "hasta" wraps in the portrait column,
+      // and the line start tokens would sit between the two words.
       const std::string out =
-          VisibleOnly(ParseToPlainSpacing(css, html, px));
+          VisibleOnly(ParseToPlainSpacing(css, html, px, true));
       if (out.find("XVIII hasta") == std::string::npos)
         printf("  px=%d <%s> got [%s]\n", px, tag, out.c_str());
       ExpectTrue("inline-end-space: space kept after end tag",

@@ -10,7 +10,9 @@
 #include <string>
 #include <vector>
 #include "3ds/types.h"
+#include "shared/text_screen_geometry.h"
 #include "shared/text_token_constants.h"
+#include "ui/screen_constants.h"
 
 class IStatusReporter;
 typedef struct FT_FaceRec_ *FT_Face;
@@ -51,8 +53,9 @@ public:
         offscreen(nullptr), linespacing(1), linebegan(false), bold(false),
         italic(false), screentop_dirty(true), screenbottom_dirty(true) {
     bgcolor.r = 15; bgcolor.g = 15; bgcolor.b = 15;
-    margin.left = 12; margin.right = 12; margin.top = 10; margin.bottom = 36;
-    display.width = 400; display.height = 240;
+    margin.left = MARGINLEFT; margin.right = MARGINRIGHT;
+    margin.top = MARGINTOP; margin.bottom = MARGINBOTTOM;
+    display.width = PAGE_WIDTH; display.height = PAGE_HEIGHT;
   }
   ~Text() {}
 
@@ -116,27 +119,30 @@ public:
     if (capture_rendered_text) { pen_x = x; pen_y = y; }
   }
 
-  // Geometry. The stub keeps display.* configurable per test, so the buffer
-  // stride and logical width mirror it instead of the real fixed constants.
+  // Geometry, as the real Text: portrait is 240 wide, landscape 400 or 320.
+  // Tests may narrow or widen the portrait column through display.width;
+  // display.height is only the buffer stride.
   bool IsWideTopScreenActive() const { return false; }
   bool IsWideTopScreenCapable() { return false; }
   bool SetTopScreenWideMode(bool) { return true; }
   u16 *BeginWideTopBlit(int, int, int, int) { return nullptr; }
-  u8 GetOrientation() const { return landscape ? 2 : 0; }
+  u8 GetOrientation() const {
+    return landscape ? orientation_utils::ORIENT_LANDSCAPE
+                     : orientation_utils::ORIENT_TURNED_LEFT;
+  }
   int BufferStride() const { return display.height; }
+  text_screen_geometry::ScreenGeometry GeometryFor(bool is_left_buffer) const {
+    return text_screen_geometry::ResolveTextScreenGeometry(GetOrientation(),
+                                                           is_left_buffer);
+  }
   int LogicalWidthFor(bool is_left_buffer) const {
-    return capture_rendered_text && landscape
-        ? (is_left_buffer ? 400 : 320) : display.width;
+    return landscape ? GeometryFor(is_left_buffer).width : display.width;
   }
   int LogicalHeightFor(bool is_left_buffer) const {
-    if (capture_rendered_text && landscape) return 240;
-    return is_left_buffer ? 400 : 320;
+    return GeometryFor(is_left_buffer).height;
   }
   int LogicalWidth() const { return LogicalWidthFor(screen == screentop); }
-  int LogicalHeight() const {
-    return capture_rendered_text ? LogicalHeightFor(screen == screentop)
-                                 : display.height;
-  }
+  int LogicalHeight() const { return LogicalHeightFor(screen == screentop); }
 
   // Screen management
   u16 *GetScreen() { return screen; }

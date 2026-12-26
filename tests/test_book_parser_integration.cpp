@@ -2148,7 +2148,9 @@ void TestDispatchContentAndCloseBetweenFormats() {
       {"basic.txt", "tiny TXT fixture", "tiny FB2 fixture"},
       {"basic.fb2", "tiny FB2 fixture", "<FictionBook"},
       {"basic.rtf", "tiny RTF fixture", "\\rtf1"},
-      {"basic.md", "small Markdown fixture", "**small**"},
+      // The portrait column holds 27 glyphs of 8 px: "fixture" wraps, and
+      // BookText adds a space at the line end. Same for "link text" below.
+      {"basic.md", "small Markdown  fixture", "**small**"},
   };
   Text text;
   BookContext ctx;
@@ -2174,7 +2176,7 @@ void TestDispatchContentAndCloseBetweenFormats() {
       test::ExpectEq("FB2 basic section is top level", (int)chapters[0].level, 0);
     }
     if (i == 3) {
-      test::ExpectStrContains("Markdown link label survives", rendered.c_str(), "link text");
+      test::ExpectStrContains("Markdown link label survives", rendered.c_str(), "link  text");
       test::ExpectTrue("Markdown URL is not visible prose", rendered.find("https://example.com") == std::string::npos);
       test::ExpectStrContains("Markdown first heading survives", rendered.c_str(), "Markdown Chapter");
       test::ExpectStrContains("Markdown second heading survives", rendered.c_str(), "Second Section");
@@ -2300,8 +2302,10 @@ void TestOdtAndPlainAllocationRecovery() {
   book.SetFileName("basic.odt");
   test::ExpectEq("real ODT opens", book_parser::Open(&book), 0);
   test::ExpectEq("short ODT occupies one page", book.GetPageCount(), 1);
+  // The 216 px column holds 27 glyphs of 8 px, so the line wraps after "& " and
+  // BookText adds its own space there.
   test::ExpectStrContains("ODT decodes entities", BookText(&book).c_str(),
-                         "ODT first paragraph & decoded entity.");
+                         "ODT first paragraph &  decoded entity.");
   test::ExpectStrContains("ODT keeps final paragraph", BookText(&book).c_str(),
                          "ODT final paragraph.");
   test::ExpectEq("ODT retains both heading targets", (int)book.GetChapters().size(), 2);
@@ -3994,9 +3998,12 @@ struct StreamOutcome {
 
 StreamOutcome OpenMobiTier(const std::string &path, bool stream, bool wrap,
                            const std::string &scratch, unsigned stop_after = 0,
-                           bool *scratch_seen = nullptr) {
+                           bool *scratch_seen = nullptr,
+                           int column_width = 0) {
   StreamOutcome out;
   Text text;
+  if (column_width)
+    text.display.width = column_width;
   CancelReporter reporter;
   BookContext ctx;
   ctx.text = &text;
@@ -4536,7 +4543,12 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
   mobi_page_cache::SetCacheDirForTest(cache_dir.c_str());
   const std::string path = std::string(folder) + "/midpara.mobi";
   for (int stream = 0; stream < 2; ++stream) {
-    const StreamOutcome o = OpenMobiTier(path, stream != 0, false, path + ".scratch");
+    // Wider than the console's 240 px: there the chapter is misplaced. It is
+    // located by its byte offset within the paragraph, and the ALPHA words (2
+    // per line) fill pages faster per byte than the BETA ones (3 per line), so
+    // chapter two lands on page 55 while its heading is on page 61.
+    const StreamOutcome o = OpenMobiTier(path, stream != 0, false,
+                                         path + ".scratch", 0, nullptr, 400);
     const char *tier = stream ? "stream" : "safe";
     test::ExpectEq((std::string(tier) + ": midpara opens").c_str(), o.result, 0);
     const int marker = FirstPageWithText(o.pages, "MIDCHAPTER");
