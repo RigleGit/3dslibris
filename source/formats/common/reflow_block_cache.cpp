@@ -26,13 +26,17 @@ namespace {
 uint32_t Magic(Format f) {
   return f == Mobi ? 0x4d504347U : f == Fb2 ? 0x46504347U : 0x45504347U;
 }
+} // namespace
 unsigned Version(Format f) {
   // Old legacy and indexed layouts must both rebuild after the font fix.
   // MOBI 30: chapters inside multi-page paragraphs resolve to their own page.
   // MOBI 31: pages carry inline link tokens and the link targets are stored.
   // MOBI 32: images whose id looked like a newline or blank are no longer lost.
-  return f == Mobi ? 32 : f == Fb2 ? 4 : 30;
+  // EPUB 31, FB2 5: list items, mixed-direction lines and forced alignment
+  // across pages are laid out differently.
+  return f == Mobi ? 32 : f == Fb2 ? 5 : 31;
 }
+namespace {
 struct Resource {
   std::string id;
   uint64_t offset;

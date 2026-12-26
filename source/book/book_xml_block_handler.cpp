@@ -582,6 +582,10 @@ bool HandleBlockElementStart(
         book_xml_list_utils::HasSuppressedListMarkerContext(p) ||
         book_xml_list_utils::ParseListMarkerHiddenCssClass(p, attr);
     if (active_list == TAG_UL || active_list == TAG_OL) {
+      // The previous item leaves its line break queued; emit it before the
+      // marker, or the marker lands on that item's line.
+      if (p->linebegan)
+        book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(p, "li");
       if (p->linebegan && p->buflen > 0 && p->buf[p->buflen - 1] != '\n')
         book_xml_screen_advance::Linefeed(p);
       // Prevent orphan markers: if the marker's line is the last usable line

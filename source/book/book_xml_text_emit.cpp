@@ -1,4 +1,5 @@
 #include "book/book_xml_text_emit.h"
+#include "book/book.h"
 #include "book/book_xml_justify_plan.h"
 
 #include "shared/debug_log.h"
@@ -7,6 +8,7 @@
 #include "utf8proc.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 
 #ifndef SCREEN_ADVANCE_TRACE
@@ -587,6 +589,20 @@ int CountFlowedLines(const parsedata_t *p,
   return lines;
 }
 
+static bool BookLanguageIsRtl(const parsedata_t *p) {
+  if (!p || !p->book)
+    return false;
+  const std::string &lang = p->book->GetLanguage();
+  if (lang.size() < 2 || (lang.size() > 2 && lang[2] != '-' && lang[2] != '_'))
+    return false;
+  static const char *const kRtl[] = {"ar", "he", "iw", "fa", "ur", "yi"};
+  const char code[3] = {(char)(lang[0] | 0x20), (char)(lang[1] | 0x20), 0};
+  for (size_t i = 0; i < sizeof(kRtl) / sizeof(kRtl[0]); ++i)
+    if (!strcmp(code, kRtl[i]))
+      return true;
+  return false;
+}
+
 void EmitFlowedShapedText(
     parsedata_t *p, const char *txt,
     const std::vector<text_layout_utils::ShapedGlyph> &run, bool has_rtl,
@@ -596,12 +612,14 @@ void EmitFlowedShapedText(
   if (!p || !txt)
     return;
 
-  if (has_rtl) {
-    if (DetectParagraphRTL(run))
-      parse_append_page_byte(p, TEXT_PARAGRAPH_RTL);
-    else
-      parse_append_page_byte(p, TEXT_PARAGRAPH_LTR);
-  }
+  // A left-to-right paragraph that only quotes an RTL word stays on the left.
+  // Books in an RTL language keep their paragraphs on the right even when one
+  // starts with a Latin word.
+  const bool rtl_paragraph =
+      has_rtl && (DetectParagraphRTL(run) || BookLanguageIsRtl(p));
+  if (has_rtl)
+    parse_append_page_byte(p, rtl_paragraph ? TEXT_PARAGRAPH_RTL
+                                            : TEXT_PARAGRAPH_LTR);
 
   LineLimits limits = ResolveLineLimits(p, metrics);
   // Plans preserve the greedy line count, so the existing widow simulation
@@ -632,7 +650,7 @@ void EmitFlowedShapedText(
       continue;
     }
     if (has_rtl) {
-      if (p->linebegan && p->pen.x > metrics.margin_left) {
+      if (rtl_paragraph && p->linebegan && p->pen.x > metrics.margin_left) {
         // Save pre-wrap pen.y: overflow check must use it (matches renderer).
         const int pen_y_before = p->pen.y;
         parse_append_page_byte(p, '\n');
@@ -648,9 +666,16 @@ void EmitFlowedShapedText(
       if (p->in_paragraph)
         p->paragraph_has_content = true;
 
+      const size_t space_begin = unit_index;
       while (unit_index < run.size() && run[unit_index].text.whitespace &&
              run[unit_index].text.breakable_space) {
         unit_index++;
+      }
+      // Left-to-right text continues the line that is already open.
+      if (!rtl_paragraph && unit_index > space_begin && p->linebegan &&
+          !ParsedBufferEndsWithWhitespace(p)) {
+        parse_append_page_byte(p, ' ');
+        p->pen.x += metrics.spaceadvance;
       }
       if (unit_index >= run.size() || run[unit_index].text.codepoint == '\n')
         continue;
@@ -666,6 +691,11 @@ void EmitFlowedShapedText(
       size_t line_end = unit_index;
       int line_px = 0;
       size_t scan = unit_index;
+      const int line_room =
+          rtl_paragraph
+              ? limits.max_line_width
+              : std::max(1, std::min(limits.max_line_width,
+                                     limits.right_edge - (int)p->pen.x));
 
       while (scan < run.size()) {
         const uint32_t scp = run[scan].text.codepoint;
@@ -695,7 +725,11 @@ void EmitFlowedShapedText(
                                                                     space_start,
                                                                     scan)
                            : 0;
-        if (line_px > 0 && line_px + space_px + word_px > limits.max_line_width)
+        if (line_px > 0 && line_px + space_px + word_px > line_room)
+          break;
+        // Not even the first word fits after the text already on this line.
+        if (line_px == 0 && !rtl_paragraph && p->linebegan &&
+            word_px > line_room)
           break;
 
         line_px += space_px + word_px;
@@ -707,21 +741,43 @@ void EmitFlowedShapedText(
              run[line_end - 1].text.breakable_space) {
         line_end--;
       }
+      if (line_end <= line_start && !rtl_paragraph && p->linebegan) {
+        const int pen_y_before = p->pen.y;
+        parse_append_page_byte(p, '\n');
+        p->pen.x = metrics.margin_left;
+        p->linebegan = false;
+        AdvancePageIfNeeded(p, metrics.lineheight, advance_page_on_overflow,
+                            advance_ctx);
+        if (p->pen.y == pen_y_before)
+          p->pen.y += (metrics.lineheight + metrics.linespacing);
+        continue;
+      }
       if (line_end <= line_start)
         line_end = line_start + 1;
 
-      parse_append_page_byte(p, TEXT_RTL_LINE_PX);
-      parse_append_page_byte(p, (u32)line_px);
+      if (rtl_paragraph) {
+        parse_append_page_byte(p, TEXT_RTL_LINE_PX);
+        parse_append_page_byte(p, (u32)line_px);
+      } else {
+        AlignFreshLineToEffectiveLeftMargin(p, metrics);
+        EmitFreshLineStartX(p, metrics);
+      }
       EmitBidiSegment(p, run, line_start, line_end, bidi_runs,
                       !metrics.text_already_transformed);
       p->linebegan = true;
       p->current_screen_has_drawable_content = true;
-      p->pen.x = metrics.margin_left + (u16)line_px;
+      p->pen.x = (rtl_paragraph ? metrics.margin_left : (int)p->pen.x) +
+                 (u16)line_px;
 
       unit_index = line_end;
       while (unit_index < run.size() && run[unit_index].text.whitespace &&
              run[unit_index].text.breakable_space) {
         unit_index++;
+      }
+      if (!rtl_paragraph && unit_index > line_end && unit_index >= run.size()) {
+        // Keep the space before whatever inline text follows.
+        parse_append_page_byte(p, ' ');
+        p->pen.x += metrics.spaceadvance;
       }
 
       if (unit_index < run.size() && run[unit_index].text.codepoint != '\n') {

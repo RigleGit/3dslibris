@@ -130,6 +130,7 @@ bool parse_page_buffer_overflowed(const parsedata_t *data) {
 
 void parse_init(parsedata_t *data) {
   data->stacksize = 0;
+  data->stack_overflow = 0;
   data->pos = 0;
   data->reporter = NULL;
   data->ts = NULL;
@@ -329,10 +330,16 @@ void parse_push(parsedata_t *data, context_t context) {
     data->block_margin_left_stack[idx] = data->block_margin_left;
     data->block_margin_right_stack[idx] = data->block_margin_right;
     data->stacksize++;
+  } else {
+    data->stack_overflow++;
   }
 }
 
 context_t parse_pop(parsedata_t *data) {
+  if (data->stack_overflow) {
+    data->stack_overflow--;
+    return TAG_NONE;
+  }
   if (data->stacksize) {
     data->stacksize--;
     const u8 idx = data->stacksize;

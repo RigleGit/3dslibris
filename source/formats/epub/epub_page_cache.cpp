@@ -315,7 +315,8 @@ LoadSession::Result LoadSession::Begin(Book *book, const std::string &path) {
   uint32_t magic = 0;
   uint16_t version = 0;
   if (fread(&magic, 1, 4, s.fp) == 4 && fread(&version, 1, 2, s.fp) == 2 &&
-      magic == kEpubPageCacheMagic && version == 30) {
+      magic == kEpubPageCacheMagic &&
+      version == reflow_block_cache::Version(reflow_block_cache::Epub)) {
     fclose(s.fp);
     s.fp = NULL;
     s.block_reader = new (std::nothrow) reflow_block_cache::Reader;

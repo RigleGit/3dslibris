@@ -8,6 +8,7 @@
 #include "book/book_xml_text_emit.h"
 #include "book/page.h"
 #include "book_inline_image_stub_test_api.h"
+#include "formats/common/page_text_extract_utils.h"
 #include "formats/common/xml_parse_utils.h"
 #include "reader/footnote_utils.h"
 #include "parse.h"
@@ -2313,7 +2314,217 @@ void TestFootnoteReferenceMarkedAndExtracted() {
              note == "1. The note text, with styling inside.");
 }
 
+// Parses and draws a document the way the reader does.
+struct DrawnHtml {
+  TestCtx tc;
+  u16 left, right;
+  int pages;
+  DrawnHtml() : left(0), right(0), pages(0) {
+    tc.paragraph_spacing = 0;
+    tc.text.capture_rendered_text = true;
+    tc.text.screenleft = &left;
+    tc.text.screenright = &right;
+  }
+  void Run(const char *css, const std::string &body) {
+    Book book(tc.ctx);
+    parsedata_t p = MakeParseData(tc, book);
+    p.pen.y = tc.text.margin.top + tc.text.GetHeight();
+    p.base_font_size_px = (u8)tc.text.GetHeight();
+    p.coalesce_text_segments = true;
+    epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+    const std::string html = "<html><body>" + body + "</body></html>";
+    ExpectTrue("drawn html parses",
+               xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p)).ok);
+    pages = book.GetPageCount();
+    for (int i = 0; i < pages; i++) {
+      tc.text.screen = tc.text.screenleft;
+      book.GetPage(i)->Draw(&tc.text);
+    }
+  }
+  const Text::RenderedGlyph *Find(u32 codepoint) const {
+    for (size_t i = 0; i < tc.text.rendered_glyphs.size(); i++)
+      if (tc.text.rendered_glyphs[i].codepoint == codepoint)
+        return &tc.text.rendered_glyphs[i];
+    return nullptr;
+  }
+};
+
+// A paragraph justified only by the reader's setting stays justified when it
+// continues on the next page.
+void TestForcedJustifySurvivesPageBreak() {
+  std::string text;
+  for (int i = 0; i < 40; ++i)
+    text += LongText();
+  for (int mode = 1; mode <= 2; ++mode) {
+    TestCtx tc;
+    tc.paragraph_spacing = 0;
+    tc.text_align_mode = mode;
+    Book book(tc.ctx);
+    parsedata_t p = MakeParseData(tc, book);
+    const char *css = mode == 1 ? "p { text-align: justify; }" : "";
+    epub_css_class_map::ParseCssIntoClassMap(css, strlen(css), &p.css_class_map);
+    xml_parse_utils::ParseXmlString(
+        "<html><body><p>" + text + "</p></body></html>", MakeXmlOpts(&p));
+    ExpectTrue("long paragraph spans pages", book.GetPageCount() >= 3);
+    const u32 wanted = mode == 1 ? TEXT_PARAGRAPH_LEFT : TEXT_PARAGRAPH_JUSTIFY;
+    const u32 unwanted = mode == 1 ? TEXT_PARAGRAPH_JUSTIFY : TEXT_PARAGRAPH_LEFT;
+    for (int i = 1; i < book.GetPageCount(); ++i) {
+      const u32 *b = book.GetPage(i)->GetBuffer();
+      const int n = book.GetPage(i)->GetLength();
+      ExpectTrue("continued page restores the reader's alignment",
+                 BufContains(b, n, wanted));
+      ExpectFalse("continued page does not fall back to the book's alignment",
+                  BufContains(b, n, unwanted));
+    }
+  }
+}
+
+// One Hebrew word inside an English paragraph must not push it to the right.
+void TestLtrParagraphWithRtlWordStaysLeft() {
+  DrawnHtml d;
+  d.Run("", "<p>Qx \xD7\xA9\xD7\x9C z</p>");
+  const Text::RenderedGlyph *q = d.Find('Q'), *z = d.Find('z');
+  ExpectTrue("mixed paragraph is drawn", q && z);
+  ExpectIntEq("mixed LTR paragraph starts at the left margin", q->x,
+              d.tc.text.margin.left);
+  ExpectIntEq("mixed LTR paragraph keeps one line", z->y, q->y);
+  ExpectTrue("mixed LTR paragraph reads left to right", z->x > q->x);
+
+  // Text before and after the fragment that holds the word stays on its line.
+  DrawnHtml inl;
+  inl.Run("", "<p><b>Q</b> a \xD7\xA9\xD7\x9C b <b>z</b></p>");
+  q = inl.Find('Q');
+  z = inl.Find('z');
+  const Text::RenderedGlyph *a = inl.Find('a'), *b = inl.Find('b');
+  ExpectTrue("inline mixed paragraph is drawn", q && z && a && b);
+  const int adv = inl.tc.text.GetAdvance('A');
+  ExpectIntEq("inline mixed text continues the line", a->y, q->y);
+  ExpectIntEq("inline mixed text keeps the space before", a->x, q->x + 2 * adv);
+  ExpectIntEq("inline mixed text keeps the space after", z->x, b->x + 2 * adv);
+
+  // Hebrew-first paragraphs keep their right alignment.
+  DrawnHtml rtl;
+  rtl.Run("", "<p>\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D</p>");
+  ExpectTrue("Hebrew paragraph is drawn", !rtl.tc.text.rendered_glyphs.empty());
+  const Text::RenderedGlyph &last = rtl.tc.text.rendered_glyphs.back();
+  ExpectIntEq("Hebrew paragraph ends at the right margin", last.x + adv,
+              rtl.tc.text.LogicalWidthFor(true) - rtl.tc.text.margin.right);
+}
+
+// Long mixed paragraphs wrap inside the margins and lose no word.
+void TestLongLtrParagraphWithRtlWordsWraps() {
+  DrawnHtml d;
+  std::string body = "<p>", expected;
+  for (int i = 0; i < 300; i++) {
+    char word[16];
+    snprintf(word, sizeof(word), "w%03d", i);
+    body += word;
+    expected += word;
+    body += i % 7 == 0 ? " \xD7\xA9\xD7\x9C " : " ";
+  }
+  d.Run("", body + "</p>");
+  ExpectTrue("long mixed paragraph draws every word in order",
+             d.tc.text.rendered_ascii == expected);
+  ExpectIntEq("long mixed paragraph is not clipped", d.tc.text.clipped_glyphs, 0);
+}
+
+// Minified lists have no whitespace between items.
+void TestMinifiedListItemsStartTheirOwnLine() {
+  DrawnHtml d;
+  d.Run("", "<ul><li>a</li><li>b</li></ul>");
+  const Text::RenderedGlyph *a = d.Find('a'), *b = d.Find('b');
+  ExpectTrue("minified list is drawn", a && b);
+  ExpectTrue("second minified item starts its own line", b->y > a->y);
+  ExpectIntEq("minified items line up", b->x, a->x);
+  int bullets_on_b = 0;
+  for (const Text::RenderedGlyph &g : d.tc.text.rendered_glyphs)
+    bullets_on_b += g.codepoint == 0x2022 && g.y == b->y;
+  ExpectIntEq("the marker sits beside its item", bullets_on_b, 1);
+
+  DrawnHtml spaced;
+  spaced.Run("", "<ul>\n<li>a</li>\n<li>b</li>\n</ul>");
+  ExpectIntEq("whitespace between items does not change the layout",
+              spaced.Find('b')->y, b->y);
+}
+
+// A rule on the last line of the first screen moves drawing to the second one;
+// nothing after it may be lost or drawn on the wrong side.
+void TestHrOnLastLineOfFirstScreen() {
+  for (int size = 10; size <= 18; size += 2) {
+    for (int before = 1; before < 32; before++) {
+      DrawnHtml d;
+      d.tc.text.SetPixelSize((u8)size);
+      std::string body, expected;
+      for (int i = 0; i < before + 60; i++) {
+        char word[16];
+        snprintf(word, sizeof(word), "w%03d", i);
+        body += std::string("<p>") + word + "</p>";
+        expected += word;
+        if (i == before)
+          body += "<hr/>";
+      }
+      d.Run("", body);
+      ExpectTrue("rule near the screen edge loses no text",
+                 d.tc.text.rendered_ascii == expected);
+      ExpectIntEq("rule near the screen edge clips nothing",
+                  d.tc.text.clipped_glyphs, 0);
+    }
+  }
+}
+
+// Elements nested deeper than the context stack must not unbalance it.
+void TestDeepNestingKeepsOuterContext() {
+  parsedata_t p{};
+  parse_init(&p);
+  parse_push(&p, TAG_BODY);
+  parse_push(&p, TAG_P);
+  for (int i = 0; i < 40; i++)
+    parse_push(&p, TAG_DIV);
+  for (int i = 0; i < 40; i++)
+    parse_pop(&p);
+  ExpectTrue("outer paragraph survives deep nesting", parse_in(&p, TAG_P));
+  ExpectIntEq("only the outer elements remain", p.stacksize, 2);
+}
+
+// Tokens with arguments must never leak into text read from a page.
+void TestPageTextReadersSkipTokenArguments() {
+  TestCtx tc;
+  Book book(tc.ctx);
+  const u32 args[] = {
+      'a', TEXT_LINK_START, 'X', 'b', TEXT_LINK_END, 'c',
+      TEXT_IMAGE_AUTHOR_WIDTH, 'X', 'd', TEXT_HR_BOUNDS, 'X', 'X', 'e',
+      TEXT_LINE_START_X, 'X', 'f', TEXT_COLOR, 'X', 'g', TEXT_BG_COLOR, 'X',
+      TEXT_PARAGRAPH_CENTER, 'h', TEXT_PARAGRAPH_JUSTIFY, 'i', TEXT_SCREEN_BREAK,
+      'j', TEXT_IMAGE_ALIGN, 'X', TEXT_RTL_LINE_PX, 'X', 'k'};
+  Page page(&book);
+  page.SetBuffer(args, sizeof(args) / sizeof(args[0]));
+  const std::vector<std::string> lines =
+      page_text_extract_utils::ExtractTextLinesFromPage(&page);
+  ExpectTrue("page lines contain only the text",
+             lines.size() == 1 && lines[0] == "abcdefghijk");
+  ExpectTrue("page preview contains only the text",
+             page_text_extract_utils::ExtractPreviewText(&page, 100) ==
+                 "abcdefghijk");
+
+  // Letters whose low byte equals a heading marker are still letters.
+  const u32 cyrillic[] = {0x410, 0x411, 'x'};
+  Page russian(&book);
+  russian.SetBuffer(cyrillic, 3);
+  const std::vector<std::string> russian_lines =
+      page_text_extract_utils::ExtractTextLinesFromPage(&russian);
+  ExpectTrue("Cyrillic capitals are kept in page lines",
+             russian_lines.size() == 1 &&
+                 russian_lines[0] == "\xD0\x90\xD0\x91x");
+}
+
 int main() {
+  TestPageTextReadersSkipTokenArguments();
+  TestDeepNestingKeepsOuterContext();
+  TestForcedJustifySurvivesPageBreak();
+  TestLtrParagraphWithRtlWordStaysLeft();
+  TestLongLtrParagraphWithRtlWordsWraps();
+  TestMinifiedListItemsStartTheirOwnLine();
+  TestHrOnLastLineOfFirstScreen();
   TestNestedPublisherMarginsAreCapped();
   TestJustifiedLineWithLargeSlackReachesRightEdge();
   TestCompleteJustifiedParagraphBalancesWordGaps();

@@ -70,6 +70,7 @@ typedef bool (*parse_page_flush_fn)(parsedata_t *data, void *ctx);
 struct parsedata_t {
 	context_t stack[32];
 	u8 stacksize;
+	u32 stack_overflow; //! Open elements that did not fit in the stack.
 	class IStatusReporter *reporter;
 	class Text *ts;  //! Text renderer.
 	class Book *book;

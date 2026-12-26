@@ -58,7 +58,23 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
   bool have_align = false;
   bool in_alignable_block = false;
 
-  if (parse_in(p, TAG_P)) {
+  // The alignment recorded when the block started already includes the
+  // reader's text alignment setting; the book's CSS alone does not.
+  for (int i = (int)p->stacksize - 1; i >= 0 && !have_align; --i) {
+    if (p->block_text_align_stack[i]) {
+      have_align = in_alignable_block = true;
+      align = (book_xml_css_style_utils::TextAlign)
+                  p->block_text_align_value_stack[i];
+    }
+    const context_t tag = p->stack[i];
+    if (tag == TAG_P || tag == TAG_H1 || tag == TAG_H2 || tag == TAG_H3 ||
+        tag == TAG_H4 || tag == TAG_H5 || tag == TAG_H6)
+      break;
+  }
+
+  if (have_align) {
+    // Resolved above.
+  } else if (parse_in(p, TAG_P)) {
     in_alignable_block = true;
     have_align = book_xml_css_style_utils::TryParseTextAlign(
         p->last_p_style.c_str(), &align);

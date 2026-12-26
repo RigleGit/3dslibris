@@ -5,6 +5,8 @@
 class Book;
 namespace reflow_block_cache {
 enum Format { Epub, Mobi, Fb2 };
+// Version written in the header of an indexed page cache.
+unsigned Version(Format format);
 enum Prefetch : int { PrefetchNone, PrefetchWorking, PrefetchReady };
 enum Result : int {
   Pending,

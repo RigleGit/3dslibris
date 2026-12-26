@@ -1113,7 +1113,8 @@ bool Preparation::Begin(Book *book, const std::string &source,
     fread(&magic, 1, 4, fp);
     fread(&version, 1, 2, fp);
     s.legacy = magic == 0x45504347U && version == 29;
-    indexed = magic == 0x45504347U && version == 30;
+    indexed = magic == 0x45504347U &&
+              version == reflow_block_cache::Version(reflow_block_cache::Epub);
     fclose(fp);
   }
   if (indexed && residency_budget) {
