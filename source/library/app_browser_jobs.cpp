@@ -444,9 +444,11 @@ void LibraryController::ProcessJobs(u32 budget_ms) {
         const auto prepared=library_cover::Prepare(book,path,app_.IsNew3dsDevice(),is_selected_book);
         rc=prepared.code;
         if(prepared.status==library_cover::Status::LowMemory) {
-          ++book->coverAttempts;
+          // Nothing was tried, so this does not count as an attempt. Only Old
+          // 3DS checks the headroom, and there the retries are spaced out.
           const auto delay=browser_warmup_utils::CoverRetryDelayMs(app_.IsNew3dsDevice(),is_selected_book,4,false);
-          if(delay && book->coverAttempts<kCoverMaxAttempts) book->coverRetryAfterMs=osGetTime()+delay;
+          if(delay) book->coverRetryAfterMs=osGetTime()+delay;
+          else ++book->coverAttempts;
           continue;
         }
         if(prepared.status==library_cover::Status::Cached) {

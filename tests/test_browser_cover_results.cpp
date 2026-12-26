@@ -217,6 +217,46 @@ static void TestEmbeddedCoverResults(const std::string &root) {
   puts("PASS: embedded cover outcomes, cancellation, PDF permanent failures and cache-save failure");
 }
 
+// Running low on memory says nothing about the cover: keep trying, spaced out,
+// until there is room.
+static void TestLowMemoryKeepsRetrying(const std::string &root) {
+  {
+    App app;
+    Book *book = new Book(BookContext());
+    app.books.push_back(book);
+    app.selected = book;
+    book->foldername = root;
+    book->filename = "outcome.epub";
+    book->format = FORMAT_EPUB;
+    book->metadataIndexTried = true;
+    book->coverImagePath = "embedded.png";
+    book->coverAttempts = 0;
+    now_ms = 10000;
+    free_bytes = 0;
+    extraction_rc = 0;
+    extraction_pixels = true;
+    extraction_calls = cover_saves = 0;
+    expected_extraction_book = book;
+    expected_extraction_path = root + "/outcome.epub";
+    LibraryController controller(app);
+    for (int i = 0; i < 6; ++i) {
+      controller.EnqueueJob(APP_JOB_EXTRACT_COVER, book);
+      controller.ProcessJobs(3);
+      Expect(book->coverRetryAfterMs > now_ms, "low memory waits before retrying");
+      now_ms += 10000;
+    }
+    Expect(extraction_calls == 0 && book->coverAttempts == 0,
+           "low memory does not use up the cover attempts");
+    free_bytes = 32u * 1024u * 1024u;
+    controller.EnqueueJob(APP_JOB_EXTRACT_COVER, book);
+    controller.ProcessJobs(3);
+    Expect(extraction_calls == 1 && book->coverPixels,
+           "the cover is extracted once memory is available");
+  }
+  expected_extraction_book = nullptr;
+  puts("PASS: low memory cover retries");
+}
+
 static void TestCoverlessAdmission() {
   Book book{BookContext()};
   book.format=FORMAT_XHTML; book.filename="notes.txt";
@@ -303,5 +343,6 @@ static void TestAbsentMarker() {
 int main() {
   TestEmbeddedCoverResults("/test/library");
   TestAbsentMarker();
+  TestLowMemoryKeepsRetrying("/test/library");
   TestCoverlessAdmission();
 }
