@@ -4,6 +4,8 @@
 
 #include "formats/mobi/mobi_markup_extract.h"
 
+#include "formats/mobi/mobi_image_token.h"
+
 #include <algorithm>
 #include <ctype.h>
 #include <stdio.h>
@@ -601,12 +603,15 @@ std::string ExtractToText(
           flush_block_text();
           u16 image_id =
               book->RegisterInlineImage(mobi_inline_image_path(recindex));
+          unsigned char id_hi, id_lo;
+          if (!mobi_image_token::Encode(image_id, &id_hi, &id_lo))
+            continue;
           size_t marker_offset = out.size();
           out.push_back((char)(at_paragraph_start ? TEXT_IMAGE_LEADING_PARAGRAPH
                                                   : TEXT_IMAGE_CONTEXT_DEFAULT));
           out.push_back((char)TEXT_IMAGE);
-          out.push_back((char)((image_id >> 8) & 0xFF));
-          out.push_back((char)(image_id & 0xFF));
+          out.push_back((char)id_hi);
+          out.push_back((char)id_lo);
           AppendImageToMobiMarkupBlock(&current_block, image_id, marker_offset);
           at_paragraph_start = false;
         }

@@ -1,3 +1,4 @@
+#include "formats/mobi/mobi_image_token.h"
 #include "formats/mobi/mobi_link_token.h"
 #include "formats/mobi/mobi_safe_markup_extract.h"
 #include "shared/text_token_constants.h"
@@ -72,8 +73,8 @@ void TestInlineImagesBecomeTokens() {
   const size_t token_pos = actual.find((char)TEXT_IMAGE_LEADING_PARAGRAPH);
   if (token_pos == std::string::npos || token_pos + 3 >= actual.size() ||
       (unsigned char)actual[token_pos + 1] != TEXT_IMAGE ||
-      (unsigned char)actual[token_pos + 2] != 0 ||
-      (unsigned char)actual[token_pos + 3] != 0) {
+      mobi_image_token::Decode((unsigned char)actual[token_pos + 2],
+                               (unsigned char)actual[token_pos + 3]) != 0) {
     Fail("inline image token sequence mismatch");
   }
 }

@@ -9,6 +9,7 @@
 #include "book/book_xml.h"
 #include "formats/common/cache_memory_utils.h"
 #include "formats/mobi/mobi_heading_markers.h"
+#include "formats/mobi/mobi_image_token.h"
 #include "formats/mobi/mobi_link_token.h"
 #include "shared/text_token_constants.h"
 
@@ -291,8 +292,9 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
           break;
         }
 
-        u16 image_id = (u16)(((u8)state->curr.data[image_pos + 1] << 8) |
-                             (u8)state->curr.data[image_pos + 2]);
+        const u16 image_id = mobi_image_token::Decode(
+            (unsigned char)state->curr.data[image_pos + 1],
+            (unsigned char)state->curr.data[image_pos + 2]);
         callbacks.append_inline_image_to_parsedata(&state->parsedata, image_id,
                                                    image_context);
         size_t consumed = context_marker ? 4 : 3;

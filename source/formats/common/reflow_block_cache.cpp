@@ -30,7 +30,8 @@ unsigned Version(Format f) {
   // Old legacy and indexed layouts must both rebuild after the font fix.
   // MOBI 30: chapters inside multi-page paragraphs resolve to their own page.
   // MOBI 31: pages carry inline link tokens and the link targets are stored.
-  return f == Mobi ? 31 : f == Fb2 ? 4 : 30;
+  // MOBI 32: images whose id looked like a newline or blank are no longer lost.
+  return f == Mobi ? 32 : f == Fb2 ? 4 : 30;
 }
 struct Resource {
   std::string id;

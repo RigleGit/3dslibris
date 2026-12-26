@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "formats/common/html_entity_utils.h"
+#include "formats/mobi/mobi_image_token.h"
 #include "formats/mobi/mobi_link_token.h"
 #include "formats/mobi/mobi_position_map.h"
 #include "shared/text_token_constants.h"
@@ -93,13 +94,14 @@ static bool IsBlockTag(const std::string &name) {
 
 static void AppendInlineImageToken(std::string *out, uint16_t image_id,
                                    bool at_paragraph_start) {
-  if (!out)
+  unsigned char hi, lo;
+  if (!out || !mobi_image_token::Encode(image_id, &hi, &lo))
     return;
   out->push_back((char)(at_paragraph_start ? TEXT_IMAGE_LEADING_PARAGRAPH
                                            : TEXT_IMAGE_CONTEXT_DEFAULT));
   out->push_back((char)TEXT_IMAGE);
-  out->push_back((char)((image_id >> 8) & 0xFF));
-  out->push_back((char)(image_id & 0xFF));
+  out->push_back((char)hi);
+  out->push_back((char)lo);
 }
 
 static void AppendLinkToken(std::string *out, unsigned id) {

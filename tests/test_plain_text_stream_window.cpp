@@ -1,6 +1,7 @@
 #include "formats/common/plain_text_stream.h"
 #include "book/book.h"
 #include "book/book_xml.h"
+#include "formats/mobi/mobi_image_token.h"
 #include "shared/text_token_constants.h"
 #include "test_assert.h"
 
@@ -72,8 +73,10 @@ std::string RandomLines(size_t lines) {
     } else if (kind == 1) { // image token
       out += (char)TEXT_IMAGE_LEADING_PARAGRAPH;
       out += (char)TEXT_IMAGE;
-      out += (char)0;
-      out += (char)(Rand() % 200 + 1);
+      unsigned char hi, lo;
+      mobi_image_token::Encode(Rand() % 200 + 1, &hi, &lo);
+      out += (char)hi;
+      out += (char)lo;
       out += "tail";
     } else if (kind == 2) { // heading marker
       out += (char)0x1e;

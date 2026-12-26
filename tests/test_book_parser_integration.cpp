@@ -3515,7 +3515,7 @@ static void TestSharedReflowPreparation() {
       test::ExpectTrue("restart v28 migration",prep.Begin(&book,source,512*1024));
       while(prep.Step()==ReflowPreparation::Pending) {}
       test::ExpectTrue("v28 becomes resident v31",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
-      test::ExpectEq("published cache is v31",(unsigned char)ReadFileBytes(file)[4],31);
+      test::ExpectEq("published cache is v32",(unsigned char)ReadFileBytes(file)[4],32);
       book.Close();
     }
     // Cancel a fresh layout after it has produced pages; the original cache survives.
@@ -4180,7 +4180,7 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
         // Pretend the file is the previous indexed version.
         std::string bytes = ReadFileBytes(cache_file);
         test::ExpectEq("rebuilt cache is the new indexed version",
-                       (unsigned char)bytes[4], 31);
+                       (unsigned char)bytes[4], 32);
         bytes[4] = 29;
         WriteFileBytes(cache_file, bytes);
       }
@@ -4200,7 +4200,7 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
                      chapter_two[0] >= 0 && chapter_two[0] == chapter_two[1] &&
                          chapter_two[1] == chapter_two[2]);
     test::ExpectEq("stale cache rebuilt at the new version",
-                   (unsigned char)ReadFileBytes(cache_file)[4], 31);
+                   (unsigned char)ReadFileBytes(cache_file)[4], 32);
   }
   mobi_page_cache::SetCacheDirForTest(nullptr);
   printf("PASS: MOBI7 chapter inside a multi-page paragraph, both tiers\n");
@@ -4346,14 +4346,14 @@ void TestMobiInlineLinks() {
     test::ExpectEq("one links cache", (int)files.size(), 1);
     if (files.size() == 1) {
       std::string bytes = ReadFileBytes(files[0]);
-      test::ExpectEq("links cache is v31", (unsigned char)bytes[4], 31);
+      test::ExpectEq("links cache is v32", (unsigned char)bytes[4], 32);
       bytes[4] = 30;
       WriteFileBytes(files[0], bytes);
       const LinkOutcome rebuilt = OpenLinks(folder, "links.mobi");
       ExpectLink("rebuilt links.mobi", rebuilt, "SEENOTE", "NOTETARGET");
       test::ExpectFalse("v30 cache is not served", rebuilt.from_cache);
-      test::ExpectEq("rebuilt links cache is v31",
-                     (unsigned char)ReadFileBytes(CacheFiles(cache_dir)[0])[4], 31);
+      test::ExpectEq("rebuilt links cache is v32",
+                     (unsigned char)ReadFileBytes(CacheFiles(cache_dir)[0])[4], 32);
     }
   }
   const LinkOutcome warm = OpenLinks(folder, "links.mobi");
