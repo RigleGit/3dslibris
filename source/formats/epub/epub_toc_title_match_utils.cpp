@@ -13,11 +13,46 @@
 #include "formats/epub/epub_toc_diag_utils.h"
 #include "shared/string_utils.h"
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 
 namespace {
 
 using epub_toc_diag_utils::NormalizeAsciiSearchText;
 using epub_toc_diag_utils::NormalizeTocTitle;
+
+using text_token_utils::NextToken;
+
+// Tokens that sit inside a word without separating it.
+static bool IsInvisibleToken(u32 c) {
+  switch (c) {
+  case TEXT_BOLD_ON:
+  case TEXT_BOLD_OFF:
+  case TEXT_ITALIC_ON:
+  case TEXT_ITALIC_OFF:
+  case TEXT_MONO_ON:
+  case TEXT_MONO_OFF:
+  case TEXT_UNDERLINE_ON:
+  case TEXT_UNDERLINE_OFF:
+  case TEXT_UNDERLINE_STYLE:
+  case TEXT_OVERLINE_ON:
+  case TEXT_OVERLINE_OFF:
+  case TEXT_STRIKETHROUGH_ON:
+  case TEXT_STRIKETHROUGH_OFF:
+  case TEXT_SUPERSCRIPT_ON:
+  case TEXT_SUPERSCRIPT_OFF:
+  case TEXT_SUBSCRIPT_ON:
+  case TEXT_SUBSCRIPT_OFF:
+  case TEXT_IMAGE_CONTEXT_DEFAULT:
+  case TEXT_IMAGE_LEADING_PARAGRAPH:
+  case TEXT_IMAGE_FIGURE_WITH_CAPTION:
+  case TEXT_RTL_LINE_PX:
+  case TEXT_HR:
+  case 0x00AD:
+    return true;
+  default:
+    return text_token_utils::IsLayoutToken(c);
+  }
+}
 
 static std::string BuildPageSearchText(Page *page, size_t max_out = 2048) {
   if (!page || !page->GetBuffer() || page->GetLength() <= 0)
@@ -32,52 +67,16 @@ static std::string BuildPageSearchText(Page *page, size_t max_out = 2048) {
   int i = 0;
   while (i < len) {
     u32 c = buf[i];
-    if (c == TEXT_IMAGE_CONTEXT_DEFAULT ||
-        c == TEXT_IMAGE_LEADING_PARAGRAPH ||
-        c == TEXT_IMAGE_FIGURE_WITH_CAPTION) {
-      i++;
-      continue;
-    }
     if (c == TEXT_IMAGE) {
-      i += (i + 1 < len) ? 2 : 1;
+      i = NextToken(buf, len, i);
       if (!prev_space) {
         out.push_back(' ');
         prev_space = true;
       }
       continue;
     }
-    if (c == TEXT_RTL_LINE_PX) {
-      i += (i + 1 < len) ? 2 : 1;  // skip token + 1 data byte
-      continue;
-    }
-    if (c == TEXT_IMAGE_ALIGN || c == TEXT_LINE_START_X) {
-      i += (i + 1 < len) ? 2 : 1;
-      continue;
-    }
-    if (c == TEXT_SCREEN_BREAK) {
-      i++;
-      continue;
-    }
-    if (c == TEXT_HR_BOUNDS) {
-      i += (i + 2 < len) ? 3 : (i + 1 < len) ? 2 : 1;
-      continue;
-    }
-    if (c == TEXT_BOLD_ON || c == TEXT_BOLD_OFF || c == TEXT_ITALIC_ON ||
-        c == TEXT_ITALIC_OFF || c == TEXT_UNDERLINE_ON ||
-        c == TEXT_UNDERLINE_OFF || c == TEXT_OVERLINE_ON ||
-        c == TEXT_OVERLINE_OFF || c == TEXT_STRIKETHROUGH_ON ||
-        c == TEXT_STRIKETHROUGH_OFF || c == TEXT_SUPERSCRIPT_ON ||
-        c == TEXT_SUPERSCRIPT_OFF || c == TEXT_SUBSCRIPT_ON ||
-        c == TEXT_SUBSCRIPT_OFF || c == TEXT_MONO_ON || c == TEXT_MONO_OFF ||
-        c == TEXT_HR || c == TEXT_PRE_ON || c == TEXT_PRE_OFF ||
-        c == TEXT_PARAGRAPH_JUSTIFY || c == TEXT_SOFT_WRAP ||
-        c == 0x00AD) {
-      i++;
-      continue;
-    }
-    if (c == TEXT_UNDERLINE_STYLE || c == TEXT_FONT_SIZE ||
-        c == TEXT_COLOR || c == TEXT_BG_COLOR) {
-      i += (i + 1 < len) ? 2 : 1;
+    if (IsInvisibleToken(c)) {
+      i = NextToken(buf, len, i);
       continue;
     }
     if (c < 0x20) {
@@ -151,50 +150,15 @@ BuildPageHeadingLines(Page *page, size_t max_lines = 12,
     cur.clear();
   };
 
-  for (int i = 0; i < len; i++) {
+  for (int i = 0; i < len; i = NextToken(buf, len, i)) {
     u32 c = buf[i];
-    if (c == TEXT_IMAGE_CONTEXT_DEFAULT ||
-        c == TEXT_IMAGE_LEADING_PARAGRAPH ||
-        c == TEXT_IMAGE_FIGURE_WITH_CAPTION) {
-      continue;
-    }
     if (c == TEXT_IMAGE) {
-      i += (i + 1 < len) ? 1 : 0;
       if (!cur.empty() && cur.back() != ' ')
         cur.push_back(' ');
       continue;
     }
-    if (c == TEXT_RTL_LINE_PX) {
-      i += (i + 1 < len) ? 1 : 0;  // skip data byte (loop i++ skips token)
+    if (IsInvisibleToken(c))
       continue;
-    }
-    if (c == TEXT_IMAGE_ALIGN || c == TEXT_LINE_START_X) {
-      i += (i + 1 < len) ? 1 : 0;
-      continue;
-    }
-    if (c == TEXT_SCREEN_BREAK)
-      continue;
-    if (c == TEXT_HR_BOUNDS) {
-      i += (i + 2 < len) ? 2 : (i + 1 < len) ? 1 : 0;
-      continue;
-    }
-    if (c == TEXT_BOLD_ON || c == TEXT_BOLD_OFF || c == TEXT_ITALIC_ON ||
-        c == TEXT_ITALIC_OFF || c == TEXT_UNDERLINE_ON ||
-        c == TEXT_UNDERLINE_OFF || c == TEXT_OVERLINE_ON ||
-        c == TEXT_OVERLINE_OFF || c == TEXT_STRIKETHROUGH_ON ||
-        c == TEXT_STRIKETHROUGH_OFF || c == TEXT_SUPERSCRIPT_ON ||
-        c == TEXT_SUPERSCRIPT_OFF || c == TEXT_SUBSCRIPT_ON ||
-        c == TEXT_SUBSCRIPT_OFF || c == TEXT_MONO_ON || c == TEXT_MONO_OFF ||
-        c == TEXT_HR || c == TEXT_PRE_ON || c == TEXT_PRE_OFF ||
-        c == TEXT_PARAGRAPH_JUSTIFY || c == TEXT_SOFT_WRAP ||
-        c == 0x00AD) {
-      continue;
-    }
-    if (c == TEXT_UNDERLINE_STYLE || c == TEXT_FONT_SIZE ||
-        c == TEXT_COLOR || c == TEXT_BG_COLOR) {
-      i += (i + 1 < len) ? 1 : 0;
-      continue;
-    }
     if (c == '\r')
       continue;
     if (c == '\n') {

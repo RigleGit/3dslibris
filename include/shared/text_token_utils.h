@@ -29,6 +29,15 @@ inline unsigned PayloadWords(uint32_t token) {
   }
 }
 
+// Index of the token after the one at `i`, skipping its payload. Never past
+// `length`, even when a damaged page ends in the middle of a payload.
+template <typename Index>
+inline Index NextToken(const uint32_t *buf, Index length, Index i) {
+  const Index left = length - i;
+  const Index step = (Index)(1 + PayloadWords(buf[i]));
+  return i + (step < left ? step : left);
+}
+
 // Style and layout tokens sit past the last Unicode codepoint.
 inline bool IsLayoutToken(uint32_t token) { return token >= 0x110000; }
 
