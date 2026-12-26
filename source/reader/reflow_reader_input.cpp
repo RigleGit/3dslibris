@@ -22,11 +22,11 @@
 #include "reader/inline_link_utils.h"
 #include "reader/page_repeat_utils.h"
 #include "settings/prefs.h"
+#include "settings/color_mode_cycle.h"
 #include "shared/app_flow_utils.h"
 #include "shared/book_ext_utils.h"
 #include "shared/orientation_utils.h"
 #include "ui/text.h"
-#include "ui/ui_button_skin.h"
 
 namespace {
 
@@ -565,12 +565,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
       if (GoBack(book, ts))
         status_dirty = true;
     } else if (keys & ctrl.color_cycle) {
-      int mode = ts->GetColorMode();
-      int next = (mode + 1) % 6;
-      app.colorMode = next;
-      ts->SetColorMode(next);
-      UiButtonSkin_SetColorMode(next);
-      ts->MarkAllScreensDirty();
+      settings::CycleColorMode(ts, &app.colorMode, app.prefs.get());
       book_nav::DrawPage(book, ts);
       status_dirty = true;
     } else if (keys & ctrl.focus_hold) {

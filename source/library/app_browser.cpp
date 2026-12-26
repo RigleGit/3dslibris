@@ -61,6 +61,7 @@
 #include "shared/string_utils.h"
 #include "library/browser_touch_gesture_utils.h"
 #include "settings/prefs.h"
+#include "settings/color_mode_cycle.h"
 #include "shared/path_constants.h"
 #include "ui/text.h"
 #include "shared/utf8_utils.h"
@@ -331,12 +332,7 @@ void LibraryController::browser_handleevent(const FrameInput &input) {
   }
 
   else if (keys & app_.key.x) {
-    int mode = app_.ts->GetColorMode();
-    int next = (mode + 1) % 6;
-    app_.colorMode = next;
-    app_.ts->SetColorMode(next);
-    UiButtonSkin_SetColorMode(next);
-    app_.ts->MarkAllScreensDirty();
+    settings::CycleColorMode(app_.ts.get(), &app_.colorMode, app_.prefs.get());
     g_marquee.Reset();
     app_.SetBrowserDirty(true);
   }
