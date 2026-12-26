@@ -22,5 +22,8 @@ inline bool CanReadCachedMetadata(const char *path) {
 // cache_only returns NeedsPreparation on a miss, without reading book content.
 Status Prepare(const std::string &path, Value *out,
                Cancelled cancelled=nullptr, void *context=nullptr, bool cache_only=false);
+// Title, authors and language from a MOBI record 0. False when it is damaged.
+bool ReadMobiRecord0(const unsigned char *record, size_t size,
+                     book_meta_cache::MetaEntry *out);
 Status ReadMuPdf(const std::string &path, book_meta_cache::MetaEntry *out);
 }

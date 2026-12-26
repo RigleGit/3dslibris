@@ -1,4 +1,5 @@
 #include "formats/common/library_metadata.h"
+#include "formats/common/library_metadata_fields.h"
 #include "shared/string_utils.h"
 #include "shared/utf8_utils.h"
 #include "shared/path_utils.h"
@@ -16,7 +17,8 @@
 
 namespace library_metadata {
 namespace {
-const size_t kFieldLimit=4096, kReadLimit=4u*1024u*1024u;
+using namespace fields;
+const size_t kReadLimit=4u*1024u*1024u;
 std::string Local(const char *name) {
   const char *p=strrchr(name,'|');return p ? p+1 : name;
 }
@@ -24,19 +26,6 @@ const char *Attribute(const XML_Char **attrs,const char *name) {
   for(size_t i=0;attrs && attrs[i];i+=2)
     if(Local(attrs[i])==name) return attrs[i+1];
   return "";
-}
-void Trim(std::string *text) {
-  const auto first=text->find_first_not_of(" \r\n\t");
-  const auto last=text->find_last_not_of(" \r\n\t");
-  *text=first==std::string::npos ? "" : text->substr(first,last-first+1);
-}
-bool Append(std::string *out,const char *data,size_t size) {
-  if(size>kFieldLimit-out->size()) return false;
-  out->append(data,size);return true;
-}
-bool Join(std::string *out,const std::string &value) {
-  if(value.empty()) return true;
-  return (out->empty() || Append(out,"; ",2)) && Append(out,value.data(),value.size());
 }
 // Bibliographic display text is not a searchable field. Keep it bounded and
 // explicitly mark omitted text, without rejecting genuine title/author data.
@@ -263,15 +252,6 @@ Status Fb2Metadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
   }
   source.Close();return ok && xml.seen && !xml.failed ? Status::Ready : Status::Error;
 }
-uint32_t Be32(const unsigned char *p) {return (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3];}
-bool MobiField(const unsigned char *p,size_t length,uint32_t encoding,std::string *out) {
-  if(length>kFieldLimit) return false;
-  std::string text((const char*)p,length);
-  if(encoding==1252) text=utf8_utils::DecodeCp1252ToUtf8(text);
-  else if(encoding!=65001 || !utf8_utils::IsValidUtf8(text)) return false;
-  if(text.size()>kFieldLimit || text.find('\0')!=std::string::npos) return false;
-  Trim(&text);*out=text;return true;
-}
 Status MobiMetadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
   FILE *fp=fopen(path.c_str(),"rb");if(!fp) return Status::Error;
   unsigned char header[94];
@@ -287,38 +267,8 @@ Status MobiMetadata(const std::string &path,book_meta_cache::MetaEntry *entry) {
     record.reset(new(std::nothrow) unsigned char[record_size]);
     ok=record && fseek(fp,start,SEEK_SET)==0 && fread(record.get(),1,record_size,fp)==record_size;
   }
-  fclose(fp);if(!ok || record_size<16+0x4c) return Status::Error;
-  const unsigned char *mobi=record.get()+16;
-  const uint32_t length=Be32(mobi+4),encoding=Be32(mobi+12);
-  if(memcmp(mobi,"MOBI",4) || length<0x4c || length>record_size-16) return Status::Error;
-  const size_t title_offset=Be32(mobi+0x44),title_length=Be32(mobi+0x48);
-  if(title_length && (title_offset>record_size || title_length>record_size-title_offset ||
-     !MobiField(record.get()+title_offset,title_length,encoding,&entry->title))) return Status::Error;
-  const size_t offset=16+length,remain=record_size-offset;
-  const bool flagged=length>=0x84 && (Be32(mobi+0x80)&0x40);
-  if(flagged || (remain>=12 && !memcmp(record.get()+offset,"EXTH",4))) {
-    const auto exth=record.get()+offset;
-    if(remain<12 || memcmp(exth,"EXTH",4)) return Status::Error;
-    const size_t size=Be32(exth+4),records=Be32(exth+8);
-    if(size<12 || size>remain || records>(size-12)/8) return Status::Error;
-    size_t at=12;
-    for(size_t i=0;i<records;++i) {
-      if(at>size-8) return Status::Error;
-      const uint32_t type=Be32(exth+at),n=Be32(exth+at+4);
-      if(n<8 || n>size-at) return Status::Error;
-      if(type==100 || type==503) {
-        std::string value;if(!MobiField(exth+at+8,n-8,encoding,&value)) return Status::Error;
-        if(type==100) {if(!Join(&entry->author,value)) return Status::Error;}
-        else entry->title=value;
-      } else if(type==524) {
-        // Only chooses the hyphenation: a damaged one is no reason to fail.
-        std::string value;
-        if(MobiField(exth+at+8,n-8,encoding,&value)) entry->language=value;
-      }
-      at+=n;
-    }
-  }
-  return Status::Ready;
+  fclose(fp);
+  return ok && ReadMobiRecord0(record.get(),record_size,entry) ? Status::Ready : Status::Error;
 }
 }
 Status Prepare(const std::string &path,Value *out,Cancelled cancelled,void *context,bool cache_only) {

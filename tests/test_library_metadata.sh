@@ -74,6 +74,7 @@ cd "$TASK_TMP"
 build_test test_library_metadata \
  "$TEST_ROOT/tests/test_library_metadata.cpp" \
  "$TEST_ROOT/source/formats/common/library_metadata.cpp" \
+ "$TEST_ROOT/source/formats/common/library_metadata_mobi.cpp" \
  "$TEST_ROOT/source/formats/fb2/fb2_source.cpp" \
  "$TEST_ROOT/source/formats/common/library_metadata_mupdf.cpp" \
  "$TEST_ROOT/source/formats/common/book_meta_cache.cpp" \
