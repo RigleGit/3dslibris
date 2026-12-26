@@ -394,6 +394,19 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
       return;
     }
 
+    if (image_plan.line_break_before && !image_plan.advance_before &&
+        p->linebegan) {
+      // Page::Draw plans the picture after this newline: plan it from there
+      // too, or a tall one can take the whole screen only when drawn.
+      fns.linefeed(p);
+      p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
+                                     p->pen.y, p->linebegan, image_context,
+                                     &image_plan, author_max_w);
+      if (float_mode != book_xml_css_style_utils::FloatMode::None)
+        ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
+                                      ts->linespacing);
+    }
+
     if (image_plan.advance_before) {
       fns.advance_screen(p);
       // Width percentages and vw belong to the destination viewport. Replan

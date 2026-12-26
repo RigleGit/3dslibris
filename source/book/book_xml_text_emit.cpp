@@ -746,20 +746,16 @@ void EmitFlowedShapedText(
         p->pen.x += metrics.spaceadvance;
       } else if (!unit.text.breakable_space) {
         u16 unit_advance = (u16)unit.advance;
-        const int pen_y_before_nbsp = p->pen.y;
-        bool nbsp_did_wrap = false;
         if ((p->pen.x + unit_advance) >= limits.right_edge) {
           AppendSoftWrapMarker(p);
           parse_append_page_byte(p, '\n');
           p->pen.x = metrics.margin_left;
+          p->pen.y += (metrics.lineheight + metrics.linespacing);
           p->linebegan = false;
-          nbsp_did_wrap = true;
         }
         AdvancePageIfNeeded(p, metrics.lineheight, advance_page_on_overflow,
                             advance_ctx);
         AlignFreshLineToEffectiveLeftMargin(p, metrics);
-        if (nbsp_did_wrap && p->pen.y == pen_y_before_nbsp)
-          p->pen.y += (metrics.lineheight + metrics.linespacing);
         EmitFreshLineStartX(p, metrics);
         AppendShapedCodepoints(p, run, unit_index, unit_index + 1,
                                !metrics.text_already_transformed);

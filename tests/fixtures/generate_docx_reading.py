@@ -374,6 +374,19 @@ def edge_docs(folder, base):
         ('word/document.xml', doc(p(raw=run('9.') + '<w:r><w:tab/></w:r>' +
                                     run('Anexos del contrato firmado'),
                                     style='Titre1', extra_ppr='<w:jc w:val="center"/>')))])
+    # What can put a line below the screen: a no-break space that has to wrap,
+    # and a tall picture after a line of its own paragraph.
+    write(folder / 'nbspwrap.docx', base + [('word/document.xml', doc(''.join(
+        p('x' * (n % 37) + ' ' + ' '.join('W%04d\xa0ab' % (n * 20 + i) for i in range(20)))
+        for n in range(1, 90))))])
+    write(folder / 'tabpicture.docx', base + [
+        ('word/_rels/document.xml.rels', DOC_RELS),
+        ('word/media/image1.png', png(204, 257, (30, 90, 200))),
+        ('word/document.xml', doc(''.join(
+            p(raw='<w:r><w:br w:type="page"/><w:tab/></w:r>' + drawing('rId5', 1943100, 2447925)) +
+            ''.join(p(' '.join('W%04d' % (n * 200 + i + j) for j in range(20)))
+                    for i in range(0, 200, 20))
+            for n in range(3))))])
 
 
 def block_docs(folder, base):

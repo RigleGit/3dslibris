@@ -1590,6 +1590,31 @@ void TestOdtLayout() {
   test::ExpectEq("ODT no language, no hyphens", none.Hyphens("Q01"), 0);
 }
 
+// Every numbered word of a document reaches a screen, whatever line it falls on.
+void TestDocxLosesNoLine() {
+  const struct { const char *name; int first, last; } docs[] = {
+      {"nbspwrap.docx", 20, 1800}, {"tabpicture.docx", 0, 600}};
+  for (const auto &doc : docs) {
+    for (unsigned char orientation : {0, 1, 2}) {
+      for (int font_size : {10, 12, 14, 16}) {
+        DrawnDoc d(orientation, font_size);
+        const std::string label = std::string(doc.name) + " o" +
+            std::to_string(orientation) + " px" + std::to_string(font_size);
+        test::ExpectEq((label + " opens").c_str(),
+                       d.Run("TEST_DOCX_READING_DIR", doc.name), 0);
+        const std::string drawn = d.Joined();
+        int missing = 0;
+        for (int i = doc.first; i < doc.last; ++i) {
+          char word[8];
+          snprintf(word, sizeof(word), "W%04d", i);
+          missing += drawn.find(word) == std::string::npos;
+        }
+        test::ExpectEq((label + " words lost").c_str(), missing, 0);
+      }
+    }
+  }
+}
+
 // Every word of the document must reach a screen, whatever opens it.
 void TestDocxDrawsEveryWord() {
   const struct { const char *name, *title; int images; } docs[] = {
@@ -4366,6 +4391,7 @@ int main(int argc, char **argv) {
       TestDocxPreparation();
       TestDocxWrapsAfterStyleChange();
       TestDocxDrawsEveryWord();
+      TestDocxLosesNoLine();
       TestDocxTextBoxes();
       TestDocxChapterIndex();
       TestSharedWrapping();
@@ -4437,6 +4463,7 @@ int main(int argc, char **argv) {
   TestDocxPreparation();
   TestDocxWrapsAfterStyleChange();
   TestDocxDrawsEveryWord();
+  TestDocxLosesNoLine();
   TestDocxTextBoxes();
   TestDocxChapterIndex();
   TestSharedWrapping();
