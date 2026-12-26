@@ -81,6 +81,7 @@ void InitState(State *state, const parsedata_t &base_parsedata,
   state->prev_blank = true;
   state->prev_candidate = false;
   state->detect_heuristic_headings = detect_heuristic_headings;
+  state->chapters_from_markers = false;
   state->initialized = false;
   state->completed = false;
   state->text_bytes_fed = 0;
@@ -253,6 +254,16 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
           state->text_bytes_fed += 1;
           pos++;
           segment_start = pos;
+          if (state->chapters_from_markers) {
+            // The title is the rest of the line without its style tokens. Added
+            // after keep-with-next: the heading may just have changed page.
+            std::string title;
+            for (size_t i = pos; i < state->curr.size; ++i)
+              if ((unsigned char)state->curr.data[i] >= ' ')
+                title += state->curr.data[i];
+            callbacks.add_chapter_if_unique(state->parsedata.book, title,
+                                            (u8)(heading_level - 1));
+          }
           continue;
         }
         if (c == TEXT_IMAGE && pos + 2 < state->curr.size &&
@@ -345,6 +356,8 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
     callbacks.finalize_plain_page(&state->parsedata);
     if (state->detect_heuristic_headings)
       callbacks.set_non_epub_toc_confidence(state->parsedata.book, false);
+    else if (state->chapters_from_markers)
+      callbacks.set_non_epub_toc_confidence(state->parsedata.book, true);
     else
       state->parsedata.book->ClearTocConfidence();
     state->completed = true;

@@ -1747,6 +1747,46 @@ void TestOdtChapterTitles() {
                       titles[i]);
 }
 
+// Markdown headings are its index, on the page where each is finally drawn.
+void TestMarkdownChapters() {
+  const std::string root = getenv("TEST_CBZ_READING_DIR");
+  std::string source;
+  for (int i = 0; i < 60; ++i) {
+    char head[32];
+    snprintf(head, sizeof(head), "Head%02d", i);
+    if (i % 4 == 3)
+      source += std::string(head) + "\n---\n\n";
+    else
+      source += std::string(1 + i % 4, '#') + " " + head + "\n\n";
+    for (int w = 0; w < 7 + i; ++w)
+      source += "filler ";
+    source += "\n\n";
+  }
+  source += "Setext **top** `one`\n===\n\nend\n";
+  std::ofstream((root + "/chapters.md").c_str(), std::ios::binary) << source;
+  for (unsigned char orientation : {0, 1, 2}) {
+    DrawnDoc d(orientation, 12);
+    test::ExpectEq("Markdown opens",
+                   d.Run("TEST_CBZ_READING_DIR", "chapters.md"), 0);
+    const std::vector<ChapterEntry> &chapters = d.book->GetChapters();
+    test::ExpectEq("Markdown headings listed", (int)chapters.size(), 61);
+    for (int i = 0; i < 60; ++i) {
+      const ChapterEntry &c = chapters[i];
+      char head[32];
+      snprintf(head, sizeof(head), "Head%02d", i);
+      test::ExpectStrEq("Markdown chapter title", c.title.c_str(), head);
+      // #, ##, ### and a --- underline.
+      test::ExpectEq("Markdown chapter level", (int)c.level,
+                     i % 4 == 3 ? 1 : i % 4);
+      test::ExpectEq((std::string("Markdown chapter page ") + head).c_str(),
+                     c.page, PageContaining(d.book.get(), head));
+    }
+    test::ExpectStrEq("inline marks are not part of the title",
+                      chapters[60].title.c_str(), "Setext top one");
+    test::ExpectEq("= underline is a top heading", (int)chapters[60].level, 0);
+  }
+}
+
 // A small picture alone keeps its own line, and a heading is never left alone
 // at the foot of a screen.
 void TestDocxBlocks() {
@@ -5005,6 +5045,7 @@ int main(int argc, char **argv) {
       TestOdtLayout();
     }
     else if(std::string(argv[1])=="odt-titles") TestOdtChapterTitles();
+    else if(std::string(argv[1])=="markdown-chapters") TestMarkdownChapters();
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
     else if(std::string(argv[1])=="opening-metadata") TestOpeningKeepsLibraryMetadata();
     else if(std::string(argv[1])=="fb2-notes") TestFb2NoteLinks();
@@ -5061,6 +5102,7 @@ int main(int argc, char **argv) {
   TestDisableEbookImages();
   TestOdtSearch();
   TestOdtChapterTitles();
+  TestMarkdownChapters();
   TestDocxReading();
   TestDocxPreparation();
   TestDocxWrapsAfterStyleChange();

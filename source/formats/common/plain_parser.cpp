@@ -599,7 +599,7 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
 }
 
 u8 ParseBuffer(Book *book, const std::string &text_utf8,
-               bool detect_heuristic_headings) {
+               bool detect_heuristic_headings, bool chapters_from_markers) {
   if (!book)
     return 1;
   const BookParseDeps deps = BuildBookParseDeps(book);
@@ -615,6 +615,7 @@ u8 ParseBuffer(Book *book, const std::string &text_utf8,
   State &state = *state_heap;
   if (!InitState(book, text_utf8, deps, detect_heuristic_headings, &state))
     return 1;
+  state.chapters_from_markers = chapters_from_markers;
   plain_text_perf_utils::PlainTextStreamPerf perf;
   ContinueState(&state, text_utf8, 0, 0, 0, nullptr, &perf);
 #ifdef DSLIBRIS_DEBUG

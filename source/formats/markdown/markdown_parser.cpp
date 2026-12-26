@@ -241,7 +241,7 @@ uint8_t Parse(Book *book, const char *path) {
   if (!ConvertMarkdownToPlainTokens(normalized, &plain_tokens))
     return BOOK_ERR_CORRUPT;
 
-  return plain_parser::ParseBuffer(book, plain_tokens, false);
+  return plain_parser::ParseBuffer(book, plain_tokens, false, true);
 }
 
 } // namespace markdown_parser

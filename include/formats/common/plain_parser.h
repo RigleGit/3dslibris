@@ -41,6 +41,7 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
 plain_text_stream::ContinueCallbacks MakeContinueCallbacks();
 
 u8 ParseBuffer(Book *book, const std::string &text_utf8,
-               bool detect_heuristic_headings = true);
+               bool detect_heuristic_headings = true,
+               bool chapters_from_markers = false);
 
 } // namespace plain_parser

@@ -35,6 +35,8 @@ struct State {
   bool prev_blank;
   bool prev_candidate;
   bool detect_heuristic_headings;
+  // Heading markers are the book's index (Markdown, not MOBI).
+  bool chapters_from_markers;
   bool initialized;
   bool completed;
   size_t text_bytes_fed;
