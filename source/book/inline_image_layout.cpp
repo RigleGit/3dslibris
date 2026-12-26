@@ -163,14 +163,17 @@ static InlineImageMetadata LimitToAuthorWidth(
 // Those rows must be empty: a cover is painted over the whole screen.
 static bool IsCoverAtScreenStart(const InlineImageLayoutRequest &req,
                                  const ImageSpace &space,
-                                 const InlineImageMetadata &image) {
+                                 const InlineImageMetadata &image,
+                                 int own_width) {
   const int slack = 3 * space.line_height;
   return !req.line_began && !req.screen_shows_content &&
          req.pen_x >= req.margin_left &&
          req.pen_x <= req.margin_left + slack &&
          req.pen_y <= req.margin_top + slack &&
          image.height >= (image.width * 5) / 4 &&
-         image.height >= 8 * space.line_height;
+         image.height >= 8 * space.line_height &&
+         // A narrow list symbol or ornament is not one.
+         own_width * 2 >= space.text_width;
 }
 
 static InlineImageLayoutPlan PlanPage(const InlineImageLayoutRequest &req) {
@@ -465,7 +468,7 @@ InlineImageLayoutPlan PlanInlineImageLayout(const InlineImageLayoutRequest &req,
 
   const ImageSpace space = MeasureSpace(req);
   const InlineImageMetadata image = LimitToAuthorWidth(req, space, meta);
-  if (IsCoverAtScreenStart(req, space, image))
+  if (IsCoverAtScreenStart(req, space, image, meta.width))
     return PlanCover(req);
   InlineImageLayoutPlan plan;
   if (PlanInline(req, space, image, &plan))

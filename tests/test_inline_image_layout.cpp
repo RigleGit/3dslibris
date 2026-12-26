@@ -667,5 +667,24 @@ int main() {
                INLINE_IMAGE_LAYOUT_PAGE);
   }
 
+  {
+    // At the top of an empty screen a tall picture is taken for a cover, but
+    // not a symbol narrower than half the text.
+    auto req = BaseRequest();
+    req.line_height = 13;
+    req.pen_y = req.margin_top + req.line_height;
+    req.line_began = false;
+    req.pen_x = req.margin_left;
+    const int text_w = req.screen_width - req.margin_left - req.margin_right;
+    const auto symbol = PlanInlineImageLayout(req, Metadata(50, 129));
+    ExpectMode("a narrow symbol keeps its size", symbol,
+               INLINE_IMAGE_LAYOUT_BAND);
+    ExpectEq("narrow symbol width", symbol.draw_width, 50);
+    const auto cover =
+        PlanInlineImageLayout(req, Metadata((text_w + 1) / 2, text_w));
+    ExpectMode("a cover still fills the screen", cover,
+               INLINE_IMAGE_LAYOUT_PAGE);
+  }
+
   return 0;
 }
