@@ -175,6 +175,9 @@ odt(odt_folder / 'titles.odt', ''.join(
               '  Spaced   <text:span> out </text:span> title ',
               'Note<text:note><text:note-citation>1</text:note-citation>'
               '<text:note-body><text:p>body</text:p></text:note-body></text:note> end')))
+with zipfile.ZipFile(odt_folder / 'nocontent.odt', 'w') as z:
+    z.writestr('mimetype', 'application/vnd.oasis.opendocument.text')
+odt(odt_folder / 'badxml.odt', '<text:p>never closed')
 cover_folder = folder / 'covers'
 cover_folder.mkdir()
 red = png((255, 0, 0))

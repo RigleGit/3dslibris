@@ -4,6 +4,7 @@
     OpenDocument Text parser extracted from book_io.cpp.
 */
 
+#include "formats/common/book_error.h"
 #include "formats/common/parse_start.h"
 #include "formats/odt/odt_loader.h"
 
@@ -551,11 +552,11 @@ namespace odt_loader {
 
 u8 ParseOdtFile(Book *book, const char *path) {
   if (!book || !path)
-    return 251;
+    return BOOK_ERR_CORRUPT;
 
   unzFile uf = zip_buffered_open::Open(path);
   if (!uf)
-    return 252;
+    return BOOK_ERR_CORRUPT;
 
   std::string content_xml;
   bool loaded = ReadZipEntryToStringLimited(uf, "content.xml", &content_xml,
@@ -566,7 +567,7 @@ u8 ParseOdtFile(Book *book, const char *path) {
     styles_xml.clear();
   unzClose(uf);
   if (!loaded || content_xml.empty())
-    return 253;
+    return BOOK_ERR_CORRUPT;
 
   const BookParseDeps deps = BuildBookParseDeps(book);
   std::unique_ptr<parsedata_t> parsedata_owner(new (std::nothrow) parsedata_t);
@@ -630,7 +631,8 @@ u8 ParseOdtFile(Book *book, const char *path) {
   parse_pop(&parsedata);
 
   if (!ok)
-    return 255;
+    return parse_result.error_code == XML_ERROR_NO_MEMORY ? XML_ERROR_NO_MEMORY
+                                                          : BOOK_ERR_CORRUPT;
 
   FinalizePlainPage(&parsedata);
   SetNonEpubTocConfidence(book, true);

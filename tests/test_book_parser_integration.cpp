@@ -1747,6 +1747,27 @@ void TestOdtChapterTitles() {
                       titles[i]);
 }
 
+// A damaged ODT reports what a damaged DOCX does.
+void TestDamagedOdtError() {
+  const std::string root = getenv("TEST_ODT_READING_DIR");
+  const auto open = [&root](const char *name) {
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    book.SetFolderName(root.c_str());
+    book.SetFileName(name);
+    return (int)book_parser::Open(&book);
+  };
+  std::ofstream((root + "/nozip.odt").c_str(), std::ios::binary) << "not a zip";
+  test::ExpectEq("an ODT that is not a ZIP", open("nozip.odt"),
+                 (int)BOOK_ERR_CORRUPT);
+  test::ExpectEq("an ODT without content.xml", open("nocontent.odt"),
+                 (int)BOOK_ERR_CORRUPT);
+  test::ExpectEq("an ODT with broken XML", open("badxml.odt"),
+                 (int)BOOK_ERR_CORRUPT);
+}
+
 // Markdown headings are its index, on the page where each is finally drawn.
 void TestMarkdownChapters() {
   const std::string root = getenv("TEST_CBZ_READING_DIR");
@@ -5046,6 +5067,7 @@ int main(int argc, char **argv) {
     }
     else if(std::string(argv[1])=="odt-titles") TestOdtChapterTitles();
     else if(std::string(argv[1])=="markdown-chapters") TestMarkdownChapters();
+    else if(std::string(argv[1])=="odt-damaged") TestDamagedOdtError();
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
     else if(std::string(argv[1])=="opening-metadata") TestOpeningKeepsLibraryMetadata();
     else if(std::string(argv[1])=="fb2-notes") TestFb2NoteLinks();
@@ -5103,6 +5125,7 @@ int main(int argc, char **argv) {
   TestOdtSearch();
   TestOdtChapterTitles();
   TestMarkdownChapters();
+  TestDamagedOdtError();
   TestDocxReading();
   TestDocxPreparation();
   TestDocxWrapsAfterStyleChange();
