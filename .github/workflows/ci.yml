@@ -48,6 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           make test-host
+          tests/run_all_tests.sh runner
 
       - name: Check emulator evidence and paged reads without opening Azahar
         run: |

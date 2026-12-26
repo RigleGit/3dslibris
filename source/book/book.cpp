@@ -30,7 +30,6 @@
 #include "book/page.h"
 #include "book/page_buffer_utils.h"
 #include "parse.h"
-#include "book/reflow_cache_save_utils.h"
 #include "shared/home_button_guard.h"
 #include "ui/screen_constants.h"
 #include "shared/text_layout_utils.h"

@@ -12,13 +12,14 @@ import time
 root = Path(__file__).resolve().parent
 scripts = sorted(p for p in root.glob('test_*.sh') if p.name != 'test_build.sh')
 parser = argparse.ArgumentParser()
-parser.add_argument('suite', nargs='?', choices=('host', 'fast', 'integration'), default='host')
+parser.add_argument('suite', nargs='?', choices=('host', 'fast', 'integration', 'runner'), default='host')
 suite = parser.parse_args().suite
-# Small opt-in sets. The default still discovers every test, including new ones.
+# Small opt-in sets. The default still discovers every test, including new ones,
+# except the slow check of this runner: use 'runner' after changing the runner.
 groups = {
     'fast': """app_flow_utils book_switch_utils book_xml_text_emit bug_regressions
         browser_job_queue_utils home_suspend reader_preparation_error reader_relayout_state
-        reflow_open_gate page_cache_codec epub_ncx_parser mobi_record_decode
+        page_cache_codec epub_ncx_parser mobi_record_decode
         text_layout_utils text_wrap_utils utf8_utils shutdown_persistence""",
     'integration': """book_parser_debug book_parser_integration djvu_document
         epub_html_rendering epub_parser_integration epub_page_cache mobi_page_cache
@@ -26,12 +27,15 @@ groups = {
         home_suspend reader_preparation_error book_switch_utils shutdown_persistence
         prefs_deferred_write cover_mupdf_decode library_metadata_mupdf mupdf_stream_seek
         mupdf_wide_render pdf_cover""",
+    'runner': 'host_test_runner',
 }
 if suite in groups:
     scripts = [root / f'test_{name}.sh' for name in groups[suite].split()]
     for script in scripts:
         if not script.is_file():
             sys.exit(f'Missing {suite} test: {script.name}')
+else:
+    scripts = [p for p in scripts if p.stem != 'test_host_test_runner']
 
 jobs = int(os.environ.get('DSLIBRIS_TEST_JOBS', min(4, os.cpu_count() or 1)))
 if jobs < 1:
