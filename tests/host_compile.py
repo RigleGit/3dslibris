@@ -107,7 +107,7 @@ def main():
         elif arg in link_pairs:
             link.extend((arg, next(iterator)))
         elif arg.startswith(('-I', '-D', '-U', '-std=')) or arg in (
-                '-fno-exceptions', '-fno-rtti', '-ffunction-sections',
+                '-fno-exceptions', '-fno-rtti', '-funsigned-char', '-ffunction-sections',
                 '-fdata-sections', '-fcoverage-mapping'):
             options.append(arg)
         elif arg.startswith(('-L', '-l', '-Wl,')) or arg.endswith(('.o', '.a', '.so', '.dylib')):

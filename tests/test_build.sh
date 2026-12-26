@@ -16,9 +16,10 @@ mkdir -p "$TEST_OUTDIR"
 CC_BIN="${CC:-cc}"
 CXX_BIN="${CXX:-c++}"
 
-# Keep assert-based test contracts active, including direct compiler invocations
-# in integration runners that source this helper.
-export CXXFLAGS="${CXXFLAGS:-} -UNDEBUG"
+# Keep assert-based test contracts active, and char unsigned as on the console,
+# including direct compiler invocations in integration runners that source this
+# helper.
+export CXXFLAGS="${CXXFLAGS:-} -UNDEBUG -funsigned-char"
 
 # Keep executable/fixture output isolated per run, but reuse immutable objects.
 # Ephemeral CI runners do not benefit from a persistent object cache by default.

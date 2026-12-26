@@ -9,6 +9,9 @@ import tempfile
 import threading
 import time
 
+# char is unsigned on the console. Set here too for the runners that do not
+# source test_build.sh.
+os.environ['CXXFLAGS'] = os.environ.get('CXXFLAGS', '') + ' -funsigned-char'
 root = Path(__file__).resolve().parent
 scripts = sorted(p for p in root.glob('test_*.sh') if p.name != 'test_build.sh')
 parser = argparse.ArgumentParser()
