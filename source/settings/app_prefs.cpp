@@ -1324,37 +1324,29 @@ void SettingsController::ClearAllCaches() {
 void SettingsController::ResetToDefaults() {
   if (!app_.prefs)
     return;
-  app_.reader_layout.font_size = 12;
-  app_.reader_layout.line_spacing = 0;
-  app_.ts->SetPixelSize(12);
-  app_.ts->linespacing = app_.reader_layout.line_spacing;
-  app_.reader_layout.paragraph_spacing = 0;
-  app_.reader_layout.paragraph_indent = 0;
-  app_.reader_layout.publisher_text_indent = true;
-  app_.reader_layout.publisher_block_margins = true;
-  app_.reader_layout.publisher_horizontal_margins = true;
-  app_.reader_layout.text_align_mode = 0;
-  app_.reader_layout.hyphenation = true;
-  if (app_.reader_layout.orientation != orientation_utils::ORIENT_TURNED_LEFT)
-    app_.SetOrientation(orientation_utils::ORIENT_TURNED_LEFT);
+  const reader::ReaderLayoutState defaults;
+  const u8 orientation = app_.reader_layout.orientation;
+  app_.reader_layout = defaults;
+  // SetOrientation also updates the screens and the portrait handedness.
+  app_.reader_layout.orientation = orientation;
+  if (orientation != defaults.orientation)
+    app_.SetOrientation(defaults.orientation);
+  app_.ts->SetPixelSize(defaults.font_size);
+  app_.ts->linespacing = defaults.line_spacing;
   // Keep App::colorMode (gradients, menus) in step with Text and the button skin.
   app_.colorMode = 0;
   app_.ts->SetColorMode(0);
   UiButtonSkin_SetColorMode(0);
   app_.ts->MarkAllScreensDirty();
-  app_.prefs->time24h = true;
-  app_.prefs->swapshoulder = false;
-  app_.prefs->browser_view_mode = BROWSER_VIEW_GALLERY;
-  app_.prefs->fixed_layout_rtl = false;
-  app_.prefs->fixed_layout_wide_top_screen = false;
-  app_.ts->SetTopScreenWideMode(false);
-  app_.prefs->circle_pad_page_turn = true;
-  app_.prefs->disable_ebook_images = false;
-  app_.prefs->control_scheme_portrait = CONTROL_SCHEME_DEFAULT;
-  app_.prefs->control_scheme_landscape = CONTROL_SCHEME_DEFAULT;
-  app_.prefs->show_time_remaining = false;
-  app_.prefs->dim_screens_min = 3;
-  app_.prefs->screens_off_min = 10;
+  const BrowserViewMode old_view = app_.prefs->browser_view_mode;
+  const LibrarySortMode old_sort = app_.prefs->library_sort_mode;
+  app_.prefs->ResetSettings();
+  app_.ts->SetTopScreenWideMode(app_.prefs->fixed_layout_wide_top_screen);
+  const bool sort_changed = app_.prefs->library_sort_mode != old_sort;
+  if (sort_changed)
+    app_.ReSortLibraryBooks();
+  if (sort_changed || app_.prefs->browser_view_mode != old_view)
+    ShowSelectedBrowserPage(&app_);
   ApplyScreenIdleSettings(app_.prefs.get());
   app_.reopen = true;
   app_.MarkBookLayoutDirty();

@@ -1052,17 +1052,8 @@ int Prefs::Write() {
   return ok ? 0 : 255;
 }
 
-void Prefs::Init() {
-  font_dir_pref.clear();
-  book_dir_pref.clear();
-  main_corrupt_ = false;
-  main_quarantine_ = false;
-  backup_quarantine_ = false;
-  write_pending = false;
-  have_last_committed = false;
-  last_committed.clear();
-  write_due_ms = 0;
-  modtime = 0; // fill this in with gettimeofday()
+// The one list of default values: a new setting goes here.
+void Prefs::ResetSettings() {
   swapshoulder = false;
   time24h = true;
   show_time_remaining = false;
@@ -1075,8 +1066,22 @@ void Prefs::Init() {
   control_scheme_landscape = CONTROL_SCHEME_DEFAULT;
   dim_screens_min = 3;
   screens_off_min = 10;
-  last_seen_version.clear();
   library_sort_mode = LIBRARY_SORT_TITLE;
+}
+
+void Prefs::Init() {
+  ResetSettings();
+  font_dir_pref.clear();
+  book_dir_pref.clear();
+  main_corrupt_ = false;
+  main_quarantine_ = false;
+  backup_quarantine_ = false;
+  write_pending = false;
+  have_last_committed = false;
+  last_committed.clear();
+  write_due_ms = 0;
+  modtime = 0; // fill this in with gettimeofday()
+  last_seen_version.clear();
   last_opened_by_book_key.clear();
   saved_state_by_book_key.clear();
   ClearPendingCurrentBookRestore();

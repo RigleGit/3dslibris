@@ -32,6 +32,8 @@ public:
   int Write();
   void RequestWrite();
   bool FlushPendingWrite(bool force = false);
+  // Every user setting back to its default; book state and folders are kept.
+  void ResetSettings();
   void ClearPendingCurrentBookRestore();
   void SetPendingCurrentBookRestore(const char *folder, const char *filename,
                                     int position,
