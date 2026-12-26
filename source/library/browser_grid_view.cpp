@@ -14,6 +14,7 @@
 #include "stats/reading_stats.h"
 #include "ui/button.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 
 BrowserGridMarqueeState::BrowserGridMarqueeState()
     : book(NULL), strip(NULL), bg_strip(NULL), strip_w(0), strip_h(0),
@@ -93,39 +94,36 @@ void BuildMarquee(Text *ts, BrowserGridMarqueeState &marquee, Book *book,
   std::vector<Piece> pieces;
   const int gap = ts->GetAdvance(' ', style);
   int total_w = 0;
-  u16 *saved_screen = ts->GetScreen();
-  const int saved_ml = ts->margin.left;
-  const int saved_mr = ts->margin.right;
-  ts->SetScreen(ts->offscreen);
-  ts->margin.left = 0;
-  ts->margin.right = 0;
-  for (size_t i = 0; i < chunks.size() && total_w < kMaxStripW; i++) {
-    const std::string chunk =
-        name.substr(chunks[i].start, chunks[i].end - chunks[i].start);
-    for (int r = 0; r < sh; r++)
-      std::fill(ts->offscreen + (glyph_top + r) * stride,
-                ts->offscreen + (glyph_top + r) * stride + kChunkW + 8,
-                marquee.bg_color);
-    ts->SetPen(0, baseline_y);
-    ts->PrintString(chunk.c_str(), style);
-    int w = ts->GetPenX();
-    if (w < 1)
-      w = 1;
-    if (w > kChunkW + 8)
-      w = kChunkW + 8;
-    Piece piece;
-    piece.w = w;
-    piece.px.resize((size_t)w * sh);
-    for (int r = 0; r < sh; r++)
-      memcpy(&piece.px[(size_t)r * w],
-             ts->offscreen + (glyph_top + r) * stride,
-             w * sizeof(unsigned short));
-    total_w += w + (i + 1 < chunks.size() ? gap : 0);
-    pieces.push_back(piece);
+  {
+    const ScopedTextState saved_state(ts);
+    ts->SetScreen(ts->offscreen);
+    ts->margin.left = 0;
+    ts->margin.right = 0;
+    for (size_t i = 0; i < chunks.size() && total_w < kMaxStripW; i++) {
+      const std::string chunk =
+          name.substr(chunks[i].start, chunks[i].end - chunks[i].start);
+      for (int r = 0; r < sh; r++)
+        std::fill(ts->offscreen + (glyph_top + r) * stride,
+                  ts->offscreen + (glyph_top + r) * stride + kChunkW + 8,
+                  marquee.bg_color);
+      ts->SetPen(0, baseline_y);
+      ts->PrintString(chunk.c_str(), style);
+      int w = ts->GetPenX();
+      if (w < 1)
+        w = 1;
+      if (w > kChunkW + 8)
+        w = kChunkW + 8;
+      Piece piece;
+      piece.w = w;
+      piece.px.resize((size_t)w * sh);
+      for (int r = 0; r < sh; r++)
+        memcpy(&piece.px[(size_t)r * w],
+               ts->offscreen + (glyph_top + r) * stride,
+               w * sizeof(unsigned short));
+      total_w += w + (i + 1 < chunks.size() ? gap : 0);
+      pieces.push_back(piece);
+    }
   }
-  ts->margin.left = saved_ml;
-  ts->margin.right = saved_mr;
-  ts->SetScreen(saved_screen);
 
   marquee.strip_w = total_w;
   marquee.strip = new unsigned short[(size_t)total_w * sh];
@@ -225,9 +223,7 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
         bool overflows = full_w > kCellW;
         bool is_selected = book_i == sel;
 
-        int saved_margin_right = ctx.ts->margin.right;
-        bool saved_clip = ctx.ts->IsClipToContentEnabled();
-        bool saved_wrap = ctx.ts->IsAutoWrapEnabled();
+        const ScopedTextState saved_state(ctx.ts);
 
         ctx.ts->margin.right = ctx.ts->display.width - (btnX + kCellW);
         ctx.ts->SetClipToContentEnabled(true);
@@ -252,10 +248,6 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
           ctx.ts->SetPen(btnX, btnY + kTitleOffsetY);
           ctx.ts->PrintString(dname, cur_style);
         }
-
-        ctx.ts->margin.right = saved_margin_right;
-        ctx.ts->SetClipToContentEnabled(saved_clip);
-        ctx.ts->SetAutoWrapEnabled(saved_wrap);
       }
     } else {
       const int inner_pad_x = 4;

@@ -13,6 +13,7 @@
 #include "formats/common/pdf_view_utils.h"
 #include "settings/prefs.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 #include "shared/debug_log.h"
 
 #include <algorithm>
@@ -68,34 +69,6 @@ inline int ClampCbzPageIndex(int page_index, u16 page_count) {
   return page_index;
 }
 
-struct ScopedTextRenderState {
-  explicit ScopedTextRenderState(Text *text)
-      : ts(text),
-        style(text ? text->GetStyle() : 0),
-        color_mode(text ? text->GetColorMode() : 0),
-        screen(text ? text->GetScreen() : NULL),
-        bottom_margin(text ? text->margin.bottom : 0) {}
-
-  ~ScopedTextRenderState() {
-    if (!ts)
-      return;
-    ts->SetStyle(style);
-    ts->SetColorMode(color_mode);
-    ts->SetScreen(screen);
-    ts->margin.bottom = bottom_margin;
-  }
-
-  Text *ts;
-  int style;
-  int color_mode;
-  u16 *screen;
-  int bottom_margin;
-
-private:
-  ScopedTextRenderState(const ScopedTextRenderState &);
-  ScopedTextRenderState &operator=(const ScopedTextRenderState &);
-};
-
 void ResetCbzPageBitmap(Book::CbzState::PageBitmap *page_bitmap) {
   if (!page_bitmap)
     return;
@@ -138,7 +111,7 @@ void DrawCbzLoadFailure(Book *book, Text *ts, int page_index,
   if (!book || !ts)
     return;
 
-  ScopedTextRenderState saved_state(ts);
+  const ScopedTextState saved_state(ts);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->margin.bottom = 0;
 
@@ -488,7 +461,7 @@ void Book::DrawCurrentCbzView(Text *ts) {
           cbz_state->target_bottom_height -
               2 * fixed_layout_preview::kPadding);
 
-  ScopedTextRenderState saved_state(ts);
+  const ScopedTextState saved_state(ts);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->margin.bottom = 0;
 

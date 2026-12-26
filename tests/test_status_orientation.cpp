@@ -50,7 +50,7 @@ struct Book {
 struct Text {
   struct Printed { std::string value; u16 *screen; int x, y; };
   struct Cleared { u16 *screen; int x0, y0, x1, y1; };
-  struct Margins { int bottom = 36; } margin;
+  struct Margins { int left = 12, right = 12, bottom = 36; } margin;
   u16 left{}, right{};
   u16 *screenleft = &left, *screenright = &right, *screen = screenleft;
   u8 orientation = orientation_utils::ORIENT_LANDSCAPE;
@@ -63,6 +63,14 @@ struct Text {
   int GetStyle() const { return style; }
   void SetStyle(int value) { style = value; }
   int GetHeight() const { return 12; }
+  int GetPixelSize() const { return 12; }
+  void SetPixelSize(int) {}
+  int GetColorMode() const { return 0; }
+  void SetColorMode(int) {}
+  bool IsAutoWrapEnabled() const { return true; }
+  void SetAutoWrapEnabled(bool) {}
+  bool IsClipToContentEnabled() const { return false; }
+  void SetClipToContentEnabled(bool) {}
   int LogicalWidth() const {
     return orientation_utils::IsLandscape(orientation)
         ? (screen == screenleft ? 400 : 320) : 240;
@@ -112,6 +120,7 @@ void FormatBatteryString(char *out, size_t size, u8 percent, bool, bool) {
 }
 
 static const char *kOpeningStatusLabel = "opening";
+#include "ui/scoped_text_state.h"
 #include "status_orientation_under_test.inc"
 namespace app_flow_utils {
 #include "status_snapshot_under_test.inc"

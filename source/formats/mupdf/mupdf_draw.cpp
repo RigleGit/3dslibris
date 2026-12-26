@@ -14,6 +14,7 @@
 #include "settings/prefs.h"
 #include "shared/debug_log.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 
 namespace {
 
@@ -52,11 +53,7 @@ static void DrawMuPdfLoadFailure(Book *book, Text *ts, int page_index,
   if (!book || !ts)
     return;
 
-  const int saved_style = ts->GetStyle();
-  const int saved_color = ts->GetColorMode();
-  u16 *saved_screen = ts->GetScreen();
-  const int saved_bottom_margin = ts->margin.bottom;
-
+  const ScopedTextState saved_state(ts);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->margin.bottom = 0;
 
@@ -104,11 +101,6 @@ static void DrawMuPdfLoadFailure(Book *book, Text *ts, int page_index,
     ts->SetPen(12, 48);
     ts->PrintString("use L/R or B to leave");
   }
-
-  ts->SetStyle(saved_style);
-  ts->SetColorMode(saved_color);
-  ts->SetScreen(saved_screen);
-  ts->margin.bottom = saved_bottom_margin;
 }
 
 } // namespace
@@ -318,11 +310,7 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
           mupdf_state->target_bottom_width - 2 * kPdfPreviewPadding,
           mupdf_state->target_bottom_height - 2 * kPdfPreviewPadding);
 
-  const int saved_style = ts->GetStyle();
-  const int saved_color = ts->GetColorMode();
-  u16 *saved_screen = ts->GetScreen();
-  const int saved_bottom_margin = ts->margin.bottom;
-
+  const ScopedTextState saved_state(ts);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->margin.bottom = 0;
 
@@ -412,10 +400,6 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
       preview_layout, viewport_rect);
   fixed_perf::ViewStage("pdf.preview_panel", fixed_perf::Now() - perf_phase);
   perf_phase = fixed_perf::Now();
-  ts->SetStyle(saved_style);
-  ts->SetColorMode(saved_color);
-  ts->SetScreen(saved_screen);
-  ts->margin.bottom = saved_bottom_margin;
   fixed_perf::ViewStage("pdf.overlay", fixed_perf::Now() - perf_phase);
   fixed_perf::ViewStage("pdf.draw_total", fixed_perf::Now() - perf_draw_start);
   fixed_perf::Drawn(has_interactive_tile || gpu_drawn ? 2 : 1);

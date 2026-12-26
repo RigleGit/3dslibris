@@ -13,6 +13,7 @@
 #include "shared/text_wrap_adapter.h"
 #include "ui/button_text_layout.h"
 #include "ui/touch_utils.h"
+#include "ui/scoped_text_state.h"
 #include <3ds.h>
 #include <algorithm>
 #include <cstdio>
@@ -206,14 +207,12 @@ void ReaderController::DrawSearch() {
     const bool landscape = orientation_utils::IsLandscape(s.book->GetOrientation());
     ts->SetScreen(landscape ? ts->screenright : ts->screenleft);
     const int height = ts->LogicalHeight();
-    const int size = ts->GetPixelSize(), style = ts->GetStyle(), bottom = ts->margin.bottom;
-    const bool wrap = ts->IsAutoWrapEnabled();
+    const ScopedTextState saved_state(ts, ScopedTextState::LeaveScreen);
     ts->margin.bottom = 0; ts->SetStyle(TEXT_STYLE_BROWSER); ts->SetPixelSize(10);
     ts->SetAutoWrapEnabled(false);
     ts->ClearRect(0, height - 24, ts->LogicalWidth(), height);
     ts->SetPen(5, height - 14); ts->PrintString(ShortLabel(s.message, 38).c_str());
     ts->SetPen(5, height - 3); ts->PrintString("L/R find  X edit  A/B read");
-    ts->SetAutoWrapEnabled(wrap); ts->SetPixelSize(size); ts->SetStyle(style); ts->margin.bottom = bottom;
     ts->MarkAllScreensDirty();
   }
   s.dirty = false;

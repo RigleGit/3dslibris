@@ -23,6 +23,7 @@
 #include "book/page.h"
 #include "shared/orientation_utils.h"
 #include "ui/touch_utils.h"
+#include "ui/scoped_text_state.h"
 
 namespace {
 
@@ -217,15 +218,14 @@ void PagedListMenu::Draw() {
   char label[32];
   u16 total_pages = page_sizes.empty() ? GetPageCount() : (u16)page_sizes.size();
   snprintf(label, sizeof(label), "Pg %d/%d", GetCurrentPage(), total_pages);
-  const bool saved_wrap = ts->IsAutoWrapEnabled();
-  const int saved_margin_right = ts->margin.right;
-  ts->SetAutoWrapEnabled(false);
-  ts->margin.right = 0;
-  ts->SetPen(std::max(LIST_HEADER_X, LIST_ROW_X + LIST_ROW_W - ts->GetStringAdvance(label)),
-             LIST_HEADER_Y);
-  ts->PrintString(label);
-  ts->margin.right = saved_margin_right;
-  ts->SetAutoWrapEnabled(saved_wrap);
+  {
+    const ScopedTextState saved_state(ts);
+    ts->SetAutoWrapEnabled(false);
+    ts->margin.right = 0;
+    ts->SetPen(std::max(LIST_HEADER_X, LIST_ROW_X + LIST_ROW_W - ts->GetStringAdvance(label)),
+               LIST_HEADER_Y);
+    ts->PrintString(label);
+  }
 
   LayoutFooterButtons();
   if (page > 0)

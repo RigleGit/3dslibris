@@ -46,6 +46,7 @@
 #include "ui/text.h"
 #include "ui/screen_layout_constants.h"
 #include "ui/text_limits.h"
+#include "ui/scoped_text_state.h"
 
 static const int PREFS_LIBRARY_BTN_X = 130;
 static const int PREFS_LIBRARY_BTN_Y = 286;
@@ -464,10 +465,7 @@ void SettingsController::PrefsInit() {
 
 void SettingsController::PrefsDraw() {
   Text *ts = app_.ts.get();
-  int colorMode = ts->GetColorMode();
-  u16 *screen = ts->GetScreen();
-  int style = ts->GetStyle();
-  int savedBottomMargin = ts->margin.bottom;
+  const ScopedTextState saved_state(ts);
 
   ts->margin.bottom = 0;
 
@@ -538,7 +536,6 @@ void SettingsController::PrefsDraw() {
   ts->PrintSplash(ts->screenleft);
   if (app_.IsBookSettingsContext() && app_.IsPrefsLayoutNoticePending() &&
       app_.GetCurrentBook() && app_.BookNeedsRelayout(app_.GetCurrentBook())) {
-    const u8 savedPixelSize = ts->GetPixelSize();
     static const u16 kLayoutNoticeColor = RGB565FromU8(188.0f, 36.0f, 36.0f);
     static const u16 kLayoutNoticeBg = RGB565FromU8(255.0f, 255.0f, 255.0f);
     const char *line1 = "reopen book to";
@@ -572,13 +569,7 @@ void SettingsController::PrefsDraw() {
     ts->SetPen((u16)line2x, (u16)line2y);
     ts->PrintString(line2);
     ts->ClearTextColorOverride();
-    ts->SetPixelSize(savedPixelSize);
   }
-
-  ts->SetStyle(style);
-  ts->SetColorMode(colorMode);
-  ts->margin.bottom = savedBottomMargin;
-  ts->SetScreen(screen);
 
   app_.SetPrefsDirty(false);
 }

@@ -11,6 +11,7 @@
 #include "shared/debug_log.h"
 #include "shared/text_unicode_utils.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 #include "settings/prefs.h"
 #include <3ds.h>
 #include <new>
@@ -276,9 +277,7 @@ void LibraryController::DrawLibraryPreload() {
     return;
   auto &s = *preload_;
   Text *ts = app_.ts.get();
-  const int style = ts->GetStyle(), size = ts->GetPixelSize(),
-            bottom = ts->margin.bottom;
-  const bool wrap = ts->IsAutoWrapEnabled();
+  const ScopedTextState saved_state(ts, ScopedTextState::LeaveScreen);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->SetPixelSize(10);
   ts->SetAutoWrapEnabled(false);
@@ -353,10 +352,6 @@ void LibraryController::DrawLibraryPreload() {
   ts->PrintString("Other formats: external covers");
   s.action.Label(s.finished ? "back to settings" : "cancel");
   s.action.Draw(false);
-  ts->margin.bottom = bottom;
-  ts->SetAutoWrapEnabled(wrap);
-  ts->SetPixelSize(size);
-  ts->SetStyle(style);
   ts->MarkAllScreensDirty();
 }
 void LibraryController::RunLibraryPreloadFrame(const FrameInput &input) {

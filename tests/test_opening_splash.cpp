@@ -56,6 +56,13 @@ public:
   void ClearScreen() {
     printed.clear();
   }
+  struct { int left = 12, right = 12, bottom = 36; } margin;
+  int GetPixelSize() { return 12; }
+  void SetPixelSize(int) {}
+  bool IsAutoWrapEnabled() { return true; }
+  void SetAutoWrapEnabled(bool) {}
+  bool IsClipToContentEnabled() { return false; }
+  void SetClipToContentEnabled(bool) {}
   void PrintSplash(u16 *) { splash_orientation = orientation; }
   void MarkAllScreensDirty() {}
   void SetPen(u16 a, u16 b) {
@@ -127,6 +134,7 @@ struct App {
 void gfxFlushBuffers() {}
 void gfxSwapBuffers() { assert(!swap_pending); swap_pending = true; }
 namespace reader_internal {
+#include "ui/scoped_text_state.h"
 #include "opening_splash_under_test.inc"
 }
 void TestLoadingForHand(u8 handedness) {

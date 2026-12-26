@@ -13,7 +13,7 @@ done
 python3 "$ROOT/tests/extract_test_function.py" \
   "$SOURCE_ROOT/source/library/browser_list_view.cpp" 'void DrawPage(' \
   > "$TASK_TMP/browser_list_render_under_test.inc"
-build_test test_browser_list_render -- -I"$ROOT/tests/stubs" \
+build_test test_browser_list_render -- -I"$ROOT/tests/stubs/own_text" -I"$ROOT/tests/stubs" \
   -I"$SOURCE_ROOT/include" -I"$TASK_TMP" \
   "$ROOT/tests/test_browser_list_render.cpp" \
   "$ROOT/source/library/browser_view_utils.cpp" \

@@ -25,6 +25,7 @@
 #include "shared/path_constants.h"
 #include "shared/text_unicode_utils.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 
 namespace {
 
@@ -244,9 +245,7 @@ void StatsController::RunFrame(const FrameInput &input) {
 
 void StatsController::Draw() {
   Text *ts = app_.ts.get();
-  const int style = ts->GetStyle(), size = ts->GetPixelSize(),
-            bottom = ts->margin.bottom;
-  const bool wrap = ts->IsAutoWrapEnabled();
+  const ScopedTextState saved_state(ts, ScopedTextState::LeaveScreen);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->SetPixelSize(10);
   ts->SetAutoWrapEnabled(false);
@@ -392,10 +391,6 @@ void StatsController::Draw() {
   }
   back_button_.Draw(false);
 
-  ts->margin.bottom = bottom;
-  ts->SetAutoWrapEnabled(wrap);
-  ts->SetPixelSize(size);
-  ts->SetStyle(style);
   ts->MarkAllScreensDirty();
 }
 

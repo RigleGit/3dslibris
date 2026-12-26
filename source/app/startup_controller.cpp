@@ -37,6 +37,7 @@
 #include "library/browser_view_utils.h"
 #include "ui/text.h"
 #include "ui/ui_button_skin.h"
+#include "ui/scoped_text_state.h"
 #include "app/version.h"
 
 namespace
@@ -181,52 +182,45 @@ void StartupController::DrawBootStatus(const char *title,
                                        const std::vector<std::string> &lines,
                                        bool fatal)
 {
-  // Preserve the caller's Text state; boot UI temporarily overrides style,
-  // screen target, and pixel size and must restore them before returning.
-  int savedStyle = app_.ts->GetStyle();
-  int savedColorMode = app_.ts->GetColorMode();
-  u16 *savedScreen = app_.ts->GetScreen();
-  int savedPixelSize = app_.ts->pixelsize;
-
-  app_.ts->SetStyle(TEXT_STYLE_BROWSER);
-  app_.ts->SetPixelSize(10);
-
-  app_.ts->SetScreen(app_.ts->screenleft);
-  const int orientation = app_.ts->GetOrientation();
-  if (!splash_drawn_ || splash_orientation_ != orientation ||
-      splash_color_mode_ != savedColorMode) {
-    app_.ts->PrintSplash(app_.ts->screenleft);
-    splash_drawn_ = true;
-    splash_orientation_ = orientation;
-    splash_color_mode_ = savedColorMode;
-  }
-
-  app_.ts->SetScreen(app_.ts->screenright);
-  app_.ts->ClearScreen();
-  app_.DrawBottomGradientBackground();
-  app_.ts->DrawRect(8, 10, 232, fatal ? 76 : 64, 0xC618);
-  app_.ts->SetPixelSize(14);
-  app_.ts->SetPen(14, 20);
-  app_.ts->PrintString(title && *title ? title : "Booting");
-  app_.ts->SetPixelSize(10);
-  for (size_t i = 0; i < lines.size(); i++)
+  const int savedColorMode = app_.ts->GetColorMode();
   {
-    app_.ts->SetPen(14, 84 + (int)i * 18);
-    app_.ts->PrintString(lines[i].c_str());
-  }
+    const ScopedTextState saved_state(app_.ts.get());
+    app_.ts->SetStyle(TEXT_STYLE_BROWSER);
+    app_.ts->SetPixelSize(10);
 
-  if (!fatal)
-    app_.ts->DrawRect(14, 138, 226, 152, 0xBDF7);
-  else
-  {
-    app_.ts->SetPen(14, 216);
-    app_.ts->PrintString("Press START to exit");
-  }
+    app_.ts->SetScreen(app_.ts->screenleft);
+    const int orientation = app_.ts->GetOrientation();
+    if (!splash_drawn_ || splash_orientation_ != orientation ||
+        splash_color_mode_ != savedColorMode) {
+      app_.ts->PrintSplash(app_.ts->screenleft);
+      splash_drawn_ = true;
+      splash_orientation_ = orientation;
+      splash_color_mode_ = savedColorMode;
+    }
 
-  app_.ts->SetStyle(savedStyle);
-  app_.ts->SetColorMode(savedColorMode);
-  app_.ts->SetScreen(savedScreen);
-  app_.ts->SetPixelSize(savedPixelSize);
+    app_.ts->SetScreen(app_.ts->screenright);
+    app_.ts->ClearScreen();
+    app_.DrawBottomGradientBackground();
+    app_.ts->DrawRect(8, 10, 232, fatal ? 76 : 64, 0xC618);
+    app_.ts->SetPixelSize(14);
+    app_.ts->SetPen(14, 20);
+    app_.ts->PrintString(title && *title ? title : "Booting");
+    app_.ts->SetPixelSize(10);
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+      app_.ts->SetPen(14, 84 + (int)i * 18);
+      app_.ts->PrintString(lines[i].c_str());
+    }
+
+    if (!fatal)
+      app_.ts->DrawRect(14, 138, 226, 152, 0xBDF7);
+    else
+    {
+      app_.ts->SetPen(14, 216);
+      app_.ts->PrintString("Press START to exit");
+    }
+
+  }
 
   if (app_.ts->BlitToFramebuffer())
   {

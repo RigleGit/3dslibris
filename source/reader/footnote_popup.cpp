@@ -10,6 +10,7 @@
 
 #include "shared/orientation_utils.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 
 namespace footnote_popup {
 
@@ -88,8 +89,7 @@ void Scroll(State *s, int delta_lines) {
 void Draw(Text *ts, const State &s, unsigned char orientation) {
   if (!ts)
     return;
-  const int saved_style = ts->GetStyle();
-  u16 *saved_screen = ts->GetScreen();
+  const ScopedTextState saved_state(ts);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   const Geometry g = ComputeGeometry(ts, s.link_screen_index, orientation);
   u16 *target = g.popup_left ? ts->screenleft : ts->screenright;
@@ -129,8 +129,6 @@ void Draw(Text *ts, const State &s, unsigned char orientation) {
   }
 
   ts->MarkScreenDirty(target);
-  ts->SetScreen(saved_screen);
-  ts->SetStyle(saved_style);
 }
 
 } // namespace footnote_popup

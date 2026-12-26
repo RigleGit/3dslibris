@@ -24,13 +24,17 @@ struct Book {
 };
 
 struct Text {
-  struct Margins { int left = 0, right = 0; } margin;
+  struct Margins { int left = 0, right = 0, bottom = 0; } margin;
   struct Display { int width = 240; } display;
   struct Printed { std::string text; int x, y; };
   std::vector<Printed> printed;
   int style = 0, x = 0, y = 0;
   bool clip = false, wrap = true;
   int GetColorMode() const { return 0; }
+  void SetColorMode(int) {}
+  int GetPixelSize() const { return 12; }
+  u16 *GetScreen() const { return nullptr; }
+  void SetScreen(u16 *) {}
   int GetHeight() const { return 12; }
   int GetStyle() const { return style; }
   void SetStyle(int value) { style = value; }
@@ -85,6 +89,7 @@ namespace browser_presentation_utils {
 std::string BuildBrowserDisplayName(Book *book) { return book->title; }
 static int g_checks = 0;
 void DrawFinishedCheck(Text *, int, int, unsigned short) { g_checks++; }
+#include "ui/scoped_text_state.h"
 #include "browser_wrapped_title_under_test.inc"
 }
 namespace browser_list_view {

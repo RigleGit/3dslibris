@@ -16,6 +16,7 @@
 #include "shared/touch_map_utils.h"
 #include "shared/text_unicode_utils.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -24,22 +25,12 @@
 namespace {
 // Preserve reader text state, since closing the viewer must not change layout.
 struct TextState {
-  Text *text;
-  int size, style, bottom;
-  bool wrap;
-  explicit TextState(Text *t)
-      : text(t), size(t->GetPixelSize()), style(t->GetStyle()),
-        bottom(t->margin.bottom), wrap(t->IsAutoWrapEnabled()) {
+  ScopedTextState saved;
+  explicit TextState(Text *t) : saved(t, ScopedTextState::LeaveScreen) {
     t->margin.bottom = 0;
     t->SetStyle(TEXT_STYLE_BROWSER);
     t->SetPixelSize(10);
     t->SetAutoWrapEnabled(false);
-  }
-  ~TextState() {
-    text->SetAutoWrapEnabled(wrap);
-    text->SetPixelSize(size);
-    text->SetStyle(style);
-    text->margin.bottom = bottom;
   }
 };
 void Blit(Text *ts, u16 *screen, int height, int x, int y, int w, int h,

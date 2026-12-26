@@ -10,6 +10,7 @@
 #include "shared/text_wrap_adapter.h"
 #include "shared/utf8_utils.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 
 #ifndef UTF8_FILENAME_DIAG
 #define UTF8_FILENAME_DIAG 0
@@ -239,10 +240,7 @@ void DrawWrappedTitleInsideCover(Text *ts, const std::string &title,
   if (lines.empty())
     return;
 
-  const int saved_margin_left = ts->margin.left;
-  const int saved_margin_right = ts->margin.right;
-  const bool saved_clip = ts->IsClipToContentEnabled();
-  const bool saved_wrap = ts->IsAutoWrapEnabled();
+  const ScopedTextState saved_state(ts);
 
   ts->margin.left = x + kPadX;
   ts->margin.right =
@@ -256,11 +254,6 @@ void DrawWrappedTitleInsideCover(Text *ts, const std::string &title,
     ts->SetPen(x + kPadX, y + top_pad + (int)(i + 1) * line_h);
     ts->PrintString(lines[i].c_str(), style);
   }
-
-  ts->margin.left = saved_margin_left;
-  ts->margin.right = saved_margin_right;
-  ts->SetClipToContentEnabled(saved_clip);
-  ts->SetAutoWrapEnabled(saved_wrap);
 }
 
 void DrawFinishedCheck(Text *ts, int x, int y, unsigned short color) {

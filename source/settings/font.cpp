@@ -35,6 +35,7 @@
 #include "ui/button_text_layout.h"
 #include "ui/text.h"
 #include "ui/touch_utils.h"
+#include "ui/scoped_text_state.h"
 
 namespace {
 
@@ -105,14 +106,11 @@ static int PageOfIndex(const std::vector<int> &sizes, int index) {
 static void DrawPageIndicator(Text *ts, int current, int total) {
   char label[24];
   snprintf(label, sizeof(label), "Pg %d/%d", current, total);
-  const bool saved_wrap = ts->IsAutoWrapEnabled();
-  const int saved_margin_right = ts->margin.right;
+  const ScopedTextState saved_state(ts);
   ts->SetAutoWrapEnabled(false);
   ts->margin.right = 0;
   ts->SetPen(std::max(6, kRowX + kRowW - ts->GetStringAdvance(label)), kHeaderY);
   ts->PrintString(label);
-  ts->margin.right = saved_margin_right;
-  ts->SetAutoWrapEnabled(saved_wrap);
 }
 
 static std::string BasenameOnly(const std::string &path) {

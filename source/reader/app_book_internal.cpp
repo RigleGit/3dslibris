@@ -27,6 +27,7 @@
 #include "shared/string_utils.h"
 #include "settings/prefs.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 #include "book/book_parser.h"
 #include "formats/common/book_error.h"
 
@@ -223,58 +224,54 @@ void DrawOpeningSplashImpl(App *app, unsigned spine_done, unsigned spine_total,
   if (app->render_orientation != app->portrait_orientation)
     app->ApplyRenderOrientation(app->portrait_orientation);
 
-  int savedStyle = app->ts->GetStyle();
-  int savedColorMode = app->ts->GetColorMode();
-  u16 *savedScreen = app->ts->GetScreen();
+  {
+    const ScopedTextState saved_state(app->ts.get());
+    app->ts->SetStyle(TEXT_STYLE_BROWSER);
+    // The top artwork is static during an open; callers skip its costly
+    // rescale between label changes.
+    if (draw_top)
+      app->ts->PrintSplash(app->ts->screenleft);
 
-  app->ts->SetStyle(TEXT_STYLE_BROWSER);
-  // The top artwork is static during an open; callers skip its costly
-  // rescale between label changes.
-  if (draw_top)
-    app->ts->PrintSplash(app->ts->screenleft);
-
-  app->ts->SetScreen(app->ts->screenright);
-  app->ts->ClearScreen();
-  app->DrawBottomGradientBackground();
-  const int line_width =
-      std::max(1, app->ts->LogicalWidth() - 2 * kOpeningTitleMargin);
-  const std::vector<std::string> label_lines = BuildOpeningTitleLines(
-      app->ts.get(), label ? label : "opening book ...", line_width,
-      kOpeningTitleMaxLines, TEXT_STYLE_BROWSER);
-  for (size_t i = 0; i < label_lines.size(); ++i) {
-    app->ts->SetPen(12, (u16)(28 + (int)i * kOpeningTitleLineHeight));
-    app->ts->PrintString(label_lines[i].c_str());
-  }
-  const int label_extra =
-      std::max(0, (int)label_lines.size() - 1) * kOpeningTitleLineHeight;
-
-  const char *name = selected->GetFileName();
-  if (!name || !*name)
-    name = selected->GetTitle();
-  if (name && *name) {
-    std::vector<std::string> lines = BuildOpeningTitleLines(
-        app->ts.get(), name,
-        std::max(1, app->ts->LogicalWidth() - 2 * kOpeningTitleMargin),
+    app->ts->SetScreen(app->ts->screenright);
+    app->ts->ClearScreen();
+    app->DrawBottomGradientBackground();
+    const int line_width =
+        std::max(1, app->ts->LogicalWidth() - 2 * kOpeningTitleMargin);
+    const std::vector<std::string> label_lines = BuildOpeningTitleLines(
+        app->ts.get(), label ? label : "opening book ...", line_width,
         kOpeningTitleMaxLines, TEXT_STYLE_BROWSER);
-    for (size_t i = 0; i < lines.size(); ++i) {
-      app->ts->SetPen(
-          12, (u16)(50 + label_extra + (int)i * kOpeningTitleLineHeight));
-      app->ts->PrintString(lines[i].c_str());
+    for (size_t i = 0; i < label_lines.size(); ++i) {
+      app->ts->SetPen(12, (u16)(28 + (int)i * kOpeningTitleLineHeight));
+      app->ts->PrintString(label_lines[i].c_str());
     }
-  }
+    const int label_extra =
+        std::max(0, (int)label_lines.size() - 1) * kOpeningTitleLineHeight;
 
-  if (spine_total > 0) {
-    unsigned pct = (unsigned)((u64)spine_done * 100u / spine_total);
-    char progress[32];
-    snprintf(progress, sizeof(progress), "%u / %u  (%u%%)", spine_done,
-             spine_total, pct);
-    app->ts->SetPen(12, (u16)(106 + label_extra));
-    app->ts->PrintString(progress);
-  }
+    const char *name = selected->GetFileName();
+    if (!name || !*name)
+      name = selected->GetTitle();
+    if (name && *name) {
+      std::vector<std::string> lines = BuildOpeningTitleLines(
+          app->ts.get(), name,
+          std::max(1, app->ts->LogicalWidth() - 2 * kOpeningTitleMargin),
+          kOpeningTitleMaxLines, TEXT_STYLE_BROWSER);
+      for (size_t i = 0; i < lines.size(); ++i) {
+        app->ts->SetPen(
+            12, (u16)(50 + label_extra + (int)i * kOpeningTitleLineHeight));
+        app->ts->PrintString(lines[i].c_str());
+      }
+    }
 
-  app->ts->SetStyle(savedStyle);
-  app->ts->SetColorMode(savedColorMode);
-  app->ts->SetScreen(savedScreen);
+    if (spine_total > 0) {
+      unsigned pct = (unsigned)((u64)spine_done * 100u / spine_total);
+      char progress[32];
+      snprintf(progress, sizeof(progress), "%u / %u  (%u%%)", spine_done,
+               spine_total, pct);
+      app->ts->SetPen(12, (u16)(106 + label_extra));
+      app->ts->PrintString(progress);
+    }
+
+  }
 
   if (app->ShouldAbortWork())
     return;

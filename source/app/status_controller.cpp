@@ -27,6 +27,7 @@
 #include "shared/orientation_utils.h"
 #include "settings/prefs.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 
 namespace
 {
@@ -172,12 +173,11 @@ void StatusController::UpdateStatus()
     return;
   }
 
-  u16 *screen = app_.ts->GetScreen();
+  const ScopedTextState saved_state(app_.ts.get());
 
   char tmsg[24];
   FormatClockString(tmsg, sizeof(tmsg), timeStruct, app_.prefs->time24h);
 
-  int style = app_.ts->GetStyle();
   app_.ts->SetStyle(TEXT_STYLE_BROWSER); // smaller, readable font
 
   const bool landscape_reflow_hud =
@@ -187,7 +187,6 @@ void StatusController::UpdateStatus()
   if (landscape_reflow_hud)
   {
     app_.ts->SetScreen(app_.ts->screenright);
-    const int saved_bottom_margin = app_.ts->margin.bottom;
     app_.ts->margin.bottom = 0;
     const int screen_width = app_.ts->LogicalWidth();
     const int screen_height = app_.ts->LogicalHeight();
@@ -249,7 +248,6 @@ void StatusController::UpdateStatus()
                           fg_color);
       }
     }
-    app_.ts->margin.bottom = saved_bottom_margin;
   }
   else if (mode == AppMode::Book &&
       UsesFixedLayoutMinimalHud(current_book))
@@ -290,7 +288,7 @@ void StatusController::UpdateStatus()
   else
   {
     app_.ts->SetScreen(app_.ts->screenleft);
-    int savedBottomMargin = app_.ts->margin.bottom;
+    const int savedBottomMargin = app_.ts->margin.bottom;
     app_.ts->margin.bottom = 0;
     u16 fgColor = app_.ts->GetFgColor();
 
@@ -403,10 +401,7 @@ void StatusController::UpdateStatus()
         }
       }
     }
-    app_.ts->margin.bottom = savedBottomMargin;
   }
-  app_.ts->SetStyle(style);
-  app_.ts->SetScreen(screen);
   last_minute_ = minute_of_day;
   last_display_token_ = display_token;
   force_redraw_ = false;

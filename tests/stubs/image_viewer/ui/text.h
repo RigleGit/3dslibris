@@ -21,7 +21,7 @@ public:
   u16 left[400 * 240]{}, right[400 * 240]{};
   u16 *screenleft = left, *screenright = right, *screen = left;
   struct {
-    int bottom = 36;
+    int left = 12, right = 12, bottom = 36;
   } margin;
   bool landscape = false, wrap = true;
   bool screenright_dirty = false;
@@ -30,6 +30,14 @@ public:
   void FillRect(u16, u16, u16, u16, u16) {}
   u8 orientation = 0;
   int pixelsize = 14, style = 0, x = 0, y = 0;
+  bool IsClipToContentEnabled() const {
+    return false;
+  }
+  void SetClipToContentEnabled(bool) {}
+  void SetColorMode(int) {}
+  int GetColorMode() const {
+    return 0;
+  }
   int GetPixelSize() const {
     return pixelsize;
   }

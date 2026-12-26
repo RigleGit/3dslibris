@@ -117,6 +117,7 @@ struct LibraryController {
  void RebuildRoot() {inside_folder_=false;app_.books=root_books_;app_.selected=app_.books[0];}
 };
 static std::string FitPreload(Text *,const std::string &text) {return text;}
+#include "ui/scoped_text_state.h"
 #include "preload_ui.inc"
 int main() {
  App app;LibraryController owner(app);FrameInput input;

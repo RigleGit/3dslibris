@@ -11,6 +11,7 @@
 #include "shared/text_wrap_adapter.h"
 #include "ui/button_text_layout.h"
 #include "ui/text.h"
+#include "ui/scoped_text_state.h"
 #include <3ds.h>
 #include <algorithm>
 #include <new>
@@ -208,8 +209,7 @@ void LibraryController::EditLibrarySearch() {
 void LibraryController::DrawLibrarySearch() {
   if(!search_ || app_.ShouldAbortWork()) return;
   auto &s=*search_;Text *ts=app_.ts.get();
-  const int style=ts->GetStyle(),size=ts->GetPixelSize(),bottom=ts->margin.bottom;
-  const bool wrap=ts->IsAutoWrapEnabled();
+  const ScopedTextState saved_state(ts, ScopedTextState::LeaveScreen);
   ts->SetStyle(TEXT_STYLE_BROWSER);ts->SetPixelSize(10);ts->SetAutoWrapEnabled(false);ts->margin.bottom=0;
   ts->SetScreen(ts->screenleft);ts->ClearScreen();
   ts->SetPen(6,24);ts->PrintString("library search");
@@ -265,7 +265,6 @@ void LibraryController::DrawLibrarySearch() {
     }
     for(int i=0;i<3;++i) s.footer[i].Draw(false);
   }
-  ts->margin.bottom=bottom;ts->SetAutoWrapEnabled(wrap);ts->SetPixelSize(size);ts->SetStyle(style);
   ts->MarkAllScreensDirty();s.dirty=false;
 }
 void LibraryController::RunLibrarySearchFrame(const FrameInput &input) {

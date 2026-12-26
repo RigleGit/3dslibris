@@ -199,6 +199,7 @@ namespace book_ext_utils {
 inline bool IsMobiFamily(const char *n) { return HasExtCI(n, ".mobi"); }
 inline bool IsFb2Family(const char *n) { return HasExtCI(n, ".fb2"); }
 }
+#include "ui/scoped_text_state.h"
 #include "image_viewer_under_test.inc"
 
 struct Fixture {

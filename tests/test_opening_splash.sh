@@ -14,5 +14,5 @@ for signature in 'void App::SetOrientation(' 'void App::SetHandedness('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/app/app.cpp" "$signature" >> "$TASK_TMP/opening_orientation_under_test.inc"
 done
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/app/app_views.cpp" 'void App::ShowCurrentBookView(' >> "$TASK_TMP/opening_orientation_under_test.inc"
-build_test test_opening_splash -- -I"$TASK_TMP" -I"$ROOT/tests/stubs" -I"$ROOT/include" -I"$ROOT/third_party/utf8proc" \
+build_test test_opening_splash -- -I"$TASK_TMP" -I"$ROOT/tests/stubs/own_text" -I"$ROOT/tests/stubs" -I"$ROOT/include" -I"$ROOT/third_party/utf8proc" \
  "$ROOT/tests/test_opening_splash.cpp"
