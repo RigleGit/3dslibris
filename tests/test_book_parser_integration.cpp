@@ -2521,6 +2521,26 @@ void TestCancelledOpenAndRecovery() {
   }
 }
 
+// A saved position beyond the end opens at the last page.
+void TestSavedPositionPastTheEnd() {
+  Text text; text.display.width=240; text.display.height=240;
+  BookContext ctx; ctx.text=&text; Book book(ctx);
+  const std::string folder = getenv("TEST_CBZ_READING_DIR");
+  std::ofstream out(folder + "/long.txt");
+  for (int i = 0; i < 400; ++i) out << "Line " << i << " of a longer text.\n";
+  out.close();
+  book.SetFolderName(folder.c_str()); book.SetFileName("long.txt");
+  assert(book_parser::Open(&book) == 0);
+  const int count = book.GetPageCount();
+  assert(count > 1);
+  for (int saved : {count - 1, count, count + 1, count + 100}) {
+    book.Close(); book.SetPosition(saved);
+    assert(book_parser::Open(&book) == 0);
+    test::ExpectEq("saved position past the end", book.GetPosition(), count - 1);
+  }
+  book.Close();
+}
+
 void TestCbzReadPageZoomCloseAndReopen() {
   const char *folder=getenv("TEST_CBZ_READING_DIR"); assert(folder);
   Text text; text.display.width=240; text.display.height=240;
@@ -4963,6 +4983,7 @@ int main(int argc, char **argv) {
   TestFb2NestedNavigation();
   TestOpenErrorMessages();
   TestEpubMetadataOpenCloseRecovery();
+  TestSavedPositionPastTheEnd();
   TestCbzReadPageZoomCloseAndReopen();
   TestCbzZoomFramingSurvivesTransientReset();
   TestDjvuReadPageZoomCloseAndReopen();

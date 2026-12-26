@@ -16,10 +16,26 @@ struct Book {
   unsigned open_session=0;
   void SetOpenSessionId(unsigned value) { open_session=value; }
   void Close();
+  int pages=0, position=0;
+  int GetPageCount() const { return pages; }
+  int GetPosition() const { return position; }
+  // As Book::SetPosition: out of range goes to the nearest page.
+  void SetPosition(int pos) { position = pos >= pages ? pages - 1 : pos; }
+  bool IsCbz() const { return false; }
+  void ResetCbzFailureState() {}
+  void ResetCbzTransientViewState() {}
 };
+enum class AppMode { Browser, Book };
+struct Text {};
+namespace orientation_utils { bool IsTurnedRight(int) { return false; } }
+namespace book_nav { void DrawPage(Book *, Text *) {} }
 struct App {
   Book *current=nullptr; Book *selected=nullptr; unsigned int session=7;
   std::string status;
+  struct { int orientation=0; } reader_layout;
+  struct { Text *get() { return nullptr; } } ts;
+  AppMode GetMode() const { return AppMode::Book; }
+  void ShowCurrentBookView() {}
   Book *GetCurrentBook() const { return current; }
   Book *GetSelectedBook() const { return selected; }
   void PrintStatus(const char *value) { status=value; }
@@ -44,6 +60,7 @@ int Open(Book *book) {
 }
 }
 namespace reader_internal {
+void ResetBookRenderState(App *, bool, const char *) {}
 #include "book_switch_under_test.inc"
 }
 static void TestSynchronousOpenFailure() {
@@ -59,6 +76,18 @@ static void TestSynchronousOpenFailure() {
   assert(selected.open_session == 42 && app.status == "error (12)");
   app.selected=nullptr;
   assert(OpenSelectedBook(&app, 42) == 254);
+}
+static void TestReusedBookKeepsPositionInRange() {
+  App app; Book book; app.selected=&book; book.pages=80;
+  const int saved[]={47, 79, 80, 200}, expected[]={47, 79, 79, 79};
+  for (int i=0; i<4; ++i) {
+    book.position=saved[i];
+    assert(reader_internal::ReuseParsedBook(&app));
+    if (book.position != expected[i]) {
+      fprintf(stderr, "reuse from %d: expected %d, got %d\n", saved[i], expected[i], book.position);
+      std::exit(1);
+    }
+  }
 }
 static void TestSwitchAndFailedOpenCleanup() {
   using namespace reader_internal;
@@ -109,5 +138,6 @@ void ExpectCString(const char *label, const char *actual, const char *expected) 
 int main() {
   TestSwitchAndFailedOpenCleanup();
   TestSynchronousOpenFailure();
+  TestReusedBookKeepsPositionInRange();
   return 0;
 }

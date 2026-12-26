@@ -190,7 +190,7 @@ bool ReuseParsedBook(App *app) {
                        "OpenBook: reset text renderer state (reuse)");
   Book *current = app->GetCurrentBook();
   if (current->GetPosition() >= current->GetPageCount())
-    current->SetPosition(0);
+    current->SetPosition(current->GetPosition()); // past the end: last page
   book_nav::DrawPage(current, app->ts.get());
   return true;
 }

@@ -198,8 +198,8 @@ uint8_t OpenPrepared(Book *book) {
     err = Parse(book, true);
   }
 
-  if (!err && book->GetPosition() > (int)book->GetPageCount())
-    book->SetPosition((int)book->GetPageCount() - 1);
+  if (!err)
+    book->SetPosition(book->GetPosition()); // past the end: last page
   return err;
 }
 

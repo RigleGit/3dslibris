@@ -279,8 +279,6 @@ u8 ReaderController::OpenBook()
   // Cache-save progress keeps the portrait splash active until this point.
   if (app_.render_orientation != app_.reader_layout.orientation)
     app_.ApplyRenderOrientation(app_.reader_layout.orientation);
-  if (bookcurrent_->GetPosition() >= pageCount)
-    bookcurrent_->SetPosition(0);
   book_nav::DrawPage(bookcurrent_, ts);
   boot_trace::Boot("open book first page drawn");
   app_.RequestStatusRedraw();
