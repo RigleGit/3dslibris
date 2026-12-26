@@ -99,7 +99,9 @@ static void DrawMuPdfLoadFailure(Book *book, Text *ts, int page_index,
     ts->SetPen(12, 28);
     ts->PrintString("MuPDF preview failed");
     ts->SetPen(12, 48);
-    ts->PrintString("use L/R or B to leave");
+    ts->PrintString("L/R: turn page");
+    ts->SetPen(12, 68);
+    ts->PrintString("START: back to library");
   }
 }
 
