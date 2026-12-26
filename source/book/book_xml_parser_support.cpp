@@ -225,6 +225,7 @@ void OpenFlowParagraph(parsedata_t *p, const char *style) {
   // A new page restores the alignment from this; the block stack has the one
   // in effect, after the reader's setting.
   p->last_p_style.clear();
+  p->keep_punctuation_inside = true;
 }
 
 void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len) {
@@ -290,6 +291,7 @@ void CloseFlowParagraph(parsedata_t *p, bool has_words) {
     BreakFlowLine(p);
   p->paragraph_has_content = has_words;
   book_xml_block_handler::HandleBlockElementEnd(p, p->ts, "p");
+  p->keep_punctuation_inside = false;
   const bool aligned = p->block_text_align_stack[p->stacksize - 1];
   parse_pop(p);
   if (aligned)

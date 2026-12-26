@@ -1156,6 +1156,13 @@ void Page::DrawState::PrepareJustifiedLine() {
 void Page::DrawState::AlignGlyph() {
   if (!ts->linebegan || line_alignment_pending)
     justify_line_active = false;
+  const u8 script_size = ts->GetPixelSize();
+  const bool at_text_size =
+      (superscript || subscript) && script_saved_pixelsize != 0 && book &&
+      book->measure_lines_at_text_size &&
+      (!ts->linebegan || line_alignment_pending);
+  if (at_text_size)
+    ts->SetPixelSize(script_saved_pixelsize);
   if (rtl_paragraph && !ts->linebegan) {
     int line_width;
     if (rtl_line_px > 0) {
@@ -1207,6 +1214,8 @@ void Page::DrawState::AlignGlyph() {
              !rtl_paragraph && !in_preformatted_block) {
     PrepareJustifiedLine();
   }
+  if (at_text_size)
+    ts->SetPixelSize(script_size);
 }
 
 void Page::DrawState::ResolvePublisherColors() {

@@ -113,6 +113,7 @@ Book::Book(const BookContext &c) : ctx(c) {
   reflow_worker_state = NULL;
   inline_image_probe_uf = NULL;
   format = FORMAT_UNDEF;
+  measure_lines_at_text_size = false;
 
   // Position state / basic rendering
   position = 0;

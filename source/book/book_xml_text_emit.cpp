@@ -47,6 +47,15 @@ namespace {
 
 static const int kTextWrapRightGuardPx = 2;
 
+// Punctuation that stays with the word before it even past the right edge.
+// Where p asks, only while it stays within the margin.
+bool GluesPunctuation(const parsedata_t *p, bool linebegan, bool attached,
+                      int end_x, int right_edge, int margin_right) {
+  return linebegan && attached &&
+         (!p || !p->keep_punctuation_inside ||
+          end_x < right_edge + margin_right / 2);
+}
+
 // Width limits for the line being built. With per-screen metrics (landscape)
 // they follow p->screen, because a screen advance changes the wrap width
 // mid-fragment; otherwise the fragment-start width applies throughout.
@@ -548,7 +557,9 @@ int CountFlowedLines(const parsedata_t *p,
     const bool attached =
         SegmentIsOnlyClosingAttachedPunctuation(run, i, end);
     const bool need_wrap =
-        (x + seg.width >= limits.right_edge) && !(linebegan && attached);
+        (x + seg.width >= limits.right_edge) &&
+        !GluesPunctuation(p, linebegan, attached, x + seg.width,
+                          limits.right_edge, metrics.margin_right);
     if (need_wrap && linebegan && metrics.hyphen_advance > 0) {
       int prefix_px = 0;
       const size_t prefix_end = FindHyphenationBreak(
@@ -797,7 +808,9 @@ void EmitFlowedShapedText(
       ++next_line;
     const bool need_wrap = break_before || split_word ||
         ((p->pen.x + advance) >= limits.right_edge &&
-         !(p->linebegan && attached_closing_punctuation));
+         !GluesPunctuation(p, p->linebegan, attached_closing_punctuation,
+                           p->pen.x + advance, limits.right_edge,
+                           metrics.margin_right));
 #if defined(DSLIBRIS_DEBUG) && EPUB_LINE_TRACE
     const std::string segment_text = DebugSegmentText(
         txt, unit.text.byte_offset,

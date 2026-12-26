@@ -1519,6 +1519,26 @@ void TestDocxParagraphSpacing() {
   test::ExpectGt("spacing 2 is wider", gap[2], gap[1]);
 }
 
+void TestDocxNothingPastTheEdge() {
+  for (const char *doc : {"scripts.docx", "longword.docx"}) {
+    for (int font_size : {10, 12, 14}) {
+      DrawnDoc d(0, font_size);
+      test::ExpectEq("edge DOCX opens",
+                     d.Run("TEST_DOCX_READING_DIR", doc), 0);
+      test::ExpectEq((std::string(doc) + " px" + std::to_string(font_size) +
+                      " past the right edge").c_str(),
+                     d.past_right_edge, 0);
+    }
+  }
+  LayoutRun run(0, false, 0);
+  test::ExpectEq("tabbed heading opens",
+                 run.d.Run("TEST_DOCX_READING_DIR", "tabheading.docx"), 0);
+  test::ExpectEq("tabbed heading stays on screen", run.d.past_right_edge, 0);
+  for (const DrawnDoc::Line &l : run.d.lines)
+    test::ExpectTrue("tabbed heading centred",
+                     std::abs((l.left - l.margin) - (l.edge - l.right)) <= 20);
+}
+
 void TestOdtLayout() {
   TestHyphenationPatterns patterns;
   const struct { const char *tag, *book, *left, *justify; } cases[] = {
@@ -4361,6 +4381,7 @@ int main(int argc, char **argv) {
       TestDocxHyphenation();
       TestDocxAroundJustified();
       TestDocxParagraphSpacing();
+      TestDocxNothingPastTheEdge();
       TestOdtLayout();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
@@ -4430,6 +4451,7 @@ int main(int argc, char **argv) {
   TestDocxHyphenation();
   TestDocxAroundJustified();
   TestDocxParagraphSpacing();
+  TestDocxNothingPastTheEdge();
   TestOdtLayout();
   TestDocxRealDocuments();
   TestFb2NestedNavigation();

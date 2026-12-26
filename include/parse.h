@@ -130,6 +130,9 @@ struct parsedata_t {
 	u8 base_font_size_px;
 	u8 css_px_baseline; // publisher's body font-size px (default 16 = CSS standard)
 	bool coalesce_text_segments;
+	// Word processor flow paragraphs: punctuation left over from a split word
+	// wraps instead of running past the margin.
+	bool keep_punctuation_inside;
 	std::string inline_text_tail;
 	u8 latin1_advance_cache_next_slot;
 	u8 latin1_advance_cache_style[LATIN1_ADVANCE_CACHE_SLOTS];

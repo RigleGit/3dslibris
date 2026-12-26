@@ -779,6 +779,8 @@ static void DocxEmitTab(DocxState *s) {
   if (s->flow) {
     DocxEmitRaw(s, "\xc2\xa0\xc2\xa0\xc2\xa0\xc2\xa0", 8);
     s->last_ws = true;
+  } else if (s->heading_aligned) {
+    DocxEmitRaw(s, "    ", 4); // a tab would stop the width measurement
   } else {
     DocxEmitRaw(s, "\t", 1);
   }
@@ -1839,6 +1841,8 @@ bool Preparation::Begin(Book *book, const std::string &path) {
 
   s.docx.parsedata = &pd;
   s.docx.book = book;
+  if (s.book)
+    s.book->measure_lines_at_text_size = true;
   s.docx.styles = &s.styles;
   s.docx.defaults = &s.doc_defaults;
   s.docx.default_style = &s.default_style;

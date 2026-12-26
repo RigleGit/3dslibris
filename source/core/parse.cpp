@@ -153,6 +153,7 @@ void parse_init(parsedata_t *data) {
   data->base_font_size_px = 0;
   data->css_px_baseline = 16;
   data->coalesce_text_segments = false;
+  data->keep_punctuation_inside = false;
   data->inline_text_tail.clear();
   data->latin1_advance_cache_next_slot = 0;
   for (int slot = 0; slot < LATIN1_ADVANCE_CACHE_SLOTS; slot++) {

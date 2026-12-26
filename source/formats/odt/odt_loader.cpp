@@ -370,7 +370,9 @@ static void odt_start(void *userdata, const char *el, const char **attr) {
   }
   if (!strcmp(local, "tab")) {
     OdtBeginContent(s);
-    OdtEmitSpaces(s, s->flow ? 4 : 1, '\t');
+    // A tab would stop the width measurement of an aligned heading.
+    OdtEmitSpaces(s, s->flow || s->heading_aligned ? 4 : 1,
+                  s->heading_aligned ? ' ' : '\t');
     s->pending_space = false;
     return;
   }
@@ -575,6 +577,7 @@ u8 ParseOdtFile(Book *book, const char *path) {
       (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
   book->ClearChapters();
   book->ClearTocConfidence();
+  book->measure_lines_at_text_size = true;
 
   OdtParseState odt_state;
   odt_state.parsedata = &parsedata;

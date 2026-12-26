@@ -357,6 +357,25 @@ def layout_docs(folder, base):
            jc('Q01', 'center', filler * 8), styles())
 
 
+def edge_docs(folder, base):
+    # What can push a justified or centred line past the margin: a line that
+    # starts in a subscript, punctuation after a split word, a heading's tab.
+    j = '<w:jc w:val="both"/>'
+    sub = lambda t: run(t, '<w:vertAlign w:val="subscript"/>')
+    write(folder / 'scripts.docx', base + [('word/document.xml', doc(''.join(
+        p(raw=run('a' * n + ' the OR') + sub('MH') + run('. OR') + sub('MH') +
+              run(' results for seven congeners were statistically significant, '
+                  'whereas the others were not.'), extra_ppr=j)
+        for n in range(1, 40))))])
+    write(folder / 'longword.docx', base + [('word/document.xml', doc(''.join(
+        p('%s = java.io.File(inputfilepath_%s));' % ('x' * n, 'y' * m))
+        for n in range(1, 8) for m in range(1, 20))))])
+    write(folder / 'tabheading.docx', base + [('word/styles.xml', STYLES),
+        ('word/document.xml', doc(p(raw=run('9.') + '<w:r><w:tab/></w:r>' +
+                                    run('Anexos del contrato firmado'),
+                                    style='Titre1', extra_ppr='<w:jc w:val="center"/>')))])
+
+
 def block_docs(folder, base):
     # A picture small enough to be inline, alone in its paragraph.
     write(folder / 'smallpicture.docx', base + [
@@ -633,6 +652,7 @@ def generate(folder):
     block_docs(folder, base)
     wrap_docs(folder, base)
     layout_docs(folder, base)
+    edge_docs(folder, base)
     write(folder / 'nodocument.docx', base + [('word/other.xml', '<x/>')])
     write(folder / 'malformed.docx', base + [('word/document.xml', doc(p('x'))[:-30])])
     (folder / 'corrupt.docx').write_bytes(b'PK\x03\x04 this is not a zip archive')
