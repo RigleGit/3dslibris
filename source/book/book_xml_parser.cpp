@@ -539,6 +539,13 @@ void end(void *data, const char *el) {
     // Retain styles across the page.
     book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);
     RestoreParsedInlineLinkMarker(p);
+    // Another body may follow in the same file (FB2 notes): it opens a page.
+    p->screen = 0;
+    p->pen.x = ts->margin.left;
+    p->pen.y = ts->margin.top + ts->GetHeight();
+    p->linebegan = false;
+    p->current_screen_has_drawable_content = false;
+    book_xml_screen_advance::ClearPendingBlockSpacing(p);
     parse_pop(p);
     return;
   }

@@ -36,6 +36,7 @@ unsigned Version(Format f) {
   // EPUB 31, FB2 5: list items, mixed-direction lines and forced alignment
   // across pages are laid out differently.
   // MOBI 34, FB2 6, EPUB 32: rows of monospace text count their drawn height.
+  // FB2 6 also opens the notes body on the first screen of its page.
   return f == Mobi ? 34 : f == Fb2 ? 6 : 32;
 }
 namespace {

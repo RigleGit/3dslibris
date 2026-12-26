@@ -1,3 +1,4 @@
+#include <set>
 #include "book/book_search_source.h"
 #include "reader/footnote_utils.h"
 #include "formats/common/reflow_preparation.h"
@@ -2973,6 +2974,67 @@ struct MobiBufferReporter : CancelReporter {
 
 // Text the paginator puts on a page must also be drawn. The first page of a
 // MOBI or ODT started its lines too high and lost its last ones.
+// FB2 keeps its notes in a second <body>. It opens a new page, so it must be
+// laid out from the first screen even when the story ended on the second one.
+void TestSecondFb2BodyStartsOnTheFirstScreen() {
+  const std::string root = getenv("TEST_CBZ_READING_DIR");
+  fb2_page_cache::SetCacheDirForTest((root + "/fb2-bodies").c_str());
+  for (int size : {12, 16}) {
+    for (unsigned char orientation : {0, 1, 2}) {
+      // Grow the story until it ends on each place of the second screen.
+      for (int story = 60; story <= 260; story += 40) {
+        const int notes = 900;
+        std::string xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+                          "<FictionBook><body><section><p>";
+        char word[16];
+        for (int i = 0; i < story; ++i) {
+          snprintf(word, sizeof(word), "s%04d ", i);
+          xml += word;
+        }
+        xml += "</p></section></body><body name=\"notes\"><section><p>";
+        for (int i = 0; i < notes; ++i) {
+          snprintf(word, sizeof(word), "n%04d ", i);
+          xml += word;
+        }
+        xml += "</p></section></body></FictionBook>";
+        const std::string name = "bodies-" + std::to_string(size) + "-" +
+                                 std::to_string(orientation) + "-" +
+                                 std::to_string(story) + ".fb2";
+        FILE *file = fopen((root + "/" + name).c_str(), "wb");
+        test::ExpectTrue("FB2 fixture opens for writing", file != nullptr);
+        fwrite(xml.data(), 1, xml.size(), file);
+        fclose(file);
+        DrawnDoc doc(orientation, size);
+        test::ExpectEq("two-body FB2 opens",
+                       doc.Run("TEST_CBZ_READING_DIR", name.c_str()), 0);
+        const std::string drawn = doc.Joined();
+        size_t found = 0;
+        for (int i = 0; i < notes; ++i) {
+          snprintf(word, sizeof(word), "n%04d", i);
+          found += drawn.find(word) != std::string::npos;
+        }
+        test::ExpectEq("every word of the notes is drawn", (int)found, notes);
+        // word_screen counts the left buffer first; turned right reads it last.
+        if (orientation == 1)
+          for (int &screen : doc.word_screen)
+            screen ^= 1;
+        std::set<int> used(doc.word_screen.begin(), doc.word_screen.end());
+        const int last = *used.rbegin();
+        int first_note = -1;
+        for (size_t i = 0; i < doc.words.size() && first_note < 0; ++i)
+          if (doc.words[i][0] == 'n')
+            first_note = doc.word_screen[i];
+        test::ExpectEq("notes open on a first screen", first_note % 2, 0);
+        for (int screen = first_note; screen <= last; ++screen)
+          test::ExpectTrue("no screen of the notes is left empty",
+                           used.count(screen) == 1);
+      }
+    }
+  }
+  fb2_page_cache::SetCacheDirForTest(nullptr);
+  puts("PASS: a second FB2 body starts on the first screen");
+}
+
 void TestEveryWordIsDrawn() {
   const char *cache = getenv("TEST_CBZ_READING_DIR");
   mobi_page_cache::SetCacheDirForTest((std::string(cache) + "/drawn").c_str());
@@ -4510,7 +4572,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="page-alignment") {
       TestPageAlignmentRedrawMeasurements();
       TestPageAlignmentCacheInvalidation();
-  TestLineBreakInsideScriptKeepsLineHeight();
+          TestLineBreakInsideScriptKeepsLineHeight();
       TestPageJustifyRendering();
     }
     else return 2;
@@ -4569,6 +4631,7 @@ int main(int argc, char **argv) {
   TestCbzReadPageZoomCloseAndReopen();
   TestDjvuReadPageZoomCloseAndReopen();
   TestCancelledOpenAndRecovery();
+  TestSecondFb2BodyStartsOnTheFirstScreen();
   TestEveryWordIsDrawn();
   TestMobiParseCloseCachedReopenAndRecovery();
   TestKf8Reading();
