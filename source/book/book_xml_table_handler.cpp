@@ -52,7 +52,7 @@ static bool XmlEq(const char *name, const char *needle) {
 
 static void HideCurrentStack(parsedata_t *p, bool hidden) {
   if (!p || p->stacksize == 0) return;
-  p->style_hidden_stack[p->stacksize - 1] = hidden;
+  p->elements[p->stacksize - 1].hidden = hidden;
 }
 
 static void HideFlags(const char **attr, bool *out) {
@@ -197,10 +197,9 @@ static void EmitCapturedTable(parsedata_t *p, Text *ts,
 static bool CapturedEmphasisActive(const parsedata_t *p, bool italic) {
   unsigned from = 0;
   for (unsigned i = 0; i < p->stacksize; ++i)
-    if (p->stack[i] == TAG_TABLE) from = i;
-  const bool *stack = italic ? p->style_italic_stack : p->style_bold_stack;
+    if (p->elements[i].tag == TAG_TABLE) from = i;
   for (unsigned i = from; i + 1 < p->stacksize; ++i)
-    if (stack[i]) return true;
+    if (italic ? p->elements[i].italic : p->elements[i].bold) return true;
   return false;
 }
 
@@ -226,11 +225,11 @@ static void OpenCapturedEmphasis(parsedata_t *p, const char *el,
   const unsigned top = p->stacksize - 1;
   if (bold && !CapturedEmphasisActive(p, false)) {
     buffer->push_back((char)TEXT_BOLD_ON);
-    p->style_bold_stack[top] = true;
+    p->elements[top].bold = true;
   }
   if (italic && !CapturedEmphasisActive(p, true)) {
     buffer->push_back((char)TEXT_ITALIC_ON);
-    p->style_italic_stack[top] = true;
+    p->elements[top].italic = true;
   }
 }
 
@@ -239,8 +238,8 @@ static void CloseCapturedEmphasis(parsedata_t *p) {
   std::string *buffer = GetActiveCapturedTableText(p);
   if (!buffer) return;
   const unsigned top = p->stacksize - 1;
-  if (p->style_italic_stack[top]) buffer->push_back((char)TEXT_ITALIC_OFF);
-  if (p->style_bold_stack[top]) buffer->push_back((char)TEXT_BOLD_OFF);
+  if (p->elements[top].italic) buffer->push_back((char)TEXT_ITALIC_OFF);
+  if (p->elements[top].bold) buffer->push_back((char)TEXT_BOLD_OFF);
 }
 
 } // namespace
@@ -268,7 +267,7 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   // structural tags from resetting the outer row/cell capture.
   unsigned table_depth = 0;
   for (unsigned i = 0; i < p->stacksize; ++i)
-    if (p->stack[i] == TAG_TABLE)
+    if (p->elements[i].tag == TAG_TABLE)
       ++table_depth;
   if (inside_table && (entering_table || table_depth > 1)) {
     const context_t tag = entering_table ? TAG_TABLE :
@@ -385,7 +384,7 @@ bool HandleTableEnd(parsedata_t *p, Text *ts, const char *el,
 
   unsigned table_depth = 0;
   for (unsigned i = 0; i < p->stacksize; ++i)
-    if (p->stack[i] == TAG_TABLE)
+    if (p->elements[i].tag == TAG_TABLE)
       ++table_depth;
   if (table_depth > 1) {
     CloseCapturedEmphasis(p);

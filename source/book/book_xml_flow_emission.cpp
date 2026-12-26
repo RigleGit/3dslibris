@@ -155,8 +155,8 @@ ResolveActiveWhiteSpaceLocal(const parsedata_t *p) {
   if (!p)
     return WhiteSpaceMode::Normal;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->style_white_space_stack[i] != 0)
-      return (WhiteSpaceMode)(p->style_white_space_stack[i] - 1);
+    if (p->elements[i].white_space != 0)
+      return (WhiteSpaceMode)(p->elements[i].white_space - 1);
   }
   if (parse_in((parsedata_t *)p, TAG_PRE))
     return WhiteSpaceMode::PreWrap;

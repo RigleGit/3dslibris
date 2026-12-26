@@ -89,9 +89,9 @@ void TestRestoreParsedStyleMarkersKeepsBlockAlignmentContext() {
   parsedata_t p{};
   parse_init(&p);
   parse_push(&p, TAG_DIV);
-  p.block_text_align_stack[0] = true;
-  p.block_text_align_value_stack[0] =
-      (u8)book_xml_css_style_utils::TextAlign::Center;
+  p.elements[0].has_block_text_align = true;
+  p.elements[0].block_text_align =
+      book_xml_css_style_utils::TextAlign::Center;
 
   book_xml_parser_style_utils::RestoreParsedStyleMarkers(&p);
 
@@ -103,9 +103,9 @@ void TestRestoreParsedStyleMarkersInheritsBlockAlignmentInParagraph() {
   parsedata_t p{};
   parse_init(&p);
   parse_push(&p, TAG_DIV);
-  p.block_text_align_stack[0] = true;
-  p.block_text_align_value_stack[0] =
-      (u8)book_xml_css_style_utils::TextAlign::Center;
+  p.elements[0].has_block_text_align = true;
+  p.elements[0].block_text_align =
+      book_xml_css_style_utils::TextAlign::Center;
   parse_push(&p, TAG_P);
 
   book_xml_parser_style_utils::RestoreParsedStyleMarkers(&p);

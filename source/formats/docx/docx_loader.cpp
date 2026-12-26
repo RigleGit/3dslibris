@@ -1825,7 +1825,7 @@ bool Preparation::Begin(Book *book, const std::string &path) {
   // Preformatted (tables, headings) except inside the flow paragraphs. Not
   // TAG_PRE, which would rule out hyphenation in those.
   parse_push(&pd, TAG_UNKNOWN);
-  pd.style_white_space_stack[0] =
+  pd.elements[0].white_space =
       (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
   book->ClearChapters();
   book->ClearTocConfidence();

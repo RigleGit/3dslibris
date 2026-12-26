@@ -414,7 +414,7 @@ void start(void *data, const char *el, const char **attr) {
   if (BehavesAsBlock(el, elem_css) && p->stacksize > 0) {
     if (book_xml_css_style_utils::HasPageBreakAfter(el_style_raw) ||
         elem_css.page_break_after) {
-      p->page_break_after_stack[p->stacksize - 1] = true;
+      p->elements[p->stacksize - 1].page_break_after = true;
     }
   }
 }
@@ -551,7 +551,7 @@ void end(void *data, const char *el) {
   }
 
   const bool current_element_hidden =
-      p->stacksize > 0 && p->style_hidden_stack[p->stacksize - 1];
+      p->stacksize > 0 && p->elements[p->stacksize - 1].hidden;
   if (current_element_hidden) {
     parse_pop(p);
     return;
@@ -565,7 +565,7 @@ void end(void *data, const char *el) {
   } else if (book_xml_block_handler::HandleBlockElementEnd(p, ts, el)) {
     // handled
   } else if (!IsBlockLevelElement(el) && p->stacksize > 0 &&
-             p->block_text_align_stack[(u8)(p->stacksize - 1)]) {
+             p->elements[(u8)(p->stacksize - 1)].has_block_text_align) {
     FlushInlineTailAndDeferredStyle(p, ts);
     if (p->linebegan)
       QueueBlockSpacingLines(p, 1, el, "block-align-bottom", false);
@@ -578,13 +578,13 @@ void end(void *data, const char *el) {
   u8 restore_font_size_px = 0;
   if (p->stacksize > 0) {
     const u8 current = (u8)(p->stacksize - 1);
-    restore_block_text_align = p->block_text_align_stack[current];
-    if (IsBlockLevelElement(el) || p->page_break_after_stack[current])
-      had_page_break_after = p->page_break_after_stack[current];
-    restore_font_size_px = p->style_font_size_restore_stack[current];
+    restore_block_text_align = p->elements[current].has_block_text_align;
+    if (IsBlockLevelElement(el) || p->elements[current].page_break_after)
+      had_page_break_after = p->elements[current].page_break_after;
+    restore_font_size_px = p->elements[current].font_size_restore;
     // Emit closing paren for <rt> at the reduced annotation size, before
     // font restore fires below.
-    if (p->stack[current] == TAG_RT && !HasActiveStackHiddenStyle(p))
+    if (p->elements[current].tag == TAG_RT && !HasActiveStackHiddenStyle(p))
       chardata(p, ")", 1);
   }
 

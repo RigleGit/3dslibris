@@ -126,22 +126,6 @@ LookupClassMarginBottomInternal(
   return {};
 }
 
-static bool FindActiveBlockTextAlignInternal(
-    const bool *block_text_align_stack,
-    const uint8_t *block_text_align_value_stack, uint8_t stacksize,
-    book_xml_css_style_utils::TextAlign *out) {
-  if (!block_text_align_stack || !block_text_align_value_stack || !out)
-    return false;
-  for (int i = (int)stacksize - 1; i >= 0; --i) {
-    if (!block_text_align_stack[i])
-      continue;
-    *out =
-        (book_xml_css_style_utils::TextAlign)block_text_align_value_stack[i];
-    return true;
-  }
-  return false;
-}
-
 } // namespace
 
 namespace book_xml_css_resolver {
@@ -394,8 +378,8 @@ bool ElementCanCarryBlockTextAlign(const char *el,
 
 book_xml_css_style_utils::TextAlign ResolveElementTextAlignWithClass(
     const std::string &style_attr, const std::string &class_attr,
-    const bool *block_text_align_stack, const uint8_t *block_text_align_value_stack,
-    uint8_t stacksize, const epub_css_class_map::CssClassMap &class_map,
+    const book_xml_css_style_utils::TextAlign *inherited,
+    const epub_css_class_map::CssClassMap &class_map,
     const char *element_tag) {
   book_xml_css_style_utils::TextAlign align =
       book_xml_css_style_utils::TextAlign::Left;
@@ -407,11 +391,7 @@ book_xml_css_style_utils::TextAlign ResolveElementTextAlignWithClass(
   if (element_tag &&
       epub_css_class_map::LookupTextAlignForTag(element_tag, class_map, &align))
     return align;
-  if (FindActiveBlockTextAlignInternal(block_text_align_stack,
-                                       block_text_align_value_stack, stacksize,
-                                       &align))
-    return align;
-  return book_xml_css_style_utils::TextAlign::Left;
+  return inherited ? *inherited : book_xml_css_style_utils::TextAlign::Left;
 }
 
 book_xml_css_style_utils::MarginTopResult

@@ -5,11 +5,21 @@
 
 namespace book_xml_inline_state {
 
+// Alignment set by the innermost open element that has one, or null.
+inline const book_xml_css_style_utils::TextAlign *
+ActiveBlockTextAlign(const parsedata_t *p) {
+  for (int i = (int)p->stacksize - 1; i >= 0; --i) {
+    if (p->elements[i].has_block_text_align)
+      return &p->elements[i].block_text_align;
+  }
+  return nullptr;
+}
+
 inline bool HasActiveStackBoldStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_bold_stack[i])
+    if (p->elements[i].bold)
       return true;
   }
   return false;
@@ -19,7 +29,7 @@ inline bool HasActiveStackItalicStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_italic_stack[i])
+    if (p->elements[i].italic)
       return true;
   }
   return false;
@@ -29,7 +39,7 @@ inline bool HasActiveStackUnderlineStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_underline_stack[i])
+    if (p->elements[i].underline)
       return true;
   }
   return false;
@@ -39,11 +49,11 @@ inline u8 ResolveActiveUnderlineStyle(const parsedata_t *p) {
   if (!p)
     return UNDERLINE_STYLE_SOLID;
   for (int i = (int)p->stacksize - 1; i >= 0; i--) {
-    if (p->style_underline_stack[i])
-      return p->style_underline_style_stack[i];
+    if (p->elements[i].underline)
+      return p->elements[i].underline_style;
   }
   for (int i = (int)p->stacksize - 1; i >= 0; i--) {
-    if (p->stack[i] == TAG_UNDERLINE)
+    if (p->elements[i].tag == TAG_UNDERLINE)
       return UNDERLINE_STYLE_SOLID;
   }
   return UNDERLINE_STYLE_SOLID;
@@ -53,7 +63,7 @@ inline bool HasActiveStackOverlineStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_overline_stack[i])
+    if (p->elements[i].overline)
       return true;
   }
   return false;
@@ -63,7 +73,7 @@ inline bool HasActiveStackStrikethroughStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_strikethrough_stack[i])
+    if (p->elements[i].strikethrough)
       return true;
   }
   return false;
@@ -73,7 +83,7 @@ inline bool HasActiveStackSuperscriptStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_superscript_stack[i])
+    if (p->elements[i].superscript)
       return true;
   }
   return false;
@@ -83,7 +93,7 @@ inline bool HasActiveStackSubscriptStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_subscript_stack[i])
+    if (p->elements[i].subscript)
       return true;
   }
   return false;
@@ -93,7 +103,7 @@ inline bool HasActiveStackNoUnderlineStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_no_underline_stack[i])
+    if (p->elements[i].no_underline)
       return true;
   }
   return false;
@@ -103,7 +113,7 @@ inline bool HasActiveStackResetBoldStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_reset_bold_stack[i])
+    if (p->elements[i].reset_bold)
       return true;
   }
   return false;
@@ -113,7 +123,7 @@ inline bool HasActiveStackResetItalicStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_reset_italic_stack[i])
+    if (p->elements[i].reset_italic)
       return true;
   }
   return false;
@@ -123,7 +133,7 @@ inline bool HasActiveStackMonoStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_mono_stack[i])
+    if (p->elements[i].mono)
       return true;
   }
   return false;
@@ -133,7 +143,7 @@ inline bool HasActiveStackHiddenStyle(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->style_hidden_stack[i])
+    if (p->elements[i].hidden)
       return true;
   }
   return false;
@@ -143,11 +153,11 @@ inline bool GetTopActiveInlineLink(const parsedata_t *p, u16 *href_id_out) {
   if (!p || !href_id_out)
     return false;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (!p->link_active_stack[i])
+    if (!p->elements[i].link_active)
       continue;
-    if (p->link_href_id_stack[i] == 0)
+    if (p->elements[i].link_href_id == 0)
       continue;
-    *href_id_out = p->link_href_id_stack[i];
+    *href_id_out = p->elements[i].link_href_id;
     return true;
   }
   return false;

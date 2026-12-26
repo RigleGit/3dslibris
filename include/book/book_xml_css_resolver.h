@@ -80,12 +80,13 @@ bool ElementCanCarryBlockTextAlign(const char *el,
                                    const std::string &style_attr);
 
 // Resolve the effective text-align for an element.
-// Priority: inline style > class > element-type rule > inherited stack > Left.
+// Priority: inline style > class > element-type rule > `inherited` > Left.
+// `inherited` is what an open element set, or null.
 // element_tag (e.g. "p") enables lookup of "p { text-align: ... }" rules.
 book_xml_css_style_utils::TextAlign ResolveElementTextAlignWithClass(
     const std::string &style_attr, const std::string &class_attr,
-    const bool *block_text_align_stack, const uint8_t *block_text_align_value_stack,
-    uint8_t stacksize, const epub_css_class_map::CssClassMap &class_map,
+    const book_xml_css_style_utils::TextAlign *inherited,
+    const epub_css_class_map::CssClassMap &class_map,
     const char *element_tag = nullptr);
 
 // ---------------------------------------------------------------------------

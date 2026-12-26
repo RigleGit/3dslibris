@@ -232,10 +232,10 @@ void ConfigureBlockTextAlign(
       // No alignment of its own: keep a centered/right ancestor, otherwise
       // the block is body text.
       for (int i = (int)p->stacksize - 2; i >= 0; --i) {
-        if (!p->block_text_align_stack[i])
+        if (!p->elements[i].has_block_text_align)
           continue;
         const book_xml_css_style_utils::TextAlign inherited =
-            (book_xml_css_style_utils::TextAlign)p->block_text_align_value_stack[i];
+            p->elements[i].block_text_align;
         if (inherited == book_xml_css_style_utils::TextAlign::Center ||
             inherited == book_xml_css_style_utils::TextAlign::Right)
           return;
@@ -251,8 +251,8 @@ void ConfigureBlockTextAlign(
     return;
 
   const u8 current = (u8)(p->stacksize - 1);
-  p->block_text_align_stack[current] = true;
-  p->block_text_align_value_stack[current] = (u8)align;
+  p->elements[current].has_block_text_align = true;
+  p->elements[current].block_text_align = align;
   AppendParagraphAlignMarker(p, align);
 }
 

@@ -22,6 +22,7 @@
 #include "book/spread_carry.h"
 #include "shared/status_reporter.h"
 #include "shared/text_layout_utils.h"
+#include "shared/text_token_constants.h"
 
 #define PAGEBUFSIZE 4096
 static const int LATIN1_ADVANCE_CACHE_SLOTS = 4;
@@ -64,11 +65,53 @@ typedef struct {
 	int y;
 } parse_pen_t;
 
+static const int PARSE_MAX_OPEN_ELEMENTS = 32;
+
+//! What one open element sets, for as long as it is open.
+struct ElementState {
+	context_t tag = TAG_NONE;
+	bool bold = false;
+	bool italic = false;
+	bool underline = false;
+	bool overline = false;
+	bool strikethrough = false;
+	bool superscript = false;
+	bool subscript = false;
+	bool mono = false;
+	bool hidden = false;
+	//! Turns off what an outer element set.
+	bool no_underline = false;
+	bool reset_bold = false;
+	bool reset_italic = false;
+	u8 underline_style = UNDERLINE_STYLE_SOLID;
+	u8 text_transform = 0;
+	u8 white_space = 0;       // WhiteSpaceMode + 1; 0 = inherited
+	u8 font_size = 0;         // applied px for inline font-size; 0 = no change
+	u8 font_size_restore = 0; // pre-change px to restore on close; 0 = no change
+	u32 color = 0;            // publisher text colour; 0 = none
+	u32 bg_color = 0;         // inline background colour; 0 = none
+	bool link_active = false;
+	bool list_marker_hidden = false;
+	bool list_item_pending = false;
+	bool heading_font_size_emitted = false;
+	bool page_break_after = false;
+	bool has_block_text_align = false;
+	u16 link_href_id = 0;
+	u8 ordered_list_style = 0;
+	u8 heading_saved_font_size = 0;
+	unsigned int ordered_list_ordinal = 0;
+	book_xml_css_style_utils::TextAlign block_text_align =
+	    book_xml_css_style_utils::TextAlign::Left;
+	int block_margin_left = 0;
+	int block_margin_right = 0;
+};
+
 typedef struct parsedata_t parsedata_t;
 typedef bool (*parse_page_flush_fn)(parsedata_t *data, void *ctx);
 
 struct parsedata_t {
-	context_t stack[32];
+	//! Open elements, outermost first. The current one is elements[stacksize - 1].
+	ElementState elements[PARSE_MAX_OPEN_ELEMENTS];
 	u8 stacksize;
 	u32 stack_overflow; //! Open elements that did not fit in the stack.
 	class IStatusReporter *reporter;
@@ -106,25 +149,6 @@ struct parsedata_t {
 	bool superscript;
 	bool subscript;
 	bool mono;
-	bool style_bold_stack[32];
-	bool style_italic_stack[32];
-	bool style_underline_stack[32];
-	u8 style_underline_style_stack[32];
-	bool style_overline_stack[32];
-	bool style_strikethrough_stack[32];
-	bool style_superscript_stack[32];
-	bool style_subscript_stack[32];
-	bool style_mono_stack[32];
-	bool style_hidden_stack[32];
-	bool style_no_underline_stack[32];
-	bool style_reset_bold_stack[32];
-	bool style_reset_italic_stack[32];
-	u8 style_text_transform_stack[32];
-	u8 style_white_space_stack[32];
-	u8 style_font_size_stack[32];        // applied px for inline font-size at this depth; 0 = no change
-	u8 style_font_size_restore_stack[32]; // pre-change px to restore on element close; 0 = no change
-	u32 style_color_stack[32];    // publisher text colour at this depth; 0 = none
-	u32 style_bg_color_stack[32]; // inline background colour at this depth; 0 = none
 	u32 emitted_color;            // last TEXT_COLOR argument written to the page
 	u32 emitted_bg_color;         // last TEXT_BG_COLOR argument written to the page
 	bool text_transform_word_start;
@@ -140,19 +164,6 @@ struct parsedata_t {
 	u8 latin1_advance_cache_pixel_size[LATIN1_ADVANCE_CACHE_SLOTS];
 	u32 latin1_advance_cache_valid[LATIN1_ADVANCE_CACHE_SLOTS][8];
 	u8 latin1_advance_cache[LATIN1_ADVANCE_CACHE_SLOTS][256];
-	bool link_active_stack[32];
-	u16 link_href_id_stack[32];
-	bool block_text_align_stack[32];
-	u8 block_text_align_value_stack[32];
-	bool list_marker_hidden_stack[32];
-	bool list_item_pending_stack[32];
-	unsigned int ordered_list_ordinal_stack[32];
-	u8 ordered_list_style_stack[32];
-	bool heading_font_size_emitted_stack[32];
-	u8 heading_saved_font_size_stack[32];
-	bool page_break_after_stack[32];
-	int block_margin_left_stack[32];
-	int block_margin_right_stack[32];
 	bool deferred_style_sync;
 	bool deferred_target_bold;
 	bool deferred_target_italic;

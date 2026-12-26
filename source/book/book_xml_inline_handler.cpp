@@ -106,7 +106,7 @@ bool HandleNamedInlineElementStart(parsedata_t *p, Text *ts, const char *el,
     // around <rt>, so suppress <rp> content entirely.
     parse_push(p, TAG_RP);
     if (p->stacksize > 0)
-      p->style_hidden_stack[p->stacksize - 1] = true;
+      p->elements[p->stacksize - 1].hidden = true;
     return true;
   }
   if (!strcmp(el, "rt")) {
@@ -119,8 +119,8 @@ bool HandleNamedInlineElementStart(parsedata_t *p, Text *ts, const char *el,
       const u8 small_px = (u8)book_xml_parser_style_utils::ClampInlineFontSize(
           p->base_font_size_px, (int)(saved_px * 3 / 4));
       if (small_px != saved_px) {
-        p->style_font_size_stack[current] = small_px;
-        p->style_font_size_restore_stack[current] = saved_px;
+        p->elements[current].font_size = small_px;
+        p->elements[current].font_size_restore = saved_px;
         ts->SetPixelSize(small_px);
         parse_append_page_byte(p, TEXT_FONT_SIZE);
         parse_append_page_byte(p, (u32)small_px);
@@ -178,21 +178,21 @@ void HandleCssInlineStylingStart(
 
   const u8 current = (u8)(p->stacksize - 1);
   book_xml_list_utils::ConfigureElementListSemantics(p, attr);
-  p->style_bold_stack[current] = style_bold;
-  p->style_italic_stack[current] = style_italic;
-  p->style_underline_stack[current] = style_underline;
-  p->style_underline_style_stack[current] = style_underline_style;
-  p->style_overline_stack[current] = style_overline;
-  p->style_strikethrough_stack[current] = style_strikethrough;
-  p->style_superscript_stack[current] = style_superscript;
-  p->style_subscript_stack[current] = style_subscript;
-  p->style_hidden_stack[current] = style_hidden;
-  p->style_no_underline_stack[current] = style_no_underline;
-  p->style_reset_bold_stack[current] = style_reset_bold;
-  p->style_reset_italic_stack[current] = style_reset_italic;
-  p->style_text_transform_stack[current] =
+  p->elements[current].bold = style_bold;
+  p->elements[current].italic = style_italic;
+  p->elements[current].underline = style_underline;
+  p->elements[current].underline_style = style_underline_style;
+  p->elements[current].overline = style_overline;
+  p->elements[current].strikethrough = style_strikethrough;
+  p->elements[current].superscript = style_superscript;
+  p->elements[current].subscript = style_subscript;
+  p->elements[current].hidden = style_hidden;
+  p->elements[current].no_underline = style_no_underline;
+  p->elements[current].reset_bold = style_reset_bold;
+  p->elements[current].reset_italic = style_reset_italic;
+  p->elements[current].text_transform =
       book_xml_element_style::ParseElementTextTransform(attr, elem_css);
-  p->style_white_space_stack[current] =
+  p->elements[current].white_space =
       book_xml_element_style::ParseElementWhiteSpace(attr, elem_css);
 
   // Font-size: <small>/<big> and CSS font-size (headings manage their own)
@@ -200,16 +200,16 @@ void HandleCssInlineStylingStart(
     // <rt> already shrank the font and recorded the size to restore in its
     // element handler; keep that restore instead of clobbering it.
     const bool rt_owns_font_size =
-        p->stack[current] == TAG_RT &&
-        p->style_font_size_restore_stack[current] != 0;
+        p->elements[current].tag == TAG_RT &&
+        p->elements[current].font_size_restore != 0;
     const bool is_heading_el =
         (el[0] == 'h' && el[1] >= '1' && el[1] <= '6' && !el[2]);
     // Scripts are already drawn smaller than the text around them. A publisher
     // size on the same element is that same reduction, not a second one, and
     // would also shorten the line if it wraps there.
     const bool is_script_el =
-        p->stack[current] == TAG_SUPERSCRIPT ||
-        p->stack[current] == TAG_SUBSCRIPT ||
+        p->elements[current].tag == TAG_SUPERSCRIPT ||
+        p->elements[current].tag == TAG_SUBSCRIPT ||
         ((style_superscript || style_subscript) &&
          !book_xml_parser_support::IsBlockLevelElement(el));
     u8 new_font_px = 0;
@@ -269,15 +269,15 @@ void HandleCssInlineStylingStart(
       }
     }
     if (new_font_px) {
-      p->style_font_size_stack[current] = new_font_px;
+      p->elements[current].font_size = new_font_px;
       if (!rt_owns_font_size)
-        p->style_font_size_restore_stack[current] = ts->GetPixelSize();
+        p->elements[current].font_size_restore = ts->GetPixelSize();
       ts->SetPixelSize(new_font_px);
       parse_append_page_byte(p, TEXT_FONT_SIZE);
       parse_append_page_byte(p, new_font_px);
     } else if (!rt_owns_font_size) {
-      p->style_font_size_stack[current] = 0;
-      p->style_font_size_restore_stack[current] = 0;
+      p->elements[current].font_size = 0;
+      p->elements[current].font_size_restore = 0;
     }
   }
 
@@ -358,9 +358,9 @@ void HandleCssInlineStylingStart(
     }
     // parse_push zeroed this depth; never clobber a parent's entry with 0.
     if (color)
-      p->style_color_stack[current] = color;
+      p->elements[current].color = color;
     if (bg)
-      p->style_bg_color_stack[current] = bg;
+      p->elements[current].bg_color = bg;
     book_xml_parser_style_utils::SyncParsedColorMarkers(p);
   }
 }

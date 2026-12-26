@@ -27,19 +27,19 @@ static void ApplyMobiLinkToken(parsedata_t *p, u16 id) {
     return;
   const u8 top = (u8)(p->stacksize - 1);
   if (id == 0) {
-    if (p->link_active_stack[top] && p->link_href_id_stack[top] != 0 &&
+    if (p->elements[top].link_active && p->elements[top].link_href_id != 0 &&
         parse_append_page_byte(p, TEXT_LINK_END)) {
-      p->link_active_stack[top] = false;
-      p->link_href_id_stack[top] = 0;
+      p->elements[top].link_active = false;
+      p->elements[top].link_href_id = 0;
     }
     return;
   }
-  if (p->link_active_stack[top] || p->buflen + 2 > PAGEBUFSIZE)
+  if (p->elements[top].link_active || p->buflen + 2 > PAGEBUFSIZE)
     return;
   parse_append_page_byte(p, TEXT_LINK_START);
   parse_append_page_byte(p, (u32)id);
-  p->link_active_stack[top] = true;
-  p->link_href_id_stack[top] = id;
+  p->elements[top].link_active = true;
+  p->elements[top].link_href_id = id;
 }
 
 // With !final, a line without its newline is incomplete: *pending is set and

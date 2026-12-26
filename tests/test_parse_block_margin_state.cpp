@@ -94,20 +94,20 @@ void TestFontSizeSlotsClearedOnPushAndPop() {
   parse_push(&p, TAG_BODY);
   parse_push(&p, TAG_DIV);
   const u8 depth = (u8)(p.stacksize - 1);
-  p.style_font_size_stack[depth] = 10;
-  p.style_font_size_restore_stack[depth] = 14;
-  p.style_overline_stack[depth] = true;
+  p.elements[depth].font_size = 10;
+  p.elements[depth].font_size_restore = 14;
+  p.elements[depth].overline = true;
   parse_pop(&p);
-  ExpectEq("pop clears font size", p.style_font_size_stack[depth], 0);
-  ExpectEq("pop clears font size restore", p.style_font_size_restore_stack[depth], 0);
-  ExpectEq("pop clears overline", p.style_overline_stack[depth], 0);
+  ExpectEq("pop clears font size", p.elements[depth].font_size, 0);
+  ExpectEq("pop clears font size restore", p.elements[depth].font_size_restore, 0);
+  ExpectEq("pop clears overline", p.elements[depth].overline, 0);
 
   // A slot dirtied while the depth is unused must still be clean after push.
-  p.style_font_size_stack[depth] = 10;
-  p.style_font_size_restore_stack[depth] = 14;
+  p.elements[depth].font_size = 10;
+  p.elements[depth].font_size_restore = 14;
   parse_push(&p, TAG_TABLE);
-  ExpectEq("push clears font size", p.style_font_size_stack[depth], 0);
-  ExpectEq("push clears font size restore", p.style_font_size_restore_stack[depth], 0);
+  ExpectEq("push clears font size", p.elements[depth].font_size, 0);
+  ExpectEq("push clears font size restore", p.elements[depth].font_size_restore, 0);
 }
 
 int main() {

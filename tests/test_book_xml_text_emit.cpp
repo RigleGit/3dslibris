@@ -255,7 +255,7 @@ void TestTransformedTextIsMeasuredBeforeFlowing() {
   parsedata_t p{};
   parse_init(&p);
   parse_push(&p, TAG_P);
-  p.style_text_transform_stack[p.stacksize - 1] = 1; // uppercase
+  p.elements[p.stacksize - 1].text_transform = 1; // uppercase
   p.pen.x = 0;
   p.pen.y = 10;
 
@@ -810,9 +810,9 @@ int MeasureMonoShy(uint32_t cp, void *) { return cp == 0x00AD ? 0 : 1; }
 
 void MakeJustified(parsedata_t *p) {
   p->stacksize = 1;
-  p->block_text_align_stack[0] = true;
-  p->block_text_align_value_stack[0] =
-      (u8)book_xml_css_style_utils::TextAlign::Justify;
+  p->elements[0].has_block_text_align = true;
+  p->elements[0].block_text_align =
+      book_xml_css_style_utils::TextAlign::Justify;
 }
 
 // Buffer split into visible lines, without layout markers.

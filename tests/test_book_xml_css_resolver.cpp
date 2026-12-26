@@ -217,13 +217,12 @@ void TestElementCanCarryBlockTextAlign() {
 void TestResolveElementTextAlignWithClass() {
   epub_css_class_map::CssClassMap class_map;
 
-  bool stack[4] = {false, false, false, false};
-  uint8_t stack_vals[4] = {0, 0, 0, 0};
+  const auto inherited = book_xml_css_style_utils::TextAlign::Right;
 
   test::ExpectEq(
       "inline style right",
       (int)book_xml_css_resolver::ResolveElementTextAlignWithClass(
-          "text-align:right", "", stack, stack_vals, 0, class_map),
+          "text-align:right", "", nullptr, class_map),
       (int)book_xml_css_style_utils::TextAlign::Right);
 
   class_map["centered"].text_align = book_xml_css_style_utils::TextAlign::Center;
@@ -232,22 +231,19 @@ void TestResolveElementTextAlignWithClass() {
   test::ExpectEq(
       "class center",
       (int)book_xml_css_resolver::ResolveElementTextAlignWithClass(
-          "", "centered", stack, stack_vals, 0, class_map),
+          "", "centered", nullptr, class_map),
       (int)book_xml_css_style_utils::TextAlign::Center);
 
-  stack[0] = true;
-  stack_vals[0] = (uint8_t)book_xml_css_style_utils::TextAlign::Right;
-
   test::ExpectEq(
-      "inherited right from stack",
+      "inherited right",
       (int)book_xml_css_resolver::ResolveElementTextAlignWithClass(
-          "", "", stack, stack_vals, 1, class_map),
+          "", "", &inherited, class_map),
       (int)book_xml_css_style_utils::TextAlign::Right);
 
   test::ExpectEq(
       "inline style beats class and stack",
       (int)book_xml_css_resolver::ResolveElementTextAlignWithClass(
-          "text-align:left", "centered", stack, stack_vals, 1, class_map),
+          "text-align:left", "centered", &inherited, class_map),
       (int)book_xml_css_style_utils::TextAlign::Left);
 }
 

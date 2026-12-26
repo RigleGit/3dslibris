@@ -12,6 +12,7 @@
 #include "book/book_xml_heading_handler.h"
 #include "book/book.h"
 #include "book/book_xml_css_resolver.h"
+#include "book/book_xml_inline_state.h"
 #include "book/book_xml_parser_style_utils.h"
 #include "book/epub_css_class_map.h"
 #include "book/heading_layout.h"
@@ -177,8 +178,8 @@ void ApplyHeadingFontSize(parsedata_t *p, Text *ts, int heading_level,
   const int inherited_px = (int)ts->GetPixelSize();
   const int default_heading_base =
       (p->base_font_size_px != 0) ? (int)p->base_font_size_px : inherited_px;
-  p->heading_saved_font_size_stack[current] = (u8)inherited_px;
-  p->heading_font_size_emitted_stack[current] = false;
+  p->elements[current].heading_saved_font_size = (u8)inherited_px;
+  p->elements[current].heading_font_size_emitted = false;
 
   const int heading_px = book_xml_parser_style_utils::ComputeHeadingFontSizeForContext(
       inherited_px, default_heading_base, heading_level,
@@ -189,7 +190,7 @@ void ApplyHeadingFontSize(parsedata_t *p, Text *ts, int heading_level,
   ts->SetPixelSize((u8)heading_px);
   parse_append_page_byte(p, TEXT_FONT_SIZE);
   parse_append_page_byte(p, (u32)heading_px);
-  p->heading_font_size_emitted_stack[current] = true;
+  p->elements[current].heading_font_size_emitted = true;
 }
 
 void RestoreHeadingFontSize(parsedata_t *p, Text *ts) {
@@ -197,13 +198,13 @@ void RestoreHeadingFontSize(parsedata_t *p, Text *ts) {
     return;
 
   const u8 current = (u8)(p->stacksize - 1);
-  if (!p->heading_font_size_emitted_stack[current])
+  if (!p->elements[current].heading_font_size_emitted)
     return;
 
-  ts->SetPixelSize(p->heading_saved_font_size_stack[current]);
+  ts->SetPixelSize(p->elements[current].heading_saved_font_size);
   parse_append_page_byte(p, TEXT_FONT_SIZE);
-  parse_append_page_byte(p, p->heading_saved_font_size_stack[current]);
-  p->heading_font_size_emitted_stack[current] = false;
+  parse_append_page_byte(p, p->elements[current].heading_saved_font_size);
+  p->elements[current].heading_font_size_emitted = false;
 }
 
 bool ShouldRenderHrRule(const std::string &style_attr,
@@ -258,8 +259,7 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     ApplyHeadingFontSize(p, ts, 1, p->last_h1_style, p->last_h1_class);
     AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h1_style, p->last_h1_class,
-                             p->block_text_align_stack,
-                             p->block_text_align_value_stack, p->stacksize,
+                             book_xml_inline_state::ActiveBlockTextAlign(p),
                              p->css_class_map, "h1"));
     tag_name = "h1";
   } else if (heading_level == 2) {
@@ -269,8 +269,7 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     ApplyHeadingFontSize(p, ts, 2, p->last_h2_style, p->last_h2_class);
     AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h2_style, p->last_h2_class,
-                             p->block_text_align_stack,
-                             p->block_text_align_value_stack, p->stacksize,
+                             book_xml_inline_state::ActiveBlockTextAlign(p),
                              p->css_class_map, "h2"));
     tag_name = "h2";
   } else {
@@ -280,8 +279,7 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     ApplyHeadingFontSize(p, ts, 3, p->last_h_style, p->last_h_class);
     AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h_style, p->last_h_class,
-                             p->block_text_align_stack,
-                             p->block_text_align_value_stack, p->stacksize,
+                             book_xml_inline_state::ActiveBlockTextAlign(p),
                              p->css_class_map, "h3"));
     tag_name = "h3";
   }

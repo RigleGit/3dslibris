@@ -570,7 +570,7 @@ u8 ParseOdtFile(Book *book, const char *path) {
   // Preformatted (headings, tables) except inside the flow paragraphs. Not
   // TAG_PRE, which would rule out hyphenation in those.
   parse_push(&parsedata, TAG_UNKNOWN);
-  parsedata.style_white_space_stack[0] =
+  parsedata.elements[0].white_space =
       (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
   book->ClearChapters();
   book->ClearTocConfidence();

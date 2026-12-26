@@ -67,14 +67,10 @@ static void AppendParagraphAlignMarker(
 static void RestoreActiveBlockTextAlignMarker(parsedata_t *p) {
   if (!p)
     return;
-  for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (!p->block_text_align_stack[i])
-      continue;
-    AppendParagraphAlignMarker(
-        p, (book_xml_css_style_utils::TextAlign)p->block_text_align_value_stack[i]);
-    return;
-  }
-  AppendParagraphAlignMarker(p, book_xml_css_style_utils::TextAlign::Left);
+  const book_xml_css_style_utils::TextAlign *align =
+      book_xml_inline_state::ActiveBlockTextAlign(p);
+  AppendParagraphAlignMarker(
+      p, align ? *align : book_xml_css_style_utils::TextAlign::Left);
 }
 
 static void AlignFreshLineToBlockMargin(parsedata_t *p, Text *ts) {
@@ -94,7 +90,7 @@ static bool ParseInAnyEasyParagraphTightBlock(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (book_xml_block_utils::SuppressInnerParagraphSpacing(p->stack[i]))
+    if (book_xml_block_utils::SuppressInnerParagraphSpacing(p->elements[i].tag))
       return true;
   }
   return false;
@@ -239,8 +235,7 @@ static void StartMinorHeading(
   AppendParagraphAlignMarker(
       p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
              p->last_h_style, p->last_h_class,
-             p->block_text_align_stack, p->block_text_align_value_stack,
-             p->stacksize, p->css_class_map, tag),
+             book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, tag),
       false);
   parse_append_page_byte(p, TEXT_BOLD_ON);
   p->pos++;
@@ -490,8 +485,7 @@ bool HandleBlockElementStart(
     const book_xml_css_style_utils::TextAlign align =
         book_xml_css_resolver::ResolveElementTextAlignWithClass(
             p->last_p_style, p->last_p_class,
-            p->block_text_align_stack, p->block_text_align_value_stack,
-            p->stacksize, p->css_class_map, "p");
+            book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, "p");
     AppendParagraphAlignMarker(p, ApplyTextAlignMode(p, align));
     const bool tight_list_paragraph =
         book_xml_list_utils::HasPendingListItemContent(p);

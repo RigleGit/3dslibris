@@ -61,12 +61,11 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
   // The alignment recorded when the block started already includes the
   // reader's text alignment setting; the book's CSS alone does not.
   for (int i = (int)p->stacksize - 1; i >= 0 && !have_align; --i) {
-    if (p->block_text_align_stack[i]) {
+    if (p->elements[i].has_block_text_align) {
       have_align = in_alignable_block = true;
-      align = (book_xml_css_style_utils::TextAlign)
-                  p->block_text_align_value_stack[i];
+      align = p->elements[i].block_text_align;
     }
-    const context_t tag = p->stack[i];
+    const context_t tag = p->elements[i].tag;
     if (tag == TAG_P || tag == TAG_H1 || tag == TAG_H2 || tag == TAG_H3 ||
         tag == TAG_H4 || tag == TAG_H5 || tag == TAG_H6)
       break;
@@ -128,23 +127,21 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
     }
   } else {
     for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-      if (!p->block_text_align_stack[i])
+      if (!p->elements[i].has_block_text_align)
         continue;
       in_alignable_block = true;
       have_align = true;
-      align = (book_xml_css_style_utils::TextAlign)
-                  p->block_text_align_value_stack[i];
+      align = p->elements[i].block_text_align;
       break;
     }
   }
 
   if (in_alignable_block && !have_align) {
     for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-      if (!p->block_text_align_stack[i])
+      if (!p->elements[i].has_block_text_align)
         continue;
       have_align = true;
-      align = (book_xml_css_style_utils::TextAlign)
-                  p->block_text_align_value_stack[i];
+      align = p->elements[i].block_text_align;
       break;
     }
   }
@@ -171,7 +168,7 @@ inline int FindActiveHeadingStackIndex(const parsedata_t *p, int *heading_level)
   if (!p)
     return -1;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    switch (p->stack[i]) {
+    switch (p->elements[i].tag) {
     case TAG_H1:
       if (heading_level)
         *heading_level = 1;
@@ -210,10 +207,10 @@ inline void RestoreParsedHeadingFontSizeMarker(parsedata_t *p) {
   int heading_level = 0;
   const int heading_index = FindActiveHeadingStackIndex(p, &heading_level);
   if (heading_index < 0 || heading_index >= 32 ||
-      !p->heading_font_size_emitted_stack[heading_index])
+      !p->elements[heading_index].heading_font_size_emitted)
     return;
 
-  const int inherited_px = p->heading_saved_font_size_stack[heading_index];
+  const int inherited_px = p->elements[heading_index].heading_saved_font_size;
   const int default_heading_base =
       (p->base_font_size_px != 0) ? (int)p->base_font_size_px : inherited_px;
 
@@ -245,9 +242,9 @@ inline void RestoreParsedInlineFontSizeMarker(parsedata_t *p) {
   if (!p)
     return;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->style_font_size_stack[i]) {
+    if (p->elements[i].font_size) {
       parse_append_page_byte(p, TEXT_FONT_SIZE);
-      parse_append_page_byte(p, (u32)p->style_font_size_stack[i]);
+      parse_append_page_byte(p, (u32)p->elements[i].font_size);
       return;
     }
   }
@@ -262,10 +259,10 @@ inline void SyncParsedColorMarkers(parsedata_t *p) {
   u32 want_color = 0;
   u32 want_bg = 0;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (!want_color && p->style_color_stack[i])
-      want_color = p->style_color_stack[i];
-    if (!want_bg && p->style_bg_color_stack[i])
-      want_bg = p->style_bg_color_stack[i];
+    if (!want_color && p->elements[i].color)
+      want_color = p->elements[i].color;
+    if (!want_bg && p->elements[i].bg_color)
+      want_bg = p->elements[i].bg_color;
     if (want_color && want_bg)
       break;
   }

@@ -197,15 +197,15 @@ void ConfigureElementListSemantics(parsedata_t *p, const char **attr) {
     return;
 
   const u8 current = (u8)(p->stacksize - 1);
-  const char *tag = (p->stack[current] == TAG_OL) ? "ol"
-                  : (p->stack[current] == TAG_UL) ? "ul" : nullptr;
-  p->list_marker_hidden_stack[current] =
+  const char *tag = (p->elements[current].tag == TAG_OL) ? "ol"
+                  : (p->elements[current].tag == TAG_UL) ? "ul" : nullptr;
+  p->elements[current].list_marker_hidden =
       ParseListMarkerHiddenAttr(attr) ||
       ParseListMarkerHiddenCssClass(p, attr) ||
       (tag && epub_css_class_map::LookupHideListMarkersForTag(
                   tag, p->css_class_map));
 
-  if (p->stack[current] != TAG_OL)
+  if (p->elements[current].tag != TAG_OL)
     return;
 
   bool has_explicit_style = false;
@@ -215,15 +215,15 @@ void ConfigureElementListSemantics(parsedata_t *p, const char **attr) {
     const unsigned int depth = GetActiveListDepth(p);
     style = ResolveDefaultOrderedListStyle(depth);
   }
-  p->ordered_list_style_stack[current] = (u8)style;
+  p->elements[current].ordered_list_style = (u8)style;
 }
 
 context_t GetActiveListContext(const parsedata_t *p) {
   if (!p || p->stacksize == 0)
     return TAG_NONE;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->stack[i] == TAG_UL || p->stack[i] == TAG_OL)
-      return p->stack[i];
+    if (p->elements[i].tag == TAG_UL || p->elements[i].tag == TAG_OL)
+      return p->elements[i].tag;
   }
   return TAG_NONE;
 }
@@ -233,7 +233,7 @@ unsigned int GetActiveListDepth(const parsedata_t *p) {
     return 0;
   unsigned int depth = 0;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->stack[i] == TAG_UL || p->stack[i] == TAG_OL)
+    if (p->elements[i].tag == TAG_UL || p->elements[i].tag == TAG_OL)
       depth++;
   }
   return depth;
@@ -243,9 +243,9 @@ ordered_list_style_t GetActiveOrderedListStyle(const parsedata_t *p) {
   if (!p || p->stacksize == 0)
     return ORDERED_LIST_DECIMAL;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->stack[i] != TAG_OL)
+    if (p->elements[i].tag != TAG_OL)
       continue;
-    return (ordered_list_style_t)p->ordered_list_style_stack[i];
+    return (ordered_list_style_t)p->elements[i].ordered_list_style;
   }
   return ORDERED_LIST_DECIMAL;
 }
@@ -254,7 +254,7 @@ bool HasSuppressedListMarkerContext(const parsedata_t *p) {
   if (!p || p->stacksize == 0)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (p->list_marker_hidden_stack[i])
+    if (p->elements[i].list_marker_hidden)
       return true;
   }
   return false;
@@ -264,7 +264,7 @@ bool IsInsideListItem(const parsedata_t *p) {
   if (!p || p->stacksize == 0)
     return false;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->stack[i] == TAG_LI)
+    if (p->elements[i].tag == TAG_LI)
       return true;
   }
   return false;
@@ -274,8 +274,8 @@ bool HasPendingListItemContent(const parsedata_t *p) {
   if (!p || p->stacksize == 0)
     return false;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->stack[i] == TAG_LI)
-      return p->list_item_pending_stack[i];
+    if (p->elements[i].tag == TAG_LI)
+      return p->elements[i].list_item_pending;
   }
   return false;
 }
@@ -284,18 +284,18 @@ void MarkCurrentListItemPending(parsedata_t *p, bool pending) {
   if (!p || p->stacksize == 0)
     return;
   const int current = (int)p->stacksize - 1;
-  if (p->stack[current] != TAG_LI)
+  if (p->elements[current].tag != TAG_LI)
     return;
-  p->list_item_pending_stack[current] = pending;
+  p->elements[current].list_item_pending = pending;
 }
 
 void ConsumePendingListItemContent(parsedata_t *p) {
   if (!p || p->stacksize == 0)
     return;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->stack[i] != TAG_LI)
+    if (p->elements[i].tag != TAG_LI)
       continue;
-    p->list_item_pending_stack[i] = false;
+    p->elements[i].list_item_pending = false;
     return;
   }
 }
@@ -312,10 +312,10 @@ unsigned int AdvanceOrderedListOrdinal(parsedata_t *p) {
   if (!p || p->stacksize == 0)
     return 0;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->stack[i] != TAG_OL)
+    if (p->elements[i].tag != TAG_OL)
       continue;
-    p->ordered_list_ordinal_stack[i]++;
-    return p->ordered_list_ordinal_stack[i];
+    p->elements[i].ordered_list_ordinal++;
+    return p->elements[i].ordered_list_ordinal;
   }
   return 0;
 }

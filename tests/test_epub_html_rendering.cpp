@@ -452,7 +452,7 @@ void TestFontSizeRestoreClearsSuppressOnlyFlag() {
 
   // Push stack entry for the open <div style="font-size:200%">.
   parse_push(&p, TAG_DIV);
-  p.style_font_size_restore_stack[(u8)(p.stacksize - 1)] = base_px;
+  p.elements[(u8)(p.stacksize - 1)].font_size_restore = base_px;
 
   // Close the div — font restore fires and must clear suppress_only.
   xml::book::end(&p, "div");
@@ -489,7 +489,7 @@ void TestFontSizeRestoreAdjustsPenYAfterBlockImageOverflow() {
   // Push a stack entry representing the open <div style="font-size:200%">.
   // Record the pre-change pixel size so endElement knows what to restore.
   parse_push(&p, TAG_DIV);
-  p.style_font_size_restore_stack[(u8)(p.stacksize - 1)] = base_px;
+  p.elements[(u8)(p.stacksize - 1)].font_size_restore = base_px;
 
   // Fire the end element for </div>.  This triggers font-size restore and,
   // with the fix, the pen.y correction.

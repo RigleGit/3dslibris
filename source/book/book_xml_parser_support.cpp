@@ -55,7 +55,7 @@ bool ParseInAnyEasyParagraphTightBlock(const parsedata_t *p) {
   if (!p)
     return false;
   for (u8 i = 0; i < p->stacksize; i++) {
-    if (book_xml_block_utils::SuppressInnerParagraphSpacing(p->stack[i]))
+    if (book_xml_block_utils::SuppressInnerParagraphSpacing(p->elements[i].tag))
       return true;
   }
   return false;
@@ -143,8 +143,8 @@ ResolveActiveWhiteSpace(const parsedata_t *p) {
   if (!p)
     return WhiteSpaceMode::Normal;
   for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (p->style_white_space_stack[i] != 0)
-      return (WhiteSpaceMode)(p->style_white_space_stack[i] - 1);
+    if (p->elements[i].white_space != 0)
+      return (WhiteSpaceMode)(p->elements[i].white_space - 1);
   }
   if (parse_in((parsedata_t *)p, TAG_PRE))
     return WhiteSpaceMode::PreWrap;
@@ -167,8 +167,7 @@ book_xml_css_style_utils::TextAlign ResolveElementTextAlignWithClass(
   if (!p)
     return book_xml_css_style_utils::TextAlign::Left;
   return book_xml_css_resolver::ResolveElementTextAlignWithClass(
-      style_attr, class_attr, p->block_text_align_stack,
-      p->block_text_align_value_stack, p->stacksize, class_map, element_tag);
+      style_attr, class_attr, book_xml_inline_state::ActiveBlockTextAlign(p), class_map, element_tag);
 }
 
 void AppendParagraphAlignMarker(parsedata_t *p,
@@ -194,15 +193,10 @@ bool ElementCanCarryBlockTextAlign(const char *el,
 void RestoreActiveBlockTextAlignMarker(parsedata_t *p) {
   if (!p)
     return;
-  for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (!p->block_text_align_stack[i])
-      continue;
-    AppendParagraphAlignMarker(
-        p, (book_xml_css_style_utils::TextAlign)
-               p->block_text_align_value_stack[i]);
-    return;
-  }
-  AppendParagraphAlignMarker(p, book_xml_css_style_utils::TextAlign::Left);
+  const book_xml_css_style_utils::TextAlign *align =
+      book_xml_inline_state::ActiveBlockTextAlign(p);
+  AppendParagraphAlignMarker(
+      p, align ? *align : book_xml_css_style_utils::TextAlign::Left);
 }
 
 void OpenFlowParagraph(parsedata_t *p, const char *style) {
@@ -220,7 +214,7 @@ void OpenFlowParagraph(parsedata_t *p, const char *style) {
   p->strip_leading_list_marker = false;
   book_xml_element_style::ConfigureBlockTextAlign(p, "p", attr, css);
   if (p->stacksize > 0)
-    p->style_white_space_stack[p->stacksize - 1] =
+    p->elements[p->stacksize - 1].white_space =
         (u8)book_xml_css_style_utils::WhiteSpaceMode::Normal + 1;
   // A new page restores the alignment from this; the block stack has the one
   // in effect, after the reader's setting.
@@ -232,7 +226,7 @@ void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len) {
   if (!p || !text || p->stacksize == 0)
     return;
   const u8 pre = (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
-  if (p->style_white_space_stack[p->stacksize - 1] == pre)
+  if (p->elements[p->stacksize - 1].white_space == pre)
     return;
   const unsigned char *s = reinterpret_cast<const unsigned char *>(text);
   for (size_t i = 0; i + 1 < len; ++i) {
@@ -241,7 +235,7 @@ void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len) {
         (s[i] == 0xE0 && s[i + 1] >= 0xA0 && s[i + 1] <= 0xA3) ||
         (s[i] == 0xEF && s[i + 1] >= 0xAC && s[i + 1] <= 0xBB)) {
       FlushInlineTailAndDeferredStyle(p, p->ts);
-      p->style_white_space_stack[p->stacksize - 1] = pre;
+      p->elements[p->stacksize - 1].white_space = pre;
       return;
     }
   }
@@ -257,8 +251,8 @@ bool AlignPreformatted(parsedata_t *p, const char *style) {
   const TextAlign align = center ? TextAlign::Center : TextAlign::Right;
   FlushInlineTailAndDeferredStyle(p, p->ts);
   // Noted on the stack, so that a new page restores it.
-  p->block_text_align_stack[p->stacksize - 1] = true;
-  p->block_text_align_value_stack[p->stacksize - 1] = (u8)align;
+  p->elements[p->stacksize - 1].has_block_text_align = true;
+  p->elements[p->stacksize - 1].block_text_align = align;
   AppendParagraphAlignMarker(p, align);
   return true;
 }
@@ -267,7 +261,7 @@ void EndPreformattedAlign(parsedata_t *p) {
   if (!p || !p->ts || p->stacksize == 0)
     return;
   FlushInlineTailAndDeferredStyle(p, p->ts);
-  p->block_text_align_stack[p->stacksize - 1] = false;
+  p->elements[p->stacksize - 1].has_block_text_align = false;
   RestoreActiveBlockTextAlignMarker(p);
 }
 
@@ -292,7 +286,7 @@ void CloseFlowParagraph(parsedata_t *p, bool has_words) {
   p->paragraph_has_content = has_words;
   book_xml_block_handler::HandleBlockElementEnd(p, p->ts, "p");
   p->keep_punctuation_inside = false;
-  const bool aligned = p->block_text_align_stack[p->stacksize - 1];
+  const bool aligned = p->elements[p->stacksize - 1].has_block_text_align;
   parse_pop(p);
   if (aligned)
     RestoreActiveBlockTextAlignMarker(p);
@@ -620,7 +614,7 @@ void FlushInlineTailBeforeElementEnd(parsedata_t *p, Text *ts, const char *el) {
 void SetCurrentStackHidden(parsedata_t *p, bool hidden) {
   if (!p || p->stacksize == 0)
     return;
-  p->style_hidden_stack[p->stacksize - 1] = hidden;
+  p->elements[p->stacksize - 1].hidden = hidden;
 }
 
 } // namespace book_xml_parser_support

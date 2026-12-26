@@ -1,5 +1,6 @@
 #include "book/book_xml_text_emit.h"
 #include "book/book.h"
+#include "book/book_xml_inline_state.h"
 #include "book/book_xml_justify_plan.h"
 
 #include "shared/debug_log.h"
@@ -24,13 +25,9 @@ namespace {
 // True when the paragraph being emitted is justified. Mirrors the marker the
 // parser last emitted: the nearest enclosing block with an explicit alignment.
 bool ActiveBlockIsJustified(const parsedata_t *p) {
-  for (int i = (int)p->stacksize - 1; i >= 0; --i) {
-    if (!p->block_text_align_stack[i])
-      continue;
-    return p->block_text_align_value_stack[i] ==
-           (u8)book_xml_css_style_utils::TextAlign::Justify;
-  }
-  return false;
+  const book_xml_css_style_utils::TextAlign *align =
+      book_xml_inline_state::ActiveBlockTextAlign(p);
+  return align && *align == book_xml_css_style_utils::TextAlign::Justify;
 }
 
 // A layout wrap inside a justified paragraph: mark it so the renderer knows

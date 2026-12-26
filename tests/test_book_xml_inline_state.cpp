@@ -19,7 +19,7 @@ void TestHasActiveStackBoldStyle() {
   parse_init(&p);
   test::ExpectFalse("empty stack: no bold", book_xml_inline_state::HasActiveStackBoldStyle(&p));
   parse_push(&p, TAG_STRONG);
-  p.style_bold_stack[p.stacksize - 1] = true;
+  p.elements[p.stacksize - 1].bold = true;
   test::ExpectTrue("bold set at top", book_xml_inline_state::HasActiveStackBoldStyle(&p));
   test::ExpectFalse("null returns false", book_xml_inline_state::HasActiveStackBoldStyle(nullptr));
 }
@@ -29,7 +29,7 @@ void TestHasActiveStackItalicStyle() {
   parse_init(&p);
   test::ExpectFalse("no italic", book_xml_inline_state::HasActiveStackItalicStyle(&p));
   parse_push(&p, TAG_STRONG);
-  p.style_italic_stack[p.stacksize - 1] = true;
+  p.elements[p.stacksize - 1].italic = true;
   test::ExpectTrue("italic set", book_xml_inline_state::HasActiveStackItalicStyle(&p));
 }
 
@@ -38,7 +38,7 @@ void TestHasActiveStackUnderlineStyle() {
   parse_init(&p);
   test::ExpectFalse("no underline", book_xml_inline_state::HasActiveStackUnderlineStyle(&p));
   parse_push(&p, TAG_STRONG);
-  p.style_underline_stack[p.stacksize - 1] = true;
+  p.elements[p.stacksize - 1].underline = true;
   test::ExpectTrue("underline set", book_xml_inline_state::HasActiveStackUnderlineStyle(&p));
 }
 
@@ -47,7 +47,7 @@ void TestHasActiveStackMonoStyle() {
   parse_init(&p);
   test::ExpectFalse("no mono", book_xml_inline_state::HasActiveStackMonoStyle(&p));
   parse_push(&p, TAG_STRONG);
-  p.style_mono_stack[p.stacksize - 1] = true;
+  p.elements[p.stacksize - 1].mono = true;
   test::ExpectTrue("mono set", book_xml_inline_state::HasActiveStackMonoStyle(&p));
 }
 
@@ -56,7 +56,7 @@ void TestHasActiveStackHiddenStyle() {
   parse_init(&p);
   test::ExpectFalse("no hidden", book_xml_inline_state::HasActiveStackHiddenStyle(&p));
   parse_push(&p, TAG_STRONG);
-  p.style_hidden_stack[p.stacksize - 1] = true;
+  p.elements[p.stacksize - 1].hidden = true;
   test::ExpectTrue("hidden set", book_xml_inline_state::HasActiveStackHiddenStyle(&p));
 }
 
@@ -66,10 +66,10 @@ void TestHasActiveStackDeepStack() {
   parse_push(&p, TAG_STRONG);
   parse_push(&p, TAG_STRONG);
   parse_push(&p, TAG_STRONG);
-  p.style_bold_stack[0] = true;
+  p.elements[0].bold = true;
   test::ExpectTrue("bold in first level found", book_xml_inline_state::HasActiveStackBoldStyle(&p));
-  p.style_bold_stack[0] = false;
-  p.style_bold_stack[2] = true;
+  p.elements[0].bold = false;
+  p.elements[2].bold = true;
   test::ExpectTrue("bold in top level found", book_xml_inline_state::HasActiveStackBoldStyle(&p));
 }
 
@@ -79,8 +79,8 @@ void TestResolveActiveUnderlineStyleFromStyleStack() {
   test::ExpectEq("default underline", (int)book_xml_inline_state::ResolveActiveUnderlineStyle(&p), UNDERLINE_STYLE_SOLID);
   test::ExpectEq("null returns solid", (int)book_xml_inline_state::ResolveActiveUnderlineStyle(nullptr), UNDERLINE_STYLE_SOLID);
   parse_push(&p, TAG_STRONG);
-  p.style_underline_stack[p.stacksize - 1] = true;
-  p.style_underline_style_stack[p.stacksize - 1] = UNDERLINE_STYLE_WAVY;
+  p.elements[p.stacksize - 1].underline = true;
+  p.elements[p.stacksize - 1].underline_style = UNDERLINE_STYLE_WAVY;
   test::ExpectEq("wavy from style stack", (int)book_xml_inline_state::ResolveActiveUnderlineStyle(&p), UNDERLINE_STYLE_WAVY);
 }
 
@@ -96,8 +96,8 @@ void TestResolveActiveUnderlineStylePrefersStyleStack() {
   parse_init(&p);
   parse_push(&p, TAG_UNDERLINE);
   parse_push(&p, TAG_STRONG);
-  p.style_underline_stack[p.stacksize - 1] = true;
-  p.style_underline_style_stack[p.stacksize - 1] = UNDERLINE_STYLE_WAVY;
+  p.elements[p.stacksize - 1].underline = true;
+  p.elements[p.stacksize - 1].underline_style = UNDERLINE_STYLE_WAVY;
   test::ExpectEq("style stack wins over tag", (int)book_xml_inline_state::ResolveActiveUnderlineStyle(&p), UNDERLINE_STYLE_WAVY);
 }
 
@@ -107,8 +107,8 @@ void TestGetTopActiveInlineLink() {
   u16 href = 0;
   test::ExpectFalse("no link in empty stack", book_xml_inline_state::GetTopActiveInlineLink(&p, &href));
   parse_push(&p, TAG_ANCHOR);
-  p.link_active_stack[p.stacksize - 1] = true;
-  p.link_href_id_stack[p.stacksize - 1] = 42;
+  p.elements[p.stacksize - 1].link_active = true;
+  p.elements[p.stacksize - 1].link_href_id = 42;
   test::ExpectTrue("link found", book_xml_inline_state::GetTopActiveInlineLink(&p, &href));
   test::ExpectEq("href id", (int)href, 42);
 }
@@ -117,8 +117,8 @@ void TestGetTopActiveInlineLinkSkipsZeroId() {
   parsedata_t p{};
   parse_init(&p);
   parse_push(&p, TAG_ANCHOR);
-  p.link_active_stack[p.stacksize - 1] = true;
-  p.link_href_id_stack[p.stacksize - 1] = 0;
+  p.elements[p.stacksize - 1].link_active = true;
+  p.elements[p.stacksize - 1].link_href_id = 0;
   u16 href = 99;
   test::ExpectFalse("zero id skipped", book_xml_inline_state::GetTopActiveInlineLink(&p, &href));
 }
@@ -127,11 +127,11 @@ void TestGetTopActiveInlineLinkTopmost() {
   parsedata_t p{};
   parse_init(&p);
   parse_push(&p, TAG_ANCHOR);
-  p.link_active_stack[0] = true;
-  p.link_href_id_stack[0] = 10;
+  p.elements[0].link_active = true;
+  p.elements[0].link_href_id = 10;
   parse_push(&p, TAG_ANCHOR);
-  p.link_active_stack[1] = true;
-  p.link_href_id_stack[1] = 20;
+  p.elements[1].link_active = true;
+  p.elements[1].link_href_id = 20;
   u16 href = 0;
   book_xml_inline_state::GetTopActiveInlineLink(&p, &href);
   test::ExpectEq("topmost link returned", (int)href, 20);
@@ -148,8 +148,8 @@ void TestRestoreParsedInlineLinkMarkerEmitsTokens() {
   parsedata_t p{};
   parse_init(&p);
   parse_push(&p, TAG_ANCHOR);
-  p.link_active_stack[p.stacksize - 1] = true;
-  p.link_href_id_stack[p.stacksize - 1] = 7;
+  p.elements[p.stacksize - 1].link_active = true;
+  p.elements[p.stacksize - 1].link_href_id = 7;
   book_xml_inline_state::RestoreParsedInlineLinkMarker(&p);
   test::ExpectEq("two bytes emitted", p.buflen, 2);
   test::ExpectEq("TEXT_LINK_START token", (int)p.buf[0], TEXT_LINK_START);
