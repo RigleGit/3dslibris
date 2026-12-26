@@ -1,6 +1,6 @@
 /*
  * Stubs for CBZ/MuPDF Book methods (cbz_document, cbz_view,
- * mupdf_document, mupdf_view, cbz_worker, mupdf_worker).
+ * mupdf_document, mupdf_view, cbz_worker, mupdf_cache).
  * All return safe defaults; the TXT/FB2 parser paths never call these.
  */
 #include "book/book.h"

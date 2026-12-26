@@ -67,7 +67,7 @@ EOF
   "-I$TEST_ROOT/third_party/stb" \
   -DTEST_FIXTURES_DIR=\""$TEST_ROOT/tests/fixtures"\" \
   "$TEST_ROOT/tests/test_epub_parser_integration.cpp" \
-  "$TEST_ROOT/tests/stubs/book_worker_lifecycle_stub.cpp" \
+  "$TEST_ROOT/tests/stubs/book_fixed_layout_resume_stub.cpp" \
   "$TEST_ROOT/tests/stubs/book_fixed_layout_stubs.cpp" \
   "$TEST_ROOT/tests/stubs/book_inline_image_stub.cpp" \
   "$TEST_ROOT/tests/stubs/epub_cover_stub.cpp" \

@@ -25,7 +25,7 @@ python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf
 # Exercise the actual interactive-cache owner with real MuPDF. The GPU
 # mosaic is substituted in the test.
 for signature in 'void ResetMuPdfRenderFailureState(' 'bool HasMuPdfInteractiveRenderFailed(' 'bool IsMuPdfPageRenderBlocked(' 'static void RetireMuPdfDisplayList(' 'bool EnsureMuPdfDisplayListForPage(' 'bool EnsureCurrentMuPdfInteractiveTile(' 'bool EnsureCurrentMuPdfPreviewCache('; do
-  python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf_worker.cpp" "$signature" >> "$TASK_TMP/interactive_owner.inc"
+  python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf_cache.cpp" "$signature" >> "$TASK_TMP/interactive_owner.inc"
 done
 for signature in 'bool MuPdfInteractiveTileCoversViewport(' 'bool CanReuseMuPdfInteractiveRaster(' 'MuPdfNavigationBounds GetMuPdfNavigationBounds(' 'static void GetMuPdfPreviewContentBounds(' 'pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf_viewport.cpp" "$signature" >> "$TASK_TMP/viewport_owner.inc"

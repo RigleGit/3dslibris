@@ -18,7 +18,7 @@ for mode in release debug; do
   "-I$TEST_ROOT/third_party/utf8proc" \
   "-I$TEST_ROOT/third_party/libunibreak/src" \
   "$TEST_ROOT/tests/test_epub_page_cache.cpp" \
-  "$TEST_ROOT/tests/stubs/book_worker_lifecycle_stub.cpp" \
+  "$TEST_ROOT/tests/stubs/book_fixed_layout_resume_stub.cpp" \
   "$TEST_ROOT/tests/stubs/book_fixed_layout_stubs.cpp" \
   "$TEST_ROOT/tests/stubs/book_inline_image_stub.cpp" \
   "$TEST_ROOT/tests/stubs/epub_parser_stub.cpp" \

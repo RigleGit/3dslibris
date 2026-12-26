@@ -2,7 +2,7 @@
 #include "shared/fixed_layout_perf.h"
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-#include "formats/mupdf/mupdf_worker.h"
+#include "formats/mupdf/mupdf_cache.h"
 
 #include "shared/debug_log.h"
 #include "formats/common/fixed_layout_blit_utils.h"

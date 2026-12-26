@@ -1,7 +1,7 @@
 #include "book/book.h"
 
 #include "book/page.h"
-#include "formats/mupdf/mupdf_worker.h"
+#include "formats/mupdf/mupdf_cache.h"
 #include "shared/debug_log.h"
 
 void Book::ReleaseMuPdfMemoryForSuspend() {

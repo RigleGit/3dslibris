@@ -6,7 +6,7 @@
 #include "book/book.h"
 #include "formats/common/book_error.h"
 #include "formats/mupdf/mupdf_render.h"
-#include "formats/mupdf/mupdf_worker.h"
+#include "formats/mupdf/mupdf_cache.h"
 #include "formats/common/pdf_view_utils.h"
 #include "shared/open_cancel_poll.h"
 #include "shared/path_constants.h"

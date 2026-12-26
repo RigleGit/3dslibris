@@ -1,7 +1,7 @@
 #pragma once
 
 #include "formats/mupdf/mupdf_common.h"
-#include "formats/mupdf/mupdf_worker.h"
+#include "formats/mupdf/mupdf_cache.h"
 #include "formats/common/pdf_view_utils.h"
 
 // True when the cached interactive tile of `page_index` spans `viewport`.
