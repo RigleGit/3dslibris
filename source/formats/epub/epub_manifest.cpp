@@ -147,11 +147,6 @@ int LoadCssClassMapForDoc(const std::string &archive_path,
   if (archive_path.empty() || xhtml_path.empty())
     return 0;
 
-  std::string xhtml_folder;
-  size_t slash = xhtml_path.find_last_of('/');
-  if (slash != std::string::npos)
-    xhtml_folder = xhtml_path.substr(0, slash);
-
   // Source keys preserve document order; an empty vector means no CSS.
   if (epd) {
     auto href_it = epd->css_sources_by_doc.find(xhtml_path);
@@ -192,7 +187,7 @@ int LoadCssClassMapForDoc(const std::string &archive_path,
     const bool embedded = sheet.href.empty();
     embedded_count += embedded ? 1u : 0u;
     const std::string css_path = embedded ? std::string() :
-        NormalizePath(xhtml_folder + "/" + sheet.href);
+        ResolveRelativePath(xhtml_path, sheet.href);
     // Separate namespaces avoid collisions with real archive paths.
     const std::string key = embedded ?
         "inline:" + xhtml_path + ":" + std::to_string(i) : "file:" + css_path;

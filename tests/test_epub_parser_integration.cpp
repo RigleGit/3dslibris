@@ -138,6 +138,25 @@ void TestEmbeddedStylesFromReportedEpub() {
   book.Close();
 }
 
+void TestStylesheetLinksAreDecodedOnce() {
+  const std::string path = getenv("TEST_EPUB_CSS_PATH");
+  const size_t slash = path.find_last_of('/');
+  Book *book = MakeEpubBook(path.substr(0, slash).c_str(),
+                            path.substr(slash + 1).c_str());
+  ExpectTrue("encoded CSS links EPUB opens", EpubOpen(book) == 0);
+  std::string text;
+  for (int i = 0; i < book->GetPageCount(); ++i)
+    for (const auto &line :
+         page_text_extract_utils::ExtractTextLinesFromPage(book->GetPage(i)))
+      text += line;
+  ExpectTrue("text reaches the pages", text.find("SHOWN") != std::string::npos);
+  ExpectTrue("stylesheet with %20 in its link applies",
+             text.find("HIDDENSPACE") == std::string::npos);
+  ExpectTrue("stylesheet with %2520 in its link applies",
+             text.find("HIDDENPERCENT") == std::string::npos);
+  book->Close();
+  delete book;
+}
 
 // Number of argument words that follow a drawing/style token. They carry
 // sizes, ids or colours and must never be mistaken for glyphs.
@@ -1665,6 +1684,7 @@ int main() {
   TestOptionalCacheAllocationFailureKeepsReading();
   TestEpubContentAllocationFailureAndRecovery();
   TestEmbeddedStylesFromReportedEpub();
+  TestStylesheetLinksAreDecodedOnce();
   TestNavSpineOrderAndAnchors();
   TestMissingNavFallsBackToNcxAcrossCache();
   TestUnclosedTagsKeepTocAndTrailingContent();

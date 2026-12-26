@@ -308,6 +308,25 @@ with zipfile.ZipFile(sys.argv[1], 'w', compression=zipfile.ZIP_DEFLATED) as out:
         out.writestr('OEBPS/%s.xhtml' % n, docs[n])
 PYUNCLOSED
 
+export TEST_EPUB_CSS_PATH="$TEST_OUTDIR/css-encoded-href.epub"
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_CSS_PATH" <<'PYCSS'
+import sys
+import zipfile
+
+# Stylesheet links are URLs: %20 is a space and %2520 a literal "%20".
+with zipfile.ZipFile(sys.argv[1]) as original:
+    files = {name: original.read(name) for name in original.namelist()}
+files['OEBPS/chapter1.xhtml'] = b'''<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Css</title>
+<link rel="stylesheet" type="text/css" href="./Styles/../Styles/my%20style.css"/>
+<link rel="stylesheet" type="text/css" href="Styles/a%2520b.css"/></head><body>
+<p class="space">HIDDENSPACE</p><p class="percent">HIDDENPERCENT</p><p>SHOWN</p></body></html>'''
+files['OEBPS/Styles/my style.css'] = b'.space { display: none; }'
+files['OEBPS/Styles/a%20b.css'] = b'.percent { display: none; }'
+with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
+    for name, contents in files.items():
+        generated.writestr(name, contents)
+PYCSS
+
 # English paragraph for hyphenation-cache-key checks, plus a cwd where the
 # project's en-us dictionary resolves through the SD-relative hyph path.
 export TEST_EPUB_HYPHEN_PATH="$TEST_OUTDIR/hyphen-key.epub"
