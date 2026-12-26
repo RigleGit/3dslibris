@@ -20,6 +20,7 @@
 #include "shared/heap_budget.h"
 #include "shared/perf_turn.h"
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 #include "ui/framebuffer_blit_utils.h"
 #include "ui/screen_constants.h"
 #include "ui/text.h"
@@ -58,7 +59,8 @@ size_t SurfacePixels() { return (size_t)PAGE_HEIGHT * (size_t)PAGE_HEIGHT; }
 
 bool HasInlineImages(const Page *page) {
   const u32 *b = page->buf;
-  for (int i = 0; i < page->length; i++)
+  const int length = page->length;
+  for (int i = 0; i < length; i = text_token_utils::NextToken(b, length, i))
     if (b[i] == TEXT_IMAGE)
       return true;
   return false;

@@ -2,6 +2,7 @@
 
 #include "shared/path_utils.h"
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 
 #include <limits>
 
@@ -122,13 +123,13 @@ size_t CountSelectableItemsInBuffer(const uint32_t *buffer, int length) {
 
   size_t count = 0;
   bool linked = false, text_fragment = false;
-  for (int i = 0; i < length; ++i) {
+  for (int i = 0; i < length;
+       i = text_token_utils::NextToken(buffer, length, i)) {
     const uint32_t token = buffer[i];
     switch (token) {
     case TEXT_LINK_START:
       linked = i + 1 < length && buffer[i + 1] != 0;
       text_fragment = false;
-      ++i;
       break;
     case TEXT_LINK_END:
       linked = text_fragment = false;
@@ -136,19 +137,9 @@ size_t CountSelectableItemsInBuffer(const uint32_t *buffer, int length) {
     case TEXT_IMAGE:
       if (i + 1 < length) ++count;
       text_fragment = false;
-      ++i;
       break;
     case TEXT_SCREEN_BREAK:
       text_fragment = false;
-      break;
-    case TEXT_HR_BOUNDS:
-      i += 2;
-      break;
-    case TEXT_FONT_SIZE: case TEXT_IMAGE_ALIGN: case TEXT_IMAGE_AUTHOR_WIDTH:
-    case TEXT_LINE_START_X: case TEXT_RTL_LINE_PX:
-    case TEXT_UNDERLINE_STYLE:
-    case TEXT_COLOR: case TEXT_BG_COLOR:
-      ++i;
       break;
     default:
       if (linked && !text_fragment && token >= 32 && token <= 0x10ffff) {

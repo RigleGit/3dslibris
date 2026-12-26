@@ -1,6 +1,7 @@
 #include "book/page_alignment_utils.h"
 
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 
 namespace page_alignment_utils {
 
@@ -48,7 +49,8 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
   bool scan_italic = italic;
   bool scan_mono = mono;
 
-  for (size_t scan = start; scan < length; ++scan) {
+  for (size_t scan = start; scan < length;
+       scan = text_token_utils::NextToken(buf, length, scan)) {
     const uint32_t sc = buf[scan];
     if (sc == '\n')
       break;
@@ -102,17 +104,6 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
     case TEXT_HR:
     case TEXT_HR_BOUNDS:
       return line_width;
-    case TEXT_UNDERLINE_STYLE:
-    case TEXT_COLOR:
-    case TEXT_BG_COLOR:
-    case TEXT_FONT_SIZE:
-    case TEXT_IMAGE_ALIGN:
-    case TEXT_IMAGE_AUTHOR_WIDTH:
-    case TEXT_RTL_LINE_PX:
-    case TEXT_LINE_START_X:
-    case TEXT_LINK_START:
-      ++scan;
-      continue;
     case TEXT_SCREEN_BREAK:
       // Text after the break is drawn on the other screen.
       if (line_width > 0)
@@ -122,6 +113,8 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
     case TEXT_SOFT_WRAP:
       continue;
     default:
+      if (text_token_utils::PayloadWords(sc) > 0)
+        continue;
       if (sc < 32)
         return line_width;
       line_width +=
@@ -147,7 +140,8 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
   bool scan_italic = italic;
   bool scan_mono = mono;
 
-  for (size_t scan = start; scan < length; ++scan) {
+  for (size_t scan = start; scan < length;
+       scan = text_token_utils::NextToken(buf, length, scan)) {
     const uint32_t sc = buf[scan];
     if (sc == '\n')
       break;
@@ -198,17 +192,6 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
     case TEXT_HR:
     case TEXT_HR_BOUNDS:
       return line_width;
-    case TEXT_UNDERLINE_STYLE:
-    case TEXT_COLOR:
-    case TEXT_BG_COLOR:
-    case TEXT_FONT_SIZE:
-    case TEXT_IMAGE_ALIGN:
-    case TEXT_IMAGE_AUTHOR_WIDTH:
-    case TEXT_RTL_LINE_PX:
-    case TEXT_LINE_START_X:
-    case TEXT_LINK_START:
-      ++scan;
-      continue;
     case TEXT_SCREEN_BREAK:
       // Text after the break is drawn on the other screen.
       if (line_width > 0)
@@ -218,6 +201,8 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
     case TEXT_SOFT_WRAP:
       continue;
     default:
+      if (text_token_utils::PayloadWords(sc) > 0)
+        continue;
       if (sc < 32)
         return line_width;
       {
@@ -265,7 +250,8 @@ JustifyLineScan ScanJustifyLine(const uint32_t *buf, size_t length,
   int trailing_space = 0;
   int trailing_gaps = 0;
 
-  for (size_t i = start; i < length; ++i) {
+  for (size_t i = start; i < length;
+       i = text_token_utils::NextToken(buf, length, i)) {
     const uint32_t c = buf[i];
     if (c == '\n') {
       scan.justifiable = soft_wrap && seen_glyph && scan.gaps > 0;
@@ -295,7 +281,6 @@ JustifyLineScan ScanJustifyLine(const uint32_t *buf, size_t length,
     case TEXT_COLOR:
     case TEXT_BG_COLOR:
     case TEXT_LINK_START:
-      ++i;
       continue;
     case TEXT_SOFT_WRAP:
       soft_wrap = true;

@@ -39,6 +39,7 @@
 #include "shared/orientation_utils.h"
 #include "shared/publisher_color_utils.h"
 #include "shared/text_render_layout_utils.h"
+#include "shared/text_token_utils.h"
 #include <algorithm>
 #include <list>
 #include <string>
@@ -172,21 +173,11 @@ bool RowEndsAtScreenBreak(const u32 *buf, u32 length, u32 i) {
       return false;
     if (c == TEXT_SCREEN_BREAK)
       return has_text;
-    if (c == TEXT_HR_BOUNDS) {
-      i += 3;
-    } else if (c == TEXT_LINK_START || c == TEXT_RTL_LINE_PX ||
-               c == TEXT_COLOR || c == TEXT_BG_COLOR ||
-               c == TEXT_IMAGE_ALIGN || c == TEXT_IMAGE_AUTHOR_WIDTH ||
-               c == TEXT_LINE_START_X || c == TEXT_FONT_SIZE ||
-               c == TEXT_UNDERLINE_STYLE) {
-      i += 2;
-    } else if (c == TEXT_IMAGE) {
+    if (c == TEXT_IMAGE)
       return false;  // image rows size themselves; keep the regular path
-    } else {
-      if (c >= 32 && c < 0x110000)
-        has_text = true;
-      i++;
-    }
+    if (c >= 32 && !text_token_utils::IsLayoutToken(c))
+      has_text = true;
+    i = text_token_utils::NextToken(buf, length, i);
   }
   return false;
 }
@@ -1436,18 +1427,11 @@ Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
       break;
     const u32 c = buf[i];
     const bool has_arg = i + 1 < length;
-    if (c == TEXT_LINK_START || c == TEXT_RTL_LINE_PX || c == TEXT_COLOR ||
-        c == TEXT_BG_COLOR || c == TEXT_IMAGE_ALIGN ||
-        c == TEXT_IMAGE_AUTHOR_WIDTH || c == TEXT_LINE_START_X ||
-        c == TEXT_UNDERLINE_STYLE || c == TEXT_IMAGE) {
-      i += has_arg ? 2 : 1;
-    } else if (c == TEXT_HR_BOUNDS) {
-      i += 1;
-      if (i < length) i++;
-      if (i < length) i++;
-    } else if (c == TEXT_FONT_SIZE) {
+    const u32 arg = has_arg ? buf[i + 1] : 0;
+    i = text_token_utils::NextToken(buf, (int)length, i);
+    if (c == TEXT_FONT_SIZE) {
       if (has_arg) {
-        const u8 size = (u8)buf[i + 1];
+        const u8 size = (u8)arg;
         if (cur->superscript || cur->subscript) {
           cur->script_saved_pixel_size = size;
           ts->SetPixelSize(ScriptPixelSize(size));
@@ -1455,18 +1439,15 @@ Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
           ts->SetPixelSize(size);
         }
       }
-      i += has_arg ? 2 : 1;
     } else if (ApplyFontFaceToken(ts, c, &cur->mono)) {
-      i++;
+      // The face is applied; nothing to rasterize.
     } else if (c == TEXT_SUPERSCRIPT_ON || c == TEXT_SUBSCRIPT_ON) {
-      i++;
       cur->superscript = c == TEXT_SUPERSCRIPT_ON;
       cur->subscript = !cur->superscript;
       if (cur->script_saved_pixel_size == 0)
         cur->script_saved_pixel_size = ts->GetPixelSize();
       ts->SetPixelSize(ScriptPixelSize(cur->script_saved_pixel_size));
     } else if (c == TEXT_SUPERSCRIPT_OFF || c == TEXT_SUBSCRIPT_OFF) {
-      i++;
       cur->superscript = cur->subscript = false;
       if (cur->script_saved_pixel_size != 0)
         ts->SetPixelSize(cur->script_saved_pixel_size);
@@ -1482,11 +1463,11 @@ Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
                c == TEXT_PRE_OFF || c == TEXT_HR ||
                c == TEXT_IMAGE_CONTEXT_DEFAULT ||
                c == TEXT_IMAGE_LEADING_PARAGRAPH ||
-               c == TEXT_IMAGE_FIGURE_WITH_CAPTION) {
-      i++;
+               c == TEXT_IMAGE_FIGURE_WITH_CAPTION ||
+               text_token_utils::PayloadWords(c) > 0) {
+      continue;
     } else {
-      i++;
-      if (c == 0x00AD || c >= 0x110000u)
+      if (c == 0x00AD || text_token_utils::IsLayoutToken(c))
         continue; // invisible in PrintChar / out-of-range marker
       FT_Face face = ts->GetFace(ResolveGlyphStyle(ts, cur->mono));
       if (!face)
