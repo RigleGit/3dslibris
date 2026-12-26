@@ -149,8 +149,7 @@ u8 ReaderController::OpenBook()
   DrawOpeningSplash(&app_);
   if (app_.ShouldAbortWork())
   {
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
+    BackToLibrary(&app_);
     return BOOK_ERR_CANCELLED;
   }
 
@@ -196,24 +195,15 @@ u8 ReaderController::OpenBook()
   if (u8 err = OpenSelectedBook(&app_, session_id))
   {
     boot_trace::Boot("open book sync parse failed");
-    CloseFailedOpenBook(&app_, selected_book, session_id,
-                        err == BOOK_ERR_CANCELLED ? "cancelled"
-                                                  : "sync-open-failed");
-    app_.SetCurrentBook(nullptr);
-    app_.SetCurrentBookSessionId(0);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
+    AbandonOpen(&app_, selected_book, session_id,
+                err == BOOK_ERR_CANCELLED ? "cancelled" : "sync-open-failed");
     return err;
   }
   boot_trace::Boot("open book sync parse done");
   if (app_.ShouldAbortWork() || selected_book->IsOpenAbortRequested())
   {
     boot_trace::Boot("open book post parse abort");
-    CloseFailedOpenBook(&app_, selected_book, session_id, "post-open-abort");
-    app_.SetCurrentBook(nullptr);
-    app_.SetCurrentBookSessionId(0);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
+    AbandonOpen(&app_, selected_book, session_id, "post-open-abort");
     return BOOK_ERR_CANCELLED;
   }
   app_.SetCurrentBook(selected_book);
@@ -231,11 +221,7 @@ u8 ReaderController::OpenBook()
   {
     boot_trace::Boot("open book pages zero");
     app_.PrintStatus("error: book has no parsed pages");
-    CloseFailedOpenBook(&app_, bookcurrent_, session_id, "pages-zero");
-    app_.SetCurrentBook(nullptr);
-    app_.SetCurrentBookSessionId(0);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
+    AbandonOpen(&app_, bookcurrent_, session_id, "pages-zero");
     return 253;
   }
 
@@ -267,11 +253,7 @@ u8 ReaderController::OpenBook()
   EnsureBookMode(&app_, "OpenBook: switched mode to APP_MODE_BOOK");
   if (app_.ShouldAbortWork())
   {
-    CloseFailedOpenBook(&app_, bookcurrent_, session_id, "post-mode-abort");
-    app_.SetCurrentBook(nullptr);
-    app_.SetCurrentBookSessionId(0);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
+    AbandonOpen(&app_, bookcurrent_, session_id, "post-mode-abort");
     return BOOK_ERR_CANCELLED;
   }
 

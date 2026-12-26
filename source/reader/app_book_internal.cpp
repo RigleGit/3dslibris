@@ -357,6 +357,19 @@ void CloseFailedOpenBook(App *app, Book *book, unsigned int session_id,
   book->Close();
 }
 
+void BackToLibrary(App *app) {
+  app->SetMode(AppMode::Browser);
+  app->SetBrowserDirty(true);
+}
+
+void AbandonOpen(App *app, Book *book, unsigned int session_id,
+                 const char *reason) {
+  CloseFailedOpenBook(app, book, session_id, reason);
+  app->SetCurrentBook(nullptr);
+  app->SetCurrentBookSessionId(0);
+  BackToLibrary(app);
+}
+
 void LeaveSettingsBeforeOpen(App *app) {
   // The open pipeline switches to the reader only from the library.
   if (app && app->GetMode() == AppMode::Prefs)

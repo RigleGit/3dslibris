@@ -145,6 +145,7 @@ struct ReaderController {
     std::abort();
   }
 };
+#include "back_to_library.inc"
 #include "preparation_error_owner.inc"
 
 int main() {

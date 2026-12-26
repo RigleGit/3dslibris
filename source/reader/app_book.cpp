@@ -219,8 +219,7 @@ bool ReaderController::AdvanceCachePreparation(const FrameInput &input) {
     app_.SetCurrentBook(nullptr);
     app_.SetCurrentBookSessionId(0);
     ResetOpeningState(&app_);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
+    BackToLibrary(&app_);
     return true;
   }
   if (app_.ShouldAbortWork())
@@ -290,8 +289,7 @@ bool ReaderController::AdvanceCachePreparation(const FrameInput &input) {
     app_.SetCurrentBook(nullptr);
     app_.SetCurrentBookSessionId(0);
     ResetOpeningState(&app_);
-    app_.SetMode(AppMode::Browser);
-    app_.SetBrowserDirty(true);
+    BackToLibrary(&app_);
     return true;
   }
   if (preparation_->PersistenceFailed() && !(input.keys_down & app_.key.a)) {
@@ -346,8 +344,7 @@ void ReaderController::HandleEventInOpening(const FrameInput &input)
     return;
   // No preparation is running: there is nothing left to open.
   ResetOpeningState(&app_);
-  app_.SetMode(AppMode::Browser);
-  app_.SetBrowserDirty(true);
+  BackToLibrary(&app_);
 }
 
 void ReaderController::ReportPageCacheError() {
