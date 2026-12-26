@@ -1,5 +1,6 @@
 #include "formats/common/parse_start.h"
 #include "formats/fb2/fb2_preparation.h"
+#include "formats/fb2/fb2_parser.h"
 #include "formats/fb2/fb2_source.h"
 #include "formats/common/reflow_open_clock.h"
 #include "formats/common/xml_parse_utils.h"
@@ -118,6 +119,7 @@ bool Preparation::Begin(Book *book, const std::string &source) {
   }
   StartParse(&s.data, book, BuildBookParseDeps(book));
   s.data.fb2.active = true;
+  s.data.docpath = kDocPath;
   s.parser = XML_ParserCreate(NULL);
   if (!s.parser) {
     s.result = ReflowPreparation::NoMemory;

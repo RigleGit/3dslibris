@@ -36,6 +36,7 @@
 #include "shared/cover_decode_utils.h"
 #include "shared/stb_image_gif_utils.h"
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 #include "ui/text.h"
 #include "test_assert.h"
 
@@ -3043,6 +3044,104 @@ void TestPageCacheNamesStayTheSame() {
 
 // FB2 keeps its notes in a second <body>. It opens a new page, so it must be
 // laid out from the first screen even when the story ended on the second one.
+// Every link of a page, with its label, in reading order.
+struct NoteLink {
+  std::vector<uint32_t> label;
+  std::string href;
+};
+std::vector<NoteLink> LinksOf(Book &book) {
+  std::vector<NoteLink> out;
+  for (int page = 0; page < book.GetPageCount(); ++page) {
+    Page *current = book.GetPage(page);
+    const u32 *buf = current->GetBuffer();
+    for (int i = 0; i < current->GetLength(); ++i) {
+      if (buf[i] == TEXT_LINK_START) {
+        NoteLink link;
+        const std::string *href = book.GetInlineLinkHref((u16)buf[i + 1]);
+        link.href = href ? *href : "";
+        footnote_utils::ExtractLinkLabel(buf, (size_t)current->GetLength(),
+                                         (size_t)i + 2, &link.label);
+        out.push_back(link);
+      }
+      i += text_token_utils::PayloadWords(buf[i]);
+    }
+  }
+  return out;
+}
+
+// FB2 keeps its notes in a second body and links to them with "#id".
+void TestFb2NoteLinks() {
+  const std::string root = getenv("TEST_CBZ_READING_DIR");
+  fb2_page_cache::SetCacheDirForTest((root + "/fb2-notes").c_str());
+  const int notes = 60;
+  std::string story, titled, subtitled;
+  char text[256];
+  for (int i = 1; i <= notes; ++i) {
+    snprintf(text, sizeof(text),
+             "<p>Some words of the story<a l:href=\"#N%d\"%s>[%d]</a> go on.</p>",
+             i, i % 2 ? " type=\"note\"" : "", i);
+    story += text;
+    snprintf(text, sizeof(text),
+             "<section id=\"N%d\"><title><p>%d</p></title><p>explained%d with "
+             "some more words after it</p></section>", i, i, i);
+    titled += text;
+    snprintf(text, sizeof(text),
+             "<subtitle id=\"N%d\">%d</subtitle><p>explained%d with some more "
+             "words after it</p>", i, i, i);
+    subtitled += text;
+  }
+  const std::string head =
+      "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+      "<FictionBook xmlns:l=\"http://www.w3.org/1999/xlink\"><body><section>" +
+      story + "</section></body><body name=\"notes\">";
+  const std::string bodies[2] = {
+      titled, "<section>" + subtitled + "</section>"};
+  for (int kind = 0; kind < 2; ++kind) {
+    const std::string name = "note-links-" + std::to_string(kind) + ".fb2";
+    std::ofstream((root + "/" + name).c_str(), std::ios::binary)
+        << head << bodies[kind] << "</body></FictionBook>";
+    for (unsigned char orientation : {0, 2}) {
+      for (int pass = 0; pass < 2; ++pass) { // parsed, then from the cache
+        DrawnDoc doc(orientation, 12);
+        test::ExpectEq("FB2 with notes opens",
+                       doc.Run("TEST_CBZ_READING_DIR", name.c_str()), 0);
+        const std::vector<NoteLink> links = LinksOf(*doc.book);
+        test::ExpectEq("every note has its link", (int)links.size(), notes);
+        for (int i = 0; i < notes; ++i) {
+          const bool marked = footnote_utils::IsMarkedNoteHref(links[i].href);
+          u16 page = 0;
+          test::ExpectTrue(
+              "the link finds its note",
+              doc.book->FindChapterAnchorPage(
+                  footnote_utils::StripNoteMarker(links[i].href), &page));
+          // As the reader does: the page of the anchor, then the next one.
+          const auto tokens = [&](int at) {
+            Page *p = doc.book->GetPage(at);
+            return std::vector<uint32_t>(p->GetBuffer(),
+                                         p->GetBuffer() + p->GetLength());
+          };
+          const std::vector<uint32_t> here = tokens(page);
+          std::vector<uint32_t> note;
+          bool cut = false;
+          bool ok = footnote_utils::FindNote(here, NULL, links[i].label, marked,
+                                             &note, &cut);
+          if ((!ok || cut) && page + 1 < doc.book->GetPageCount()) {
+            const std::vector<uint32_t> after = tokens(page + 1);
+            ok = footnote_utils::FindNote(here, &after, links[i].label, marked,
+                                          &note, &cut);
+          }
+          test::ExpectTrue("the note can be shown", ok);
+          const std::string shown(note.begin(), note.end());
+          const std::string number = std::to_string(i + 1);
+          test::ExpectStrEq("the whole note is shown", shown.c_str(),
+                            (number + " explained" + number +
+                             " with some more words after it").c_str());
+        }
+      }
+    }
+  }
+}
+
 // The language decides the hyphenation and with it the name of the page cache,
 // so a book the library has not indexed yet must read it before anything else.
 void TestFb2LanguageOnFirstOpen() {
@@ -4683,6 +4782,7 @@ int main(int argc, char **argv) {
       TestOdtLayout();
     }
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
+    else if(std::string(argv[1])=="fb2-notes") TestFb2NoteLinks();
     else if(std::string(argv[1])=="fb2-language") TestFb2LanguageOnFirstOpen();
     else if(std::string(argv[1])=="pre-margins") TestPreWrapKeepsBlockMargins();
     else if(std::string(argv[1])=="image-toggle") TestDisableEbookImages();
@@ -4765,6 +4865,7 @@ int main(int argc, char **argv) {
   TestCancelledOpenAndRecovery();
   TestPageCacheNamesStayTheSame();
   TestSecondFb2BodyStartsOnTheFirstScreen();
+  TestFb2NoteLinks();
   TestFb2LanguageOnFirstOpen();
   TestPreWrapKeepsBlockMargins();
   TestEveryWordIsDrawn();

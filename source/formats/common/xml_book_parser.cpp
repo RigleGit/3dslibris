@@ -6,6 +6,7 @@
 #include "formats/common/plain_text_perf_utils.h"
 #include "formats/common/book_error.h"
 #include "formats/common/xml_parse_utils.h"
+#include "formats/fb2/fb2_parser.h"
 #include "formats/fb2/fb2_source.h"
 #include "parse.h"
 #include "shared/open_cancel_poll.h"
@@ -46,6 +47,8 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
   parsedata_t &parsedata = *parsedata_owner;
   StartParse(&parsedata, book, deps);
   parsedata.fb2.active = fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
+  if (parsedata.fb2.active)
+    parsedata.docpath = fb2_parser::kDocPath;
 #ifdef DSLIBRIS_DEBUG
   const u64 xml_parse_begin = osGetTime();
   const u16 xml_pages_before = book->GetPageCount();

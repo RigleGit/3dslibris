@@ -18,8 +18,9 @@ struct parsedata_t;
 namespace book_xml_fb2_handler {
 
 // Call from start() before the element dispatch.
-// Updates fb2.section_depth and fb2.title_capture_depth when inside TAG_BODY.
-void HandleFb2SectionStart(parsedata_t *p, const char *el);
+// Notes which body starts, and updates fb2.section_depth and
+// fb2.title_capture_depth when inside TAG_BODY.
+void HandleFb2SectionStart(parsedata_t *p, const char *el, const char **attr);
 
 // Call from start() as an else-if in the element dispatch.
 // Returns true if el is "binary" (pushes TAG_UNKNOWN and sets up collection).

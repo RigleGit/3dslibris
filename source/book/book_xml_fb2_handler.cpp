@@ -63,8 +63,18 @@ static std::string NormalizeFb2ChapterTitle(const std::string &in) {
 
 namespace book_xml_fb2_handler {
 
-void HandleFb2SectionStart(parsedata_t *p, const char *el) {
-  if (!p || !el || !p->fb2.active || !parse_in(p, TAG_BODY))
+void HandleFb2SectionStart(parsedata_t *p, const char *el, const char **attr) {
+  if (!p || !el || !p->fb2.active)
+    return;
+  if (XmlNameEquals(el, "body")) {
+    // The story has no name; "notes" and "comments" hold what it links to.
+    p->fb2.in_notes_body = false;
+    for (int i = 0; attr && attr[i]; i += 2)
+      if (XmlNameEquals(attr[i], "name") && attr[i + 1] && attr[i + 1][0])
+        p->fb2.in_notes_body = true;
+    return;
+  }
+  if (!parse_in(p, TAG_BODY))
     return;
 
   if (XmlNameEquals(el, "section")) {
@@ -141,6 +151,8 @@ bool HandleFb2Chardata(parsedata_t *p, const char *txt, int txtlen) {
   if (parse_in(p, TAG_TITLE)) {
     if (p->fb2.active && p->fb2.title_capture_depth > 0) {
       p->fb2.title_text.append(txt, (size_t)txtlen);
+      // The title of a note is its number, which the reader looks for.
+      return !p->fb2.in_notes_body;
     } else {
       p->doc_title.append(txt, (size_t)txtlen);
     }

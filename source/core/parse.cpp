@@ -227,6 +227,7 @@ void parse_init(parsedata_t *data) {
   data->fb2.binary_id.clear();
   data->fb2.binary_data.clear();
   data->fb2.active = false;
+  data->fb2.in_notes_body = false;
   data->fb2.section_depth = 0;
   data->fb2.title_depth = 0;
   data->fb2.title_capture_depth = 0;

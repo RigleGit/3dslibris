@@ -171,6 +171,7 @@ struct Fb2State {
 	bool active;
 	bool collecting_binary;
 	bool binary_too_large;
+	bool in_notes_body;
 	std::string binary_id;
 	std::string binary_data;
 	int section_depth;

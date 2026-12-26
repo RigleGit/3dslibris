@@ -301,7 +301,7 @@ void start(void *data, const char *el, const char **attr) {
     return;
   }
 
-  book_xml_fb2_handler::HandleFb2SectionStart(p, el);
+  book_xml_fb2_handler::HandleFb2SectionStart(p, el, attr);
 
   // Register named anchors while parsing EPUB documents so TOC hrefs with
   // fragments (#id) can jump to the closest real page instead of chapter start.
