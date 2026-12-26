@@ -315,12 +315,9 @@ int CountGeometryViolations(const Text &text, unsigned char orientation,
   return bad;
 }
 
-// Issue #198: the paginator can place one more row on screen 0 than the
-// renderer's own limit. When that row still lies inside the renderer's pixel
-// clip, the renderer keeps it on screen 0 (it ends at the paginator's
-// SCREEN_BREAK), so every paginator row lands on its own renderer row. When it
-// would reach the HUD strip, the old path applies and the known residual
-// remains (see the second case).
+// Issue #198: a first screen holding one row more than expected. The renderer
+// follows the paginator's SCREEN_BREAK, so every row lands on its own renderer
+// row; a row that would reach the HUD strip is clipped (see the second case).
 struct ScreenBreakCaseResult {
   bool chars_ok;
   int row_conflicts;
@@ -457,10 +454,8 @@ void TestScreenBreakDisagreementNeverDropsText() {
               "render clip)\n", orientation);
     }
     if (nofit.found) {
-      // Known residual: the row cannot stay on screen 0 without entering the
-      // HUD strip, so the old switch path runs and the last screen-1 row is
-      // dropped (logged by Page::Draw). Fix A is what keeps the paginator from
-      // producing such a row. Recorded here, not hidden.
+      // The row enters the HUD strip, so the renderer clips it. The paginator
+      // must never produce such a row; the loss is recorded here, not hidden.
       const ScreenBreakCaseResult r = RunScreenBreakCase(
           orientation, nofit.px, nofit.spacing, nofit.rows0, nofit.rows1);
       fprintf(stderr, "screen-break disagreement[beyond clip]: orientation=%u "
@@ -497,7 +492,8 @@ std::string RaceWords(std::string *expected, int paragraph, int first, int count
 // With `probe`, only reports whether the short-margin chunk reached screen 1.
 bool ParseWithOneRowOverfill(unsigned char orientation, int pixel_size,
                              int spacing, int count, bool probe, std::string *expected,
-                             std::string *drawn, int *geometry) {
+                             std::string *drawn, int *geometry,
+                             int *clipped, bool *in_order) {
   TestCtx tc;
   tc.ctx.orientation = &orientation;
   tc.paragraph_spacing = 0;
@@ -530,50 +526,69 @@ bool ParseWithOneRowOverfill(unsigned char orientation, int pixel_size,
   for (int page = 0; page < book.GetPageCount(); page++)
     book.GetPage(page)->Draw(&tc.text);
   *drawn = tc.text.rendered_ascii;
-  int clipped = 0;
-  *geometry = CountGeometryViolations(tc.text, orientation, &clipped) + clipped;
+  std::string placed;
+  for (const Text::RenderedGlyph &g : tc.text.rendered_glyphs)
+    if (g.codepoint > 32)
+      placed += (char)g.codepoint;
+  *in_order = placed == *expected;
+  // A clipped glyph is below its screen's margin; anything else out of bounds
+  // is a fault.
+  *geometry = 0;
+  for (const Text::RenderedGlyph &g : tc.text.rendered_glyphs) {
+    if (g.codepoint <= 32)
+      continue;
+    const bool on_left = g.screen == tc.text.screenleft;
+    if (g.x + g.width > tc.text.LogicalWidthFor(on_left) - tc.text.margin.right)
+      (*geometry)++;
+  }
+  *clipped = tc.text.clipped_glyphs;
   return true;
 }
 
-// Models the #198 race at the parser seam: exactly one overflow decision (the
-// first screen's) is taken with a bottom margin one text row too small, as if
-// the UI thread had briefly changed the shared Text; the rest of the book
-// parses normally. Every authored word must still be drawn once, in order.
-// On the host stubs the renderer has enough slack that this guard passes even
-// without the renderer fix; TestScreenBreakDisagreementNeverDropsText is the
-// test that pins the lost row.
-void TestParserOneRowOverfillStillDrawsEveryWord() {
+// A row the paginator wrongly fits on the first screen (#198: it once read a
+// bottom margin one text row too small) costs that row only. It is clipped where
+// it stands; every other word keeps the row the paginator gave it, in order.
+// Nothing changes the shared Text while a book is laid out any more, so this
+// is a safety net, not an expected state.
+void TestParserOneRowOverfillClipsOnlyThatRow() {
   bool all_ok = true;
   for (unsigned char orientation = 0; orientation < 3; orientation++) {
     int cases = 0, bad_cases = 0;
     for (int pixel_size : {12, 16, 20})
     for (int spacing : {0, 2}) {
       int count = 8, unused = 0;
+      bool unused_order = false;
       while (count < 1000 &&
              !ParseWithOneRowOverfill(orientation, pixel_size, spacing, count,
-                                      true, nullptr, nullptr, &unused))
+                                      true, nullptr, nullptr, &unused, &unused,
+                                      &unused_order))
         count += 2;
       ExpectTrue("short-margin chunk reaches the second screen", count < 1000);
       // Stop shortly after the break so only the first screen was decided
       // with the short margin.
       std::string expected, drawn;
-      int geometry = 0;
+      int geometry = 0, clipped = 0;
+      bool in_order = false;
       ParseWithOneRowOverfill(orientation, pixel_size, spacing, count + 2,
-                              false, &expected, &drawn, &geometry);
+                              false, &expected, &drawn, &geometry, &clipped,
+                              &in_order);
       cases++;
-      if (drawn != expected || geometry != 0) {
+      const int row_glyphs = (240 - 24) / 6;
+      if (!in_order || geometry != 0 || clipped > row_glyphs ||
+          drawn.size() + (size_t)clipped != expected.size()) {
         bad_cases++;
         fprintf(stderr, "one-row overfill: orientation=%u px=%d spacing=%d "
-                "expected=%zu drawn=%zu geometry_violations=%d\n",
+                "expected=%zu drawn=%zu clipped=%d in_order=%d "
+                "geometry_violations=%d\n",
                 orientation, pixel_size, spacing, expected.size(),
-                drawn.size(), geometry);
+                drawn.size(), clipped, in_order ? 1 : 0, geometry);
       }
     }
     fprintf(stderr, "one-row overfill: orientation=%u cases=%d bad=%d\n",
             orientation, cases, bad_cases);
     all_ok = all_ok && bad_cases == 0;
   }
-  ExpectTrue("one-row parser overfill drops no word and stays in bounds",
+  ExpectTrue("one-row parser overfill clips that row and moves nothing else",
              all_ok);
 }
 

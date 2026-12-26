@@ -2555,7 +2555,7 @@ int main() {
   TestImageSelectionGeometry();
   TestSearchSurvivesPagination();
   TestXmlPageRenderingContinuity();
-  TestParserOneRowOverfillStillDrawsEveryWord();
+  TestParserOneRowOverfillClipsOnlyThatRow();
   TestScreenBreakDisagreementNeverDropsText();
   TestHrAtPageEdgeKeepsFollowingHeading();
   TestRubyAnnotationEmitsBrackets();

@@ -100,6 +100,45 @@ void TestLineBreakInsideScriptKeepsLineHeight() {
   }
 }
 
+// The paginator decides what each screen holds; drawing only follows its mark.
+// A screen with more rows than expected must not push rows onto the next one.
+void TestOnlyScreenBreakChangesScreen() {
+  for (unsigned char orientation = 0; orientation < 3; ++orientation) {
+    Text text;
+    text.capture_rendered_text = true;
+    text.landscape = orientation == 2;
+    text.display.width = 240;
+    std::vector<u16> left(400 * 400), right(400 * 400);
+    text.screenleft = left.data();
+    text.screenright = right.data();
+    BookContext ctx;
+    ctx.text = &text;
+    ctx.orientation = &orientation;
+    Book book(ctx);
+    Page page(&book);
+    std::vector<u32> tokens;
+    const size_t rows = 60;
+    for (size_t i = 0; i < rows; ++i) {
+      tokens.push_back('a');
+      tokens.push_back('\n');
+    }
+    tokens.push_back(TEXT_SCREEN_BREAK);
+    for (size_t i = 0; i < rows; ++i) {
+      tokens.push_back('b');
+      tokens.push_back('\n');
+    }
+    page.SetBuffer(tokens.data(), (int)tokens.size());
+    page.Draw(&text);
+    u16 *first = orientation == 1 ? text.screenright : text.screenleft;
+    test::ExpectEqU("no row is dropped", text.rendered_glyphs.size(), 2 * rows);
+    for (size_t i = 0; i < 2 * rows; ++i)
+      test::ExpectTrue("rows stay on the paginator's screen",
+                       (text.rendered_glyphs[i].screen == first) == (i < rows));
+    test::ExpectEq("the second screen starts at its top",
+                   text.rendered_glyphs[rows].y, text.rendered_glyphs[0].y);
+  }
+}
+
 void TestPageAlignmentCacheInvalidation() {
   Text text;
   text.capture_rendered_text = true;
