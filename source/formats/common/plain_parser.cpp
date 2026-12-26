@@ -282,7 +282,8 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
     return;
 
   const size_t token_len = INLINE_IMAGE_TOKEN_WORDS;
-  if (p->buflen > 0 && ((size_t)p->buflen + token_len) > PAGEBUFSIZE)
+  // Room also for a screen break and a newline before the picture.
+  if (p->buflen > 0 && ((size_t)p->buflen + token_len + 2) > PAGEBUFSIZE)
     PlainForceAdvancePageForBufferLimit(p, NULL);
 
   Text *ts = p->ts;

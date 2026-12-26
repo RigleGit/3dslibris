@@ -570,6 +570,26 @@ void TestPictureWordsAreNeverCutByThePageLimit() {
                           parsed.buf[i + 4] == TEXT_IMAGE);
       test::ExpectTrue("picture token is whole", whole);
     }
+  // The plain-text path, with a line that the picture has to leave.
+  const u16 id = book.RegisterInlineImage("fb2:ornament");
+  for (int room = 0; room < 9; ++room) {
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = 230;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    parsed.linebegan = true;
+    while (parsed.buflen < PAGEBUFSIZE - room)
+      parse_append_page_byte(&parsed, 'x');
+    plain_parser::MakeContinueCallbacks().append_inline_image_to_parsedata(
+        &parsed, id, INLINE_IMAGE_CONTEXT_DEFAULT);
+    bool whole = false;
+    for (int i = 0; i + 5 < parsed.buflen; ++i)
+      whole = whole || (parsed.buf[i] == TEXT_IMAGE_PLAN &&
+                        parsed.buf[i + 4] == TEXT_IMAGE);
+    test::ExpectTrue("plain text picture token is whole", whole);
+  }
 }
 
 // The paginator counts a centred line from the margin, so a picture it left on
