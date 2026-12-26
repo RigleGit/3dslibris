@@ -32,9 +32,10 @@ unsigned Version(Format f) {
   // MOBI 30: chapters inside multi-page paragraphs resolve to their own page.
   // MOBI 31: pages carry inline link tokens and the link targets are stored.
   // MOBI 32: images whose id looked like a newline or blank are no longer lost.
+  // MOBI 33: the first page no longer holds lines that do not fit.
   // EPUB 31, FB2 5: list items, mixed-direction lines and forced alignment
   // across pages are laid out differently.
-  return f == Mobi ? 32 : f == Fb2 ? 5 : 31;
+  return f == Mobi ? 33 : f == Fb2 ? 5 : 31;
 }
 namespace {
 struct Resource {

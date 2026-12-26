@@ -1,3 +1,4 @@
+#include "formats/common/parse_start.h"
 #include "formats/common/xml_book_parser.h"
 
 #include "book/book.h"
@@ -25,23 +26,6 @@ using plain_text_perf_utils::LogPlainTextStreamPerf;
 using plain_text_perf_utils::PlainTextPerfBaseline;
 using plain_text_perf_utils::PlainTextStreamPerf;
 
-static void InitParsedataWithDeps(parsedata_t *parsedata, Book *book,
-                                  const BookParseDeps &deps) {
-  if (!parsedata)
-    return;
-  parse_init(parsedata);
-  parsedata->reporter = deps.reporter;
-  parsedata->ts = deps.ts;
-  if (deps.ts) {
-    // Style markers may precede the first glyph; do not rely on an empty
-    // page buffer to initialize the same baseline used by Page::Draw.
-    parsedata->pen.x = deps.ts->margin.left;
-    parsedata->pen.y = deps.ts->margin.top + deps.ts->GetHeight();
-  }
-  parsedata->prefs = deps.prefs;
-  parsedata->book = book;
-}
-
 } // namespace
 
 u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
@@ -60,7 +44,7 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
   if (!parsedata_owner)
     return XML_ERROR_NO_MEMORY;
   parsedata_t &parsedata = *parsedata_owner;
-  InitParsedataWithDeps(&parsedata, book, deps);
+  StartParse(&parsedata, book, deps);
   parsedata.fb2_mode = fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
 #ifdef DSLIBRIS_DEBUG
   const u64 xml_parse_begin = osGetTime();

@@ -1,3 +1,4 @@
+#include "formats/common/parse_start.h"
 #include "formats/mobi/mobi_parser.h"
 #include "formats/mobi/mobi_link_token.h"
 #include "formats/mobi/mobi_preparation.h"
@@ -94,11 +95,7 @@ static __attribute__((noinline)) bool InitPlainTextStreamStateLocal(
   // Initialize out->parsedata in-place — no local parsedata_t copy (~16KB).
   // InitState's self-assignment (state->parsedata = out->parsedata) is safe per
   // the C++ standard and optimized away by the compiler in -O2.
-  parse_init(&out->parsedata);
-  out->parsedata.reporter = deps.reporter;
-  out->parsedata.ts = deps.ts;
-  out->parsedata.prefs = deps.prefs;
-  out->parsedata.book = book;
+  StartParse(&out->parsedata, book, deps);
   plain_text_stream::InitState(out, out->parsedata, text_utf8,
                                detect_heuristic_headings);
   return true;
@@ -966,11 +963,7 @@ ReflowPreparation::Result Preparation::StepStream() {
     sample("tocprep");
     s.phase = State::Init;
   } else if (s.phase == State::Init) {
-    parse_init(&s.deferred.stream.parsedata);
-    s.deferred.stream.parsedata.reporter = s.deps.reporter;
-    s.deferred.stream.parsedata.ts = s.deps.ts;
-    s.deferred.stream.parsedata.prefs = s.deps.prefs;
-    s.deferred.stream.parsedata.book = s.book;
+    StartParse(&s.deferred.stream.parsedata, s.book, s.deps);
     plain_text_stream::InitStateWindowed(&s.deferred.stream,
                                          s.deferred.stream.parsedata, false);
     s.deferred.stream.chunk_end_per_page = &s.deferred.chunk_end_per_page;

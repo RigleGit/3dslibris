@@ -1,3 +1,4 @@
+#include "formats/common/parse_start.h"
 #include "formats/common/epub_parse_perf.h"
 /*
 
@@ -486,16 +487,7 @@ static void InitParsedataWithEpubDeps(parsedata_t *parsedata, Book *book,
                                       const EpubDeps &deps) {
   if (!parsedata)
     return;
-  parse_init(parsedata);
-  parsedata->book = book;
-  parsedata->reporter = deps.reporter;
-  parsedata->ts = deps.ts;
-  if (deps.ts) {
-    // Match Page::Draw even when paragraph/style markers start the buffer.
-    parsedata->pen.x = deps.ts->margin.left;
-    parsedata->pen.y = deps.ts->margin.top + deps.ts->GetHeight();
-  }
-  parsedata->prefs = deps.prefs;
+  StartParse(parsedata, book, deps);
   parsedata->coalesce_text_segments = true;
 }
 

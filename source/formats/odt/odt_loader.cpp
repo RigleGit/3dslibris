@@ -4,6 +4,7 @@
     OpenDocument Text parser extracted from book_io.cpp.
 */
 
+#include "formats/common/parse_start.h"
 #include "formats/odt/odt_loader.h"
 
 #include <stdio.h>
@@ -562,11 +563,7 @@ u8 ParseOdtFile(Book *book, const char *path) {
   if (!parsedata_owner)
     return XML_ERROR_NO_MEMORY;
   parsedata_t &parsedata = *parsedata_owner;
-  parse_init(&parsedata);
-  parsedata.reporter = deps.reporter;
-  parsedata.ts = deps.ts;
-  parsedata.prefs = deps.prefs;
-  parsedata.book = book;
+  StartParse(&parsedata, book, deps);
 
   // Adjacent spans of one paragraph wrap as one text, like EPUB inline text.
   parsedata.coalesce_text_segments = true;

@@ -24,6 +24,7 @@
       inline image path; other picture types are skipped silently.
 */
 
+#include "formats/common/parse_start.h"
 #include "formats/docx/docx_loader.h"
 #include "formats/docx/docx_numbering.h"
 
@@ -1817,17 +1818,7 @@ bool Preparation::Begin(Book *book, const std::string &path) {
     return false;
   }
   parsedata_t &pd = *s.parsedata;
-  parse_init(&pd);
-  pd.reporter = deps.reporter;
-  pd.ts = deps.ts;
-  if (deps.ts) {
-    // A style token can precede the first glyph, so the page is never empty
-    // when text arrives: start the pen where Page::Draw starts it.
-    pd.pen.x = deps.ts->margin.left;
-    pd.pen.y = deps.ts->margin.top + deps.ts->GetHeight();
-  }
-  pd.prefs = deps.prefs;
-  pd.book = book;
+  StartParse(&pd, book, deps);
   pd.docpath = kDocxDocPath;
   // Adjacent runs of one paragraph wrap as one text, like EPUB inline text.
   pd.coalesce_text_segments = true;

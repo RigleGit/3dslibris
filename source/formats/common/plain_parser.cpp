@@ -1,3 +1,4 @@
+#include "formats/common/parse_start.h"
 #include "formats/common/plain_parser.h"
 
 #include "book/book_xml_inline_state.h"
@@ -146,17 +147,6 @@ static bool LooksLikeFalsePositiveHeading(const std::string &compact,
   }
 
   return false;
-}
-
-static void InitParsedataWithDeps(parsedata_t *parsedata, Book *book,
-                                  const BookParseDeps &deps) {
-  if (!parsedata)
-    return;
-  parse_init(parsedata);
-  parsedata->reporter = deps.reporter;
-  parsedata->ts = deps.ts;
-  parsedata->prefs = deps.prefs;
-  parsedata->book = book;
 }
 
 static void FinalizePlainPage(parsedata_t *p) {
@@ -577,7 +567,7 @@ bool InitState(Book *book, const std::string &text_utf8,
 
   // Initialize the existing destination, as in the MOBI stream path, without
   // copying a second parser state through the main thread's limited stack.
-  InitParsedataWithDeps(&out->parsedata, book, deps);
+  StartParse(&out->parsedata, book, deps);
   plain_text_stream::InitState(out, out->parsedata, text_utf8,
                               detect_heuristic_headings);
   return true;

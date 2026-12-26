@@ -2970,6 +2970,44 @@ struct MobiBufferReporter : CancelReporter {
 #endif
 };
 
+// Text the paginator puts on a page must also be drawn. The first page of a
+// MOBI or ODT started its lines too high and lost its last ones.
+void TestEveryWordIsDrawn() {
+  const char *cache = getenv("TEST_CBZ_READING_DIR");
+  mobi_page_cache::SetCacheDirForTest((std::string(cache) + "/drawn").c_str());
+  for (int size : {10, 12, 16, 20}) {
+    for (unsigned char orientation : {0, 1, 2}) {
+      DrawnDoc mobi(orientation, size);
+      test::ExpectEq("drawn MOBI opens",
+                     mobi.Run("TEST_MOBI_READING_DIR", "raw.mobi"), 0);
+      const std::string drawn = mobi.Joined();
+      size_t found = 0;
+      for (int i = 1; i <= 4000; ++i) {
+        char word[16];
+        snprintf(word, sizeof(word), "TOKEN%04d", i);
+        const bool seen = drawn.find(word) != std::string::npos;
+        if (!seen)
+          fprintf(stderr, "not drawn: %s size=%d orientation=%d\n", word, size,
+                  orientation);
+        found += seen;
+      }
+      test::ExpectEq("every MOBI word is drawn", (int)found, 4000);
+      DrawnDoc odt(orientation, size);
+      test::ExpectEq("drawn ODT opens",
+                     odt.Run("TEST_ODT_READING_DIR", "layout.odt"), 0);
+      const std::string text = odt.Joined();
+      size_t fillers = 0;
+      for (size_t at = 0; (at = text.find("extraordinariamente", at)) !=
+                          std::string::npos; ++at)
+        ++fillers;
+      // Q01 to Q07, Q09, Q10 and Q12 repeat it four times each.
+      test::ExpectEq("every ODT word is drawn", (int)fillers, 40);
+    }
+  }
+  mobi_page_cache::SetCacheDirForTest(nullptr);
+  puts("PASS: every paginated word is drawn");
+}
+
 void TestMobiParseCloseCachedReopenAndRecovery() {
   const char *folder = getenv("TEST_MOBI_READING_DIR");
   test::ExpectTrue("MOBI fixture folder supplied", folder != nullptr);
@@ -3515,7 +3553,7 @@ static void TestSharedReflowPreparation() {
       test::ExpectTrue("restart v28 migration",prep.Begin(&book,source,512*1024));
       while(prep.Step()==ReflowPreparation::Pending) {}
       test::ExpectTrue("v28 becomes resident v31",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
-      test::ExpectEq("published cache is v32",(unsigned char)ReadFileBytes(file)[4],32);
+      test::ExpectEq("published cache is v33",(unsigned char)ReadFileBytes(file)[4],33);
       book.Close();
     }
     // Cancel a fresh layout after it has produced pages; the original cache survives.
@@ -4193,7 +4231,7 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
         // Pretend the file is the previous indexed version.
         std::string bytes = ReadFileBytes(cache_file);
         test::ExpectEq("rebuilt cache is the new indexed version",
-                       (unsigned char)bytes[4], 32);
+                       (unsigned char)bytes[4], 33);
         bytes[4] = 29;
         WriteFileBytes(cache_file, bytes);
       }
@@ -4213,7 +4251,7 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
                      chapter_two[0] >= 0 && chapter_two[0] == chapter_two[1] &&
                          chapter_two[1] == chapter_two[2]);
     test::ExpectEq("stale cache rebuilt at the new version",
-                   (unsigned char)ReadFileBytes(cache_file)[4], 32);
+                   (unsigned char)ReadFileBytes(cache_file)[4], 33);
   }
   mobi_page_cache::SetCacheDirForTest(nullptr);
   printf("PASS: MOBI7 chapter inside a multi-page paragraph, both tiers\n");
@@ -4359,14 +4397,14 @@ void TestMobiInlineLinks() {
     test::ExpectEq("one links cache", (int)files.size(), 1);
     if (files.size() == 1) {
       std::string bytes = ReadFileBytes(files[0]);
-      test::ExpectEq("links cache is v32", (unsigned char)bytes[4], 32);
+      test::ExpectEq("links cache is v33", (unsigned char)bytes[4], 33);
       bytes[4] = 30;
       WriteFileBytes(files[0], bytes);
       const LinkOutcome rebuilt = OpenLinks(folder, "links.mobi");
       ExpectLink("rebuilt links.mobi", rebuilt, "SEENOTE", "NOTETARGET");
       test::ExpectFalse("v30 cache is not served", rebuilt.from_cache);
       test::ExpectEq("rebuilt links cache is v32",
-                     (unsigned char)ReadFileBytes(CacheFiles(cache_dir)[0])[4], 32);
+                     (unsigned char)ReadFileBytes(CacheFiles(cache_dir)[0])[4], 33);
     }
   }
   const LinkOutcome warm = OpenLinks(folder, "links.mobi");
@@ -4500,6 +4538,7 @@ int main(int argc, char **argv) {
   TestCbzReadPageZoomCloseAndReopen();
   TestDjvuReadPageZoomCloseAndReopen();
   TestCancelledOpenAndRecovery();
+  TestEveryWordIsDrawn();
   TestMobiParseCloseCachedReopenAndRecovery();
   TestKf8Reading();
   TestMobi7ChapterInsideMultiPageParagraph();
