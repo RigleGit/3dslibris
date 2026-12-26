@@ -39,6 +39,7 @@
 #include "shared/text_token_utils.h"
 #include "ui/text.h"
 #include "test_assert.h"
+#include "formats/epub/epub_parser.h"
 
 #include <algorithm>
 #include <cassert>
@@ -573,6 +574,8 @@ void TestInlineImageCacheRetainsDistinctDimensions() {
   }
 }
 
+std::vector<std::string> CacheFiles(const std::string &folder);
+
 void TestRepeatedImageWidthsRemainPerOccurrence() {
   const char *folder = getenv("TEST_IMAGE_VIEWER_DIR");
   test::ExpectTrue("image width fixture directory", folder != nullptr);
@@ -601,12 +604,10 @@ void TestRepeatedImageWidthsRemainPerOccurrence() {
       book.format = FORMAT_EPUB;
       test::ExpectEq("open repeated image widths EPUB", book_parser::Open(&book), 0);
       test::ExpectEq("three image occurrences fit on one page", book.GetPageCount(), 1);
-      if (reopen)
-        test::ExpectFalse("warm image width open uses saved pages",
-                          book.HasPendingEpubPageCacheSave());
-      else
-        test::ExpectTrue("cold image width open schedules page cache save",
-                         book.HasPendingEpubPageCacheSave());
+      test::ExpectFalse("opening leaves no image width cache save pending",
+                        book.HasPendingEpubPageCacheSave());
+      test::ExpectTrue("opening saved the image width pages",
+                       !CacheFiles(cache).empty());
       Page *page = book.GetPage(0);
       page->Draw(&text);
       int occurrence = 0;
@@ -2860,6 +2861,8 @@ void TestRepeatedInlineImageWidthsAndCachedDraw() {
     const PageData expected_pages = ImagePagesWithoutResourceIds(&separate);
     const std::vector<ChapterEntry> chapters = separate.GetChapters();
     const ImageRenderSnapshot expected = RenderImagePages(&separate, &text);
+    for (const std::string &file : CacheFiles(cache_dir))
+      test::ExpectEq("remove the control book cache", remove(file.c_str()), 0);
     Book shared(ctx); shared.SetFolderName(folder); shared.SetFileName("shared.epub");
     shared.format = FORMAT_EPUB;
     test::ExpectEq("open repeated-image fixture", book_parser::Open(&shared), 0);
@@ -3442,6 +3445,15 @@ struct SpineCancellation : IStatusReporter {
   }
 };
 
+// The direct EPUB route, which the app no longer takes: it leaves partial pages
+// after a cancellation, reports spine progress and saves its cache later.
+u8 OpenDirectEpub(Book *book) {
+  book->PrepareForOpen();
+  book->CaptureEbookImageSetting();
+  return epub_parser::Open(book, std::string(book->GetFolderName()) + "/" +
+                                     book->GetFileName());
+}
+
 void TestEpubInterruptedSpineAndRecovery() {
   const char *folder = getenv("TEST_EPUB_RECOVERY_DIR");
   test::ExpectTrue("EPUB recovery folder supplied", folder != nullptr);
@@ -3461,7 +3473,7 @@ void TestEpubInterruptedSpineAndRecovery() {
     book.SetFolderName(folder);
     book.SetFileName("valid.epub");
     book.format = FORMAT_EPUB;
-    test::ExpectEq("interrupted EPUB returns cancellation", book_parser::Open(&book), BOOK_ERR_CANCELLED);
+    test::ExpectEq("interrupted EPUB returns cancellation", OpenDirectEpub(&book), BOOK_ERR_CANCELLED);
     test::ExpectGt("cancellation occurs after actual content was parsed", book.GetPageCount(), 0);
     const std::string partial = BookText(&book);
     test::ExpectStrContains("cancelled book reached the first document", partial.c_str(), "FIRST-START");
@@ -3490,7 +3502,7 @@ void TestEpubInterruptedSpineAndRecovery() {
     book.SetFolderName(folder);
     book.SetFileName("valid.epub");
     book.format = FORMAT_EPUB;
-    test::ExpectEq("same EPUB opens completely after cancellation", book_parser::Open(&book), 0);
+    test::ExpectEq("same EPUB opens completely after cancellation", OpenDirectEpub(&book), 0);
     ExpectCompleteRecoveryEpub(&book);
     test::ExpectTrue("complete recovery can schedule a cache", book.HasPendingEpubPageCacheSave());
     while (book.HasPendingEpubPageCacheSave())
@@ -3523,10 +3535,8 @@ void TestEpubXmlRecoveryAndZipFailure() {
     book.format = FORMAT_EPUB;
     const u8 result = book_parser::Open(&book);
     if (std::string(variant) == "badcrc") {
-      test::ExpectEq("ZIP checksum failure rejects the opening", result, (u8)UNZ_CRCERROR);
-      const std::string partial = BookText(&book);
-      test::ExpectStrContains("CRC failure occurs after the valid first document", partial.c_str(), "FIRST-END");
-      test::ExpectTrue("CRC failure stops before the last document", partial.find("FINAL-SPINE") == std::string::npos);
+      test::ExpectEq("ZIP checksum failure rejects the opening", result, (u8)1);
+      test::ExpectEq("CRC failure leaves no partial pages", book.GetPageCount(), 0);
       test::ExpectFalse("CRC failure cannot schedule a cache", book.HasPendingEpubPageCacheSave());
       book.Close();
       ExpectClosedReadingState(&book);
@@ -3557,6 +3567,46 @@ void TestEpubXmlRecoveryAndZipFailure() {
   epub_page_cache::SetCacheDirForTest(nullptr);
 }
 
+struct AbortAfterFirstPages : IStatusReporter {
+  Book *book = nullptr;
+  bool enabled = true;
+  void PrintStatus(const char *) override {}
+  void PrintStatus(std::string) override {}
+  bool ShouldAbortWork() const override {
+    return enabled && book && book->GetPageCount() > 0;
+  }
+};
+
+void TestEpubDispatchUsesPreparation() {
+  const char *folder = getenv("TEST_EPUB_RECOVERY_DIR");
+  test::ExpectTrue("EPUB recovery folder supplied", folder != nullptr);
+  const std::string cache_dir = std::string(folder) + "/cache-dispatch";
+  epub_page_cache::SetCacheDirForTest(cache_dir.c_str());
+  Text text;
+  AbortAfterFirstPages reporter;
+  BookContext ctx;
+  ctx.text = &text;
+  ctx.status_reporter = &reporter;
+  Book book(ctx);
+  reporter.book = &book;
+  book.SetFolderName(folder);
+  book.SetFileName("valid.epub");
+  book.format = FORMAT_EPUB;
+  test::ExpectEq("cancelled preparation reports it", book_parser::Open(&book), BOOK_ERR_CANCELLED);
+  test::ExpectEq("cancelled preparation keeps no pages", book.GetPageCount(), 0);
+  test::ExpectTrue("cancelled preparation keeps no cache", CacheFiles(cache_dir).empty());
+
+  reporter.enabled = false;
+  test::ExpectEq("EPUB opens through the preparation", book_parser::Open(&book), 0);
+  ExpectCompleteRecoveryEpub(&book);
+  test::ExpectFalse("the preparation leaves no save pending", book.HasPendingEpubPageCacheSave());
+  test::ExpectEq("the preparation saved the cache", (int)CacheFiles(cache_dir).size(), 1);
+  book.Close();
+  for (const std::string &cache : CacheFiles(cache_dir))
+    remove(cache.c_str());
+  epub_page_cache::SetCacheDirForTest(nullptr);
+}
+
 void TestWarmEpubTocRepairIsDeferred() {
   const char *folder = getenv("TEST_EPUB_RECOVERY_DIR");
   test::ExpectTrue("TOC repair fixture folder supplied", folder != nullptr);
@@ -3567,7 +3617,7 @@ void TestWarmEpubTocRepairIsDeferred() {
   BookContext ctx; ctx.text = &text;
   Book book(ctx);
   book.SetFolderName(folder); book.SetFileName("valid.epub"); book.format = FORMAT_EPUB;
-  test::ExpectEq("open real TOC fixture", book_parser::Open(&book), 0);
+  test::ExpectEq("open real TOC fixture", OpenDirectEpub(&book), 0);
   test::ExpectGt("source fixture has chapters", (int)book.GetChapters().size(), 0);
   book.ClearChapters();
   while (book.HasPendingEpubPageCacheSave())
@@ -3575,7 +3625,7 @@ void TestWarmEpubTocRepairIsDeferred() {
   book.Close();
   const std::vector<std::string> caches = CacheFiles(cache_dir);
   test::ExpectEq("one chapterless cache prepared", (int)caches.size(), 1);
-  test::ExpectEq("open cached pages and repair TOC", book_parser::Open(&book), 0);
+  test::ExpectEq("open cached pages and repair TOC", OpenDirectEpub(&book), 0);
   test::ExpectGt("TOC is repaired before reading", (int)book.GetChapters().size(), 0);
   test::ExpectTrue("TOC cache rewrite remains pending until after opening",
                    book.HasPendingEpubPageCacheSave());
@@ -3587,7 +3637,7 @@ void TestWarmEpubTocRepairIsDeferred() {
   while (book.HasPendingEpubPageCacheSave())
     book.PumpPendingEpubPageCacheSave();
   book.Close();
-  test::ExpectEq("reopen completed TOC cache", book_parser::Open(&book), 0);
+  test::ExpectEq("reopen completed TOC cache", OpenDirectEpub(&book), 0);
   test::ExpectFalse("completed TOC no longer requires a rewrite", book.HasPendingEpubPageCacheSave());
   book.Close();
   for (const std::string &cache : CacheFiles(cache_dir))
@@ -4877,6 +4927,7 @@ int main(int argc, char **argv) {
   TestEpubInterruptedSpineAndRecovery();
   TestEpubXmlRecoveryAndZipFailure();
   TestTocTitleSearchSkipsLayoutTokens();
+  TestEpubDispatchUsesPreparation();
   TestWarmEpubTocRepairIsDeferred();
   TestDecodeCp1252();
   TestUtf8DetectionAndPassThrough();

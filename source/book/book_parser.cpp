@@ -10,7 +10,6 @@
 #include "formats/common/book_meta_cache.h"
 #include "formats/common/library_metadata.h"
 #include "formats/common/xml_book_parser.h"
-#include "formats/epub/epub_parser.h"
 #include "formats/fb2/fb2_parser.h"
 #include "formats/markdown/markdown_parser.h"
 #include "formats/mobi/mobi_parser.h"
@@ -174,22 +173,27 @@ uint8_t OpenPrepared(Book *book) {
   DBG_LOG(book->GetStatusReporter(), logmsg);
 
   uint8_t err = 1;
-  if (book_ext_utils::IsMobiFamily(book->GetFileName()) || book_ext_utils::IsFb2Family(book->GetFileName())) {
+  if (book->format == FORMAT_EPUB ||
+      book_ext_utils::IsMobiFamily(book->GetFileName()) ||
+      book_ext_utils::IsFb2Family(book->GetFileName())) {
+    // The app's opening session, run to the end. Without a residency budget
+    // every page stays in memory, so callers can read any of them.
     ReflowPreparation preparation;
     if (!preparation.Begin(book, path)) return 1;
     ReflowPreparation::Result result;
-    do { result=preparation.Step(); } while (result==ReflowPreparation::Pending);
-    if (result!=ReflowPreparation::Complete) {preparation.Cancel();return 1;}
-    err=0;
-  } else if (book->format == FORMAT_EPUB) {
-    DBG_LOGF(book->GetStatusReporter(),
-             "BOOK parser enter: backend=epub-open file=%s",
-             book->GetFileName() ? book->GetFileName() : "");
-    err = epub_parser::Open(book, path);
-    DBG_LOGF(book->GetStatusReporter(),
-             "BOOK parser exit: backend=epub-open rc=%u pages=%u file=%s",
-             (unsigned)err, (unsigned)book->GetPageCount(),
-             book->GetFileName() ? book->GetFileName() : "");
+    do {
+      if (open_cancel_poll::Poll(book, book->GetStatusReporter(),
+                                 "book-open-step")) {
+        preparation.Cancel();
+        return BOOK_ERR_CANCELLED;
+      }
+      result = preparation.Step();
+    } while (result == ReflowPreparation::Pending);
+    if (result != ReflowPreparation::Complete) {
+      preparation.Cancel();
+      return result == ReflowPreparation::Cancelled ? BOOK_ERR_CANCELLED : 1;
+    }
+    err = 0;
   } else {
     err = Parse(book, true);
   }
