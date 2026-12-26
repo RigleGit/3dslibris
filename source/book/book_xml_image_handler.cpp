@@ -286,6 +286,13 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
         book_xml_css_resolver::ParseImgWidthPx(img_width_attr, img_style,
                                                text_w, ts->GetHeight(),
                                                root_font_px, screen_width);
+    // The picture's words, plus a break and a newline before them, must not be
+    // cut by the end of the buffer: close the page first.
+    if (p->buflen + INLINE_IMAGE_TOKEN_WORDS + 2 > PAGEBUFSIZE)
+      do
+        fns.advance_screen(p);
+      while (p->screen != 0);
+
     InlineImageLayoutPlan image_plan{};
     const bool leading_paragraph_image =
         p->in_paragraph && !p->paragraph_has_content;

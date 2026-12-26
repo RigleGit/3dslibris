@@ -464,6 +464,36 @@ void TestLateFigureScreenTransition() {
   }
 }
 
+// A picture is six words: on a nearly full page they go whole to the next one.
+void TestPictureWordsAreNeverCutByThePageLimit() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectTrue("store ornament", book.StoreFb2InlineImage("ornament",
+      "iVBORw0KGgoAAAANSUhEUgAAACgAAAAOCAAAAAB4YAGaAAAAEklEQVR42mNwIBIw"
+      "jCocVYgOAP9ijAFMxvfYAAAAAElFTkSuQmCC"));
+  const char *image[] = {"src", "#ornament", nullptr};
+  for (int screen = 0; screen < 2; ++screen)
+    for (int room = 0; room < 9; ++room) {
+      parsedata_t parsed;
+      parse_init(&parsed);
+      parsed.ts = &text;
+      parsed.book = &book;
+      parsed.screen = screen;
+      parsed.pen.x = text.margin.left;
+      parsed.pen.y = text.margin.top + text.GetHeight();
+      while (parsed.buflen < PAGEBUFSIZE - room)
+        parse_append_page_byte(&parsed, 'x');
+      xml::book::start(&parsed, "img", image);
+      bool whole = false;
+      for (int i = 0; i + 5 < parsed.buflen; ++i)
+        whole = whole || (parsed.buf[i] == TEXT_IMAGE_PLAN &&
+                          parsed.buf[i + 4] == TEXT_IMAGE);
+      test::ExpectTrue("picture token is whole", whole);
+    }
+}
+
 // The paginator counts a centred line from the margin, so a picture it left on
 // the line must be drawn there. Planned again from the centred pen it moved to
 // a row nobody had counted, pushing the rest of the screen down.
@@ -5369,6 +5399,7 @@ int main(int argc, char **argv) {
   TestDocxBlocks();
   TestDocxPackageParts();
   TestPictureStaysOnTheRowItWasPaginated();
+  TestPictureWordsAreNeverCutByThePageLimit();
   TestAlignedLineCountsItsPictures();
   TestDocxPictureSizes();
   TestDocxTables();
