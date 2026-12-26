@@ -4,8 +4,6 @@
 #include "book/book_parse_deps.h"
 #include "shared/debug_log.h"
 #include "formats/common/plain_parser.h"
-#include "formats/mobi/mobi_markup_extract.h"
-#include "formats/mobi/mobi_safe_markup_extract.h"
 #include "formats/mobi/mobi_text_decode.h"
 #include "formats/mobi/mobi_toc_finalize.h"
 #include "formats/mobi/mobi_toc_prepare.h"
@@ -20,7 +18,6 @@ namespace mobi_book_hooks {
 namespace {
 
 typedef BookParseDeps BookIoDeps;
-using mobi_toc_finalize::MobiHeadingHint;
 
 static std::string DecodeMobiBytesToUtf8(const std::string &in, u32 encoding,
                                          bool *used_utf8_guess,
@@ -249,37 +246,10 @@ static mobi_toc_prepare::InlineTitleCallbacks MakeMobiInlineTitleCallbacks() {
   return callbacks;
 }
 
-static uint16_t RegisterMobiInlineImage(void *user_data,
-                                        const std::string &path) {
-  Book *book = static_cast<Book *>(user_data);
-  if (!book)
-    return 0;
-  return book->RegisterInlineImage(path);
-}
-
-static std::string ExtractMobiMarkupToText(
-    Book *book, const BookIoDeps &deps, const std::string &in,
-    std::vector<MobiHeadingHint> *heading_hints,
-    std::vector<std::pair<u32, u32>> *html_to_text_map) {
-  (void)heading_hints;
-#ifdef DSLIBRIS_DEBUG
-  if (deps.reporter)
-    DBG_LOG(deps.reporter, "MOBI: using safe markup extractor");
-#endif
-  mobi_safe_markup_extract::InlineImageCallbacks img_callbacks;
-  if (book && book->GetEbookImagesEnabled()) {
-    img_callbacks.register_inline_image = RegisterMobiInlineImage;
-    img_callbacks.user_data = book;
-  }
-  return mobi_safe_markup_extract::ExtractToText(in, img_callbacks,
-                                                 html_to_text_map);
-}
-
 } // namespace
 
 mobi_parser::Hooks Make() {
   mobi_parser::Hooks hooks;
-  hooks.extract_markup_to_text = ExtractMobiMarkupToText;
   hooks.make_structured_toc_callbacks = MakeMobiStructuredTocCallbacks;
   hooks.make_inline_title_callbacks = MakeMobiInlineTitleCallbacks;
   hooks.make_finalize_callbacks = MakeMobiTocFinalizeCallbacks;
