@@ -12,6 +12,7 @@ extern "C" {
 #include "mupdf/fitz/context.h"
 #include "mupdf/fitz/document.h"
 #include "mupdf/fitz/system.h"
+#include "mupdf/ucdn.h"
 }
 
 namespace text_bidi_utils {
@@ -172,6 +173,12 @@ void ReorderLineForDisplay(std::vector<uint32_t> &codepoints,
 
   if (min_odd_level == 126)
     return;
+
+  // UAX#9 L4: characters drawn right to left take their mirrored partner.
+  for (size_t i = 0; i < n; i++) {
+    if (levels[i] & 1)
+      codepoints[line_start + i] = ucdn_mirror(codepoints[line_start + i]);
+  }
 
   // UAX#9 L2: reverse contiguous sequences whose level >= current level,
   // iterating from max level down to min odd level.

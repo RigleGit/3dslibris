@@ -135,6 +135,34 @@ int main() {
   Check("Hebrew phrase in LTR paragraph", "say " SHALOM " " OLAM " now",
         "say " OLAM_VISUAL " " SHALOM_VISUAL " now");
 
+  // Rule L4: a bracket drawn right to left becomes its partner, so it still
+  // opens towards the text it encloses.
+  Check("Hebrew in parentheses", SHALOM " (" OLAM ")",
+        "(" OLAM_VISUAL ") " SHALOM_VISUAL);
+
+  Check("Arabic in guillemets and brackets",
+        "\u062F\u0627\u0631 \u00AB\u0648\u0631\u062F\u00BB "
+        "[\u062F\u0627\u0631]",
+        "[\uFEAD\uFE8D\uFEA9] \u00AB\uFEA9\uFEAD\uFEED\u00BB "
+        "\uFEAD\uFE8D\uFEA9");
+
+  Check("Latin in parentheses in RTL paragraph", SHALOM " (abc) " OLAM,
+        OLAM_VISUAL " (abc) " SHALOM_VISUAL);
+
+  Check("number in brackets in RTL paragraph", SHALOM " [12]",
+        "[12] " SHALOM_VISUAL);
+
+  Check("Hebrew in parentheses in LTR paragraph", "say (" SHALOM ") now",
+        "say (" SHALOM_VISUAL ") now");
+
+  Check("unpaired bracket", SHALOM ") " OLAM,
+        OLAM_VISUAL " (" SHALOM_VISUAL);
+
+  Check("angle pairs outside ASCII", SHALOM " \u2039" OLAM "\u203A \u3008"
+        OLAM "\u3009",
+        "\u3008" OLAM_VISUAL "\u3009 \u2039" OLAM_VISUAL "\u203A "
+        SHALOM_VISUAL);
+
   // Wrapping splits in logical order; each line is reordered on its own.
   const std::vector<std::vector<uint32_t> > wrapped =
       Paginate(SHALOM " " OLAM, 6);

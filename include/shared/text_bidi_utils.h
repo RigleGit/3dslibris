@@ -21,7 +21,8 @@ bool ContainsRTL(const uint32_t *codepoints, size_t count);
 bool AnalyzeBidiRuns(const uint32_t *codepoints, size_t count,
                      std::vector<BidiRun> *runs);
 
-// Reordena glyphs dentro de una línea según UAX#9 L2.
+// Reordena glyphs dentro de una línea según UAX#9 L2 y cambia por su pareja los
+// signos especulares de nivel impar (L4). Llamar una sola vez por línea.
 // Los codepoints entran al page buffer en orden visual.
 void ReorderLineForDisplay(std::vector<uint32_t> &codepoints,
                            size_t line_start, size_t line_end,
