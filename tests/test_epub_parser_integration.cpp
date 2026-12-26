@@ -167,7 +167,7 @@ void CountVisibleByScreen(Page *page, int out[2]) {
     if (skip) { i += skip; continue; }
     if (c == TEXT_IMAGE_LEADING_PARAGRAPH ||
         c == TEXT_IMAGE_FIGURE_WITH_CAPTION) continue;
-    if (c > 0x20 && c < 0x110000 && c != TEXT_LINE_PX) out[screen]++;
+    if (c > 0x20 && c < 0x110000) out[screen]++;
   }
 }
 

@@ -12,6 +12,7 @@
 
 #include "book/page_search_data.h"
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 
 namespace footnote_utils {
 
@@ -20,26 +21,6 @@ const char kNoteHrefMarker = '\x01';
 namespace {
 
 static const uint32_t kEllipsis = 0x2026;
-
-static unsigned PayloadCount(uint32_t cp) {
-  switch (cp) {
-  case TEXT_HR_BOUNDS:
-    return 2;
-  case TEXT_IMAGE:
-  case TEXT_IMAGE_ALIGN:
-  case TEXT_IMAGE_AUTHOR_WIDTH:
-  case TEXT_LINE_START_X:
-  case TEXT_FONT_SIZE:
-  case TEXT_RTL_LINE_PX:
-  case TEXT_LINK_START:
-  case TEXT_UNDERLINE_STYLE:
-  case TEXT_COLOR:
-  case TEXT_BG_COLOR:
-    return 1;
-  default:
-    return 0;
-  }
-}
 
 static bool IsSpace(uint32_t c) { return c == ' '; }
 
@@ -79,7 +60,7 @@ static void Flatten(const uint32_t *t, size_t n, std::vector<uint32_t> *out,
       *has_soft = true;
       continue;
     }
-    const unsigned payload = PayloadCount(c);
+    const unsigned payload = text_token_utils::PayloadWords(c);
     if (payload) {
       i += payload;
       soft = false;
@@ -236,7 +217,7 @@ bool ExtractLinkLabel(const uint32_t *tokens, size_t length, size_t offset,
     const uint32_t c = tokens[i];
     if (c == TEXT_LINK_END || c == '\n')
       break;
-    const unsigned payload = PayloadCount(c);
+    const unsigned payload = text_token_utils::PayloadWords(c);
     if (payload) {
       i += payload;
       continue;

@@ -145,7 +145,7 @@ size_t CountSelectableItemsInBuffer(const uint32_t *buffer, int length) {
       i += 2;
       break;
     case TEXT_FONT_SIZE: case TEXT_IMAGE_ALIGN: case TEXT_IMAGE_AUTHOR_WIDTH:
-    case TEXT_LINE_START_X: case TEXT_RTL_LINE_PX: case TEXT_LINE_PX:
+    case TEXT_LINE_START_X: case TEXT_RTL_LINE_PX:
     case TEXT_UNDERLINE_STYLE:
     case TEXT_COLOR: case TEXT_BG_COLOR:
       ++i;

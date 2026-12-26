@@ -107,11 +107,16 @@ int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
     case TEXT_BG_COLOR:
     case TEXT_FONT_SIZE:
     case TEXT_IMAGE_ALIGN:
+    case TEXT_IMAGE_AUTHOR_WIDTH:
     case TEXT_RTL_LINE_PX:
-    case TEXT_LINE_PX:
     case TEXT_LINE_START_X:
     case TEXT_LINK_START:
       ++scan;
+      continue;
+    case TEXT_SCREEN_BREAK:
+      // Text after the break is drawn on the other screen.
+      if (line_width > 0)
+        return line_width;
       continue;
     case TEXT_LINK_END:
     case TEXT_SOFT_WRAP:
@@ -198,11 +203,16 @@ int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start
     case TEXT_BG_COLOR:
     case TEXT_FONT_SIZE:
     case TEXT_IMAGE_ALIGN:
+    case TEXT_IMAGE_AUTHOR_WIDTH:
     case TEXT_RTL_LINE_PX:
-    case TEXT_LINE_PX:
     case TEXT_LINE_START_X:
     case TEXT_LINK_START:
       ++scan;
+      continue;
+    case TEXT_SCREEN_BREAK:
+      // Text after the break is drawn on the other screen.
+      if (line_width > 0)
+        return line_width;
       continue;
     case TEXT_LINK_END:
     case TEXT_SOFT_WRAP:

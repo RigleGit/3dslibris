@@ -1,5 +1,6 @@
 #include "book/text_search.h"
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 #include "utf8proc.h"
 #include <algorithm>
 #include <cstring>
@@ -41,18 +42,6 @@ bool Space(uint32_t cp) {
 int Decompose(uint32_t cp, int32_t *out) {
   return (int)utf8proc_decompose_char(cp, out, 32,
       (utf8proc_option_t)(UTF8PROC_DECOMPOSE | UTF8PROC_CASEFOLD | UTF8PROC_STABLE), NULL);
-}
-// Drawing tokens with arguments must be consumed atomically, never interpreted
-// as letters. TEXT_LINE_PX aliases '#'; it is not emitted/handled by Page::Draw.
-unsigned Payload(uint32_t cp) {
-  switch (cp) {
-  case TEXT_HR_BOUNDS: return 2;
-  case TEXT_IMAGE: case TEXT_IMAGE_ALIGN: case TEXT_IMAGE_AUTHOR_WIDTH:
-  case TEXT_LINE_START_X: case TEXT_FONT_SIZE: case TEXT_RTL_LINE_PX:
-  case TEXT_LINK_START: case TEXT_UNDERLINE_STYLE:
-  case TEXT_COLOR: case TEXT_BG_COLOR: return 1;
-  default: return 0;
-  }
 }
 } // namespace
 
@@ -175,7 +164,7 @@ struct Engine::State {
     Position start = cursor;
     uint32_t cp = page.text[cursor.token++];
     ++scanned;
-    unsigned payload = Payload(cp);
+    unsigned payload = text_token_utils::PayloadWords(cp);
     if (payload > page.length - cursor.token) { Fail("Truncated page token"); return -1; }
     cursor.token += payload;
     if (in_rtl || (flags & page_search::Skip)) return 0;

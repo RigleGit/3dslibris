@@ -322,7 +322,36 @@ void TestMeasureStopsAtJustifyMarker() {
 
 } // namespace
 
+void TestHashIsAnOrdinaryGlyph() {
+  const uint32_t buf[] = {'N', '#', '1', '2', '\n'};
+  const size_t n = sizeof(buf) / sizeof(buf[0]);
+  test::ExpectEq("hash and the digit after it count towards centring",
+                 page_alignment_utils::MeasureAlignedLineWidth(
+                     buf, n, 0, false, false, false, MeasureGlyph, NULL),
+                 4);
+  test::ExpectEq("hash counts in the first visual line",
+                 page_alignment_utils::MeasureFirstVisualLineWidth(
+                     buf, n, 0, false, false, false, 100, MeasureGlyph, NULL),
+                 4);
+}
+
+void TestIgnoresImageWidthAndScreenBreakTokens() {
+  const uint32_t buf[] = {TEXT_SCREEN_BREAK, 'A', TEXT_IMAGE_AUTHOR_WIDTH, 'z',
+                          'B', TEXT_SCREEN_BREAK, 'C', '\n'};
+  const size_t n = sizeof(buf) / sizeof(buf[0]);
+  test::ExpectEq("image width and screen break are not glyphs",
+                 page_alignment_utils::MeasureAlignedLineWidth(
+                     buf, n, 0, false, false, false, MeasureGlyph, NULL),
+                 2);
+  test::ExpectEq("image width and screen break are not glyphs (visual line)",
+                 page_alignment_utils::MeasureFirstVisualLineWidth(
+                     buf, n, 0, false, false, false, 100, MeasureGlyph, NULL),
+                 2);
+}
+
 int main() {
+  TestHashIsAnOrdinaryGlyph();
+  TestIgnoresImageWidthAndScreenBreakTokens();
   TestJustifyScanCountsGapsAndIgnoresTrailingSpace();
   TestJustifyScanSkipsLastLineAndBr();
   TestJustifyScanRejectsUnsafeLines();
