@@ -921,7 +921,11 @@ u8 FontManager::GetStringWidth(const char *txt, FT_Face face) {
 }
 
 u8 FontManager::GetHeight() {
-  FT_Face face = GetFace((u8)parent->GetStyle());
+  // Rows of a page share one height whatever their style: the paginator asks
+  // while bold or monospace is active, the renderer does not.
+  const u8 style = (u8)parent->GetStyle();
+  FT_Face face = GetFace(style == TEXT_STYLE_BROWSER ? style
+                                                     : TEXT_STYLE_REGULAR);
   if (!face || !face->size)
     return 0;
   return (face->size->metrics.height >> 6);

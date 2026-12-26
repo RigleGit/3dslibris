@@ -39,7 +39,8 @@ Text::Text() : reporter_(nullptr), fm(nullptr), tr(nullptr) {
   margin.left=margin.right=margin.top=margin.bottom=0;
 }
 Text::~Text() {}
-int Text::GetStyle() { std::abort(); }
+static int current_style=TEXT_STYLE_REGULAR;
+int Text::GetStyle() { return current_style; }
 u8 Text::GetCharCode(const char *, size_t, u32 *) { std::abort(); }
 void TextRenderer::SetHit(bool) { std::abort(); }
 int halt(Text *, const char *, int) { std::abort(); }
@@ -157,6 +158,23 @@ int main() {
     assert(selected->size->metrics.y_ppem == 16);
     assert(configured.GetFallbackFile(0) == fallback);
     assert(configured.GetFallbackCount() > 0);
+    // The paginator measures rows with a style active and the page is drawn
+    // without it: every reading style must share one row height.
+    for (int size=8; size<=24; ++size) {
+      configured.SetPixelSize(size);
+      current_style=TEXT_STYLE_REGULAR;
+      const int row=configured.GetHeight();
+      assert(row > 0);
+      for (int style : {TEXT_STYLE_BOLD, TEXT_STYLE_ITALIC,
+                        TEXT_STYLE_BOLDITALIC, TEXT_STYLE_MONO,
+                        TEXT_STYLE_MONO_BOLD, TEXT_STYLE_MONO_ITALIC,
+                        TEXT_STYLE_MONO_BOLDITALIC}) {
+        current_style=style;
+        assert(configured.GetHeight()==row && "one row height per size");
+      }
+    }
+    current_style=TEXT_STYLE_REGULAR;
+    configured.SetPixelSize(16);
     // Rejecting an invalid setting before mono's first use must leave the
     // bundled mono face available for its subsequent lazy load.
     const u32 revision=configured.GetRevision();

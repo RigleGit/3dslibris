@@ -35,7 +35,8 @@ unsigned Version(Format f) {
   // MOBI 33: the first page no longer holds lines that do not fit.
   // EPUB 31, FB2 5: list items, mixed-direction lines and forced alignment
   // across pages are laid out differently.
-  return f == Mobi ? 33 : f == Fb2 ? 5 : 31;
+  // MOBI 34, FB2 6, EPUB 32: rows of monospace text count their drawn height.
+  return f == Mobi ? 34 : f == Fb2 ? 6 : 32;
 }
 namespace {
 struct Resource {
