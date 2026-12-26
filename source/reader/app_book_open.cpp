@@ -92,6 +92,8 @@ u8 ReaderController::OpenBook()
     return 254;
   }
 
+  LeaveSettingsBeforeOpen(&app_);
+
   ApplyEffectiveTextLayoutSettings(&app_, selected_book);
 
   const bool use_async_reflow =

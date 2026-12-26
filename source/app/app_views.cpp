@@ -58,6 +58,8 @@ void App::ShowLibraryView()
   ApplyRenderOrientation(portrait_orientation);
   // Other views reuse the footer buttons; restore them once on entry.
   library_controller_->LayoutBrowserNavButtons();
+  SetInlineLinkFocusActive(false);
+  SetInlineLinkHoldArmed(false);
 
   Book *bookcurrent_ = GetCurrentBook();
   if (bookcurrent_) {
@@ -68,6 +70,7 @@ void App::ShowLibraryView()
              bookcurrent_->GetPosition(), bookcurrent_->GetPosition() + 1,
              bookcurrent_->GetPageCount());
 #endif
+    bookcurrent_->ClearFocusedInlineLink();
     bookcurrent_->CancelReflowPageRequest();
     bookcurrent_->FlushPendingCacheSaves();
     // Persist current page/bookmarks when leaving the reader to browser view.

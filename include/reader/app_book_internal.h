@@ -55,6 +55,8 @@ void DetachCurrentBookForSwitch(App *app, Book *next_book,
 u8 OpenSelectedBook(App *app, unsigned int session_id);
 void CloseFailedOpenBook(App *app, Book *book, unsigned int session_id,
                          const char *reason);
+void LeaveSettingsBeforeOpen(App *app);
+
 void EnsureBookMode(App *app, const char *log_message);
 
 } // namespace reader_internal

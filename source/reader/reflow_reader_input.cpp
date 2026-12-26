@@ -67,6 +67,19 @@ static void ExitInlineLinkFocus(App *app, Book *book) {
     app->ResetPageRepeat();
 }
 
+static void FinishInlineLinkHold(App &app, bool still_held) {
+  // A press that left the reader must not act when the reader comes back.
+  const bool in_reader = app.GetMode() == AppMode::Book;
+  if (!app.IsInlineLinkHoldArmed() || (still_held && in_reader))
+    return;
+  const bool consumed = app.IsInlineLinkHoldConsumed();
+  app.SetInlineLinkHoldArmed(false);
+  app.SetInlineLinkHoldStartedAtMs(0);
+  app.SetInlineLinkHoldConsumed(false);
+  if (in_reader && !consumed && !app.IsInlineLinkFocusActive())
+    app.ToggleBookmark();
+}
+
 static bool EnterInlineLinkFocus(App *app, Book *book, Text *ts) {
   if (!app || !book || !ts)
     return false;
@@ -566,14 +579,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
     }
   } // end else (reflowable input)
 
-  if (app.IsInlineLinkHoldArmed() && !(held & ctrl.focus_hold)) {
-    const bool consumed = app.IsInlineLinkHoldConsumed();
-    app.SetInlineLinkHoldArmed(false);
-    app.SetInlineLinkHoldStartedAtMs(0);
-    app.SetInlineLinkHoldConsumed(false);
-    if (!consumed && !app.IsInlineLinkFocusActive())
-      app.ToggleBookmark();
-  }
+  FinishInlineLinkHold(app, (held & ctrl.focus_hold) != 0);
 
   return status_dirty;
 }

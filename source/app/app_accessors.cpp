@@ -11,6 +11,7 @@
 #include "app/app.h"
 
 #include "app/library_controller.h"
+#include "library/browser_view_utils.h"
 #include "settings/prefs.h"
 
 bool App::IsFontMode(AppMode mode)
@@ -27,6 +28,10 @@ void App::SetMode(AppMode mode) {
     ts->SetTopScreenWideMode(false);
   if (mode == AppMode::Browser && nav_.mode != AppMode::Browser && ts)
     ts->MarkScreenDirty(ts->screenleft);
+  // Settings and other views reuse the footer buttons.
+  if (mode == AppMode::Browser && nav_.mode != AppMode::Browser &&
+      library_controller_)
+    library_controller_->LayoutBrowserNavButtons();
   nav_.mode = mode;
 }
 
@@ -132,7 +137,16 @@ int App::StartupFindBooks() { return library_controller_->FindBooks(); }
 
 void App::StartupPrepareLibrary() { library_controller_->PrepareLibrary(); }
 
-void App::ReSortLibraryBooks() { library_controller_->SortBooks(); }
+void App::ReSortLibraryBooks()
+{
+  library_controller_->SortBooks();
+  const int index = GetSelectedBookIndex();
+  if (index < 0)
+    return;
+  const int page_size = browser_view_utils::PageSize(
+      prefs ? prefs->browser_view_mode : BROWSER_VIEW_GALLERY);
+  SetBrowserPageStart(index / page_size * page_size);
+}
 
 void App::StartupInitUiAndBrowser()
 {
