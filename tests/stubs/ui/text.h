@@ -80,6 +80,8 @@ public:
   std::string font_files[9], fallback_files[8];
   std::string GetFontFile(u8 style) const { return style < 9 ? font_files[style] : ""; }
   std::string GetFallbackFontFile(int index) const { return index >= 0 && index < 8 ? fallback_files[index] : ""; }
+  long font_file_size = 1000;
+  long GetFontFileSize(const std::string &) const { return font_file_size; }
   void SetFontFile(const char *, u8) { ++font_revision; }
   std::string GetFontFile(u8, int) const { return ""; }
   int GetColorMode() { return color_mode; }

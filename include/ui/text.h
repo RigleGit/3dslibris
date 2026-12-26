@@ -113,6 +113,8 @@ public:
   FT_Face GetFace();
   FT_Face GetFace(u8 astyle);
   std::string GetFontFile(u8 style);
+  // Size of a font file named as in the settings, or -1.
+  long GetFontFileSize(const std::string &name) const;
   std::string GetFallbackFontFile(int index) const;
   std::string GetFontName(u8 style);
   bool GetFontName(std::string &s);

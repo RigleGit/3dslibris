@@ -85,6 +85,7 @@ public:
   bool GetFontName(std::string &s);
   void SetFontFile(const char *path, u8 style);
   std::string GetFontFile(u8 style);
+  long GetFontFileSize(const std::string &name) const;
   void SetPixelSize(u8 size);
   int GetPixelSize() const;
   u32 GetRevision() const;

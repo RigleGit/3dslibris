@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "shared/bugfix_utils.h"
 #include "shared/debug_log.h"
@@ -979,6 +980,13 @@ void FontManager::SetFontFile(const char *path, u8 style) {
 
 std::string FontManager::GetFontFile(u8 style) { return filenames[style]; }
 
+long FontManager::GetFontFileSize(const std::string &name) const {
+  struct stat info;
+  return stat(ResolveFontPath(fontdir_, name).c_str(), &info) == 0
+             ? (long)info.st_size
+             : -1;
+}
+
 void FontManager::SetPixelSize(u8 size) {
   size = (u8)ClampTextPixelSize((int)size);
   if (size == pixelsize)
@@ -1065,6 +1073,9 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
     return false;
   }
 
+  // The primary faces cache glyphs that came from a fallback, and characters
+  // that no font had. Both may change now.
+  ClearCache();
   FT_Face old_face = fallback_faces_[index];
   if (old_face) {
     ClearCache(old_face);
@@ -1095,6 +1106,8 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
 }
 
 void FontManager::UnloadFallbackFonts() {
+  if (fallback_count_ > 0)
+    ClearCache();
   for (int i = 0; i < kMaxFallbackFaces; i++) {
     fallback_filenames_[i].clear();
     FT_Face face = fallback_faces_[i];

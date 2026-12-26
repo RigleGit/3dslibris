@@ -265,8 +265,20 @@ int main() {
   assert(reads>0);
   // Fallbacks follow the requesting face, including browser's fixed 12px.
   // Replacing/unloading a fallback must still retire its cached bitmaps.
+  // A character looked up before its fallback existed must not stay missing.
+  manager.GetGlyph(0x0531,flags,regular);
+  manager.GetAdvance(0x0531,regular);
   const u32 before_fallback=manager.GetRevision();
   assert(manager.SetFallbackFile(0,fallback));
+  {
+    FT_Face fresh;
+    assert(!FT_New_Face(library,fallback,0,&fresh));
+    assert(!FT_Set_Pixel_Sizes(fresh,0,10));
+    assert(!FT_Load_Char(fresh,0x0531,flags));
+    ExpectGlyph(manager.GetGlyph(0x0531,flags,regular),fresh->glyph);
+    assert(manager.GetAdvance(0x0531,regular)==(fresh->glyph->advance.x>>6));
+    FT_Done_Face(fresh);
+  }
   assert(manager.GetRevision()!=before_fallback);
   FT_Face oracle;
   assert(!FT_New_Face(library,fallback,0,&oracle));

@@ -104,6 +104,10 @@ FT_Face Text::GetFace(u8 astyle) { return fm->GetFace(astyle); }
 
 std::string Text::GetFontFile(u8 style) { return fm->GetFontFile(style); }
 
+long Text::GetFontFileSize(const std::string &name) const {
+  return fm ? fm->GetFontFileSize(name) : -1;
+}
+
 std::string Text::GetFallbackFontFile(int index) const {
   if (!fm)
     return std::string();

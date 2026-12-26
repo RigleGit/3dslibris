@@ -65,17 +65,35 @@ inline BookParseDeps BuildBookParseDeps(Book *book) {
   return deps;
 }
 
+// Fonts shipped with the app. They only change with a release, which can bump
+// the cache version instead.
+inline bool IsBundledFontFile(const std::string &name) {
+  return name.compare(0, 10, "Liberation") == 0 ||
+         name.compare(0, 14, "NotoNaskhArabi") == 0 ||
+         name.compare(0, 14, "NotoSansHebrew") == 0 ||
+         name.compare(0, 17, "DroidSansFallback") == 0;
+}
+
+// A user can replace a font file and keep its name, so its size counts too.
+inline std::string FontFileIdentity(Text *text, const std::string &name) {
+  std::string id = std::to_string(name.size()) + ":" + name;
+  const size_t slash = name.find_last_of('/');
+  if (!name.empty() &&
+      !IsBundledFontFile(slash == std::string::npos ? name
+                                                    : name.substr(slash + 1)))
+    id += "#" + std::to_string(text->GetFontFileSize(name));
+  return id;
+}
+
 inline std::string CapturePageCacheFontIdentity(Text *text) {
   if (!text)
     return std::string();
   std::string names;
   for (unsigned style = 0; style < 9; ++style) {
-    const std::string path = text->GetFontFile((u8)style);
-    names += std::to_string(path.size()) + ":" + path;
+    names += FontFileIdentity(text, text->GetFontFile((u8)style));
   }
   for (int index = 0; index < 8; ++index) {
-    const std::string path = text->GetFallbackFontFile(index);
-    names += std::to_string(path.size()) + ":" + path;
+    names += FontFileIdentity(text, text->GetFallbackFontFile(index));
   }
   return ":fonts1:" + std::to_string(Fnv1a64(names));
 }

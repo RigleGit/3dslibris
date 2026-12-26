@@ -4028,6 +4028,19 @@ void TestKf8Reading() {
                      kf8_key == page_cache_utils::BuildPageCachePath(
                                     cache_dir, ".mpc", keyed, legacy_params));
     test::ExpectTrue("KF8 key is not empty", !kf8_key.empty());
+    // Replacing a user's font file under the same name must not reuse pages
+    // measured with the old one. Bundled fonts keep their existing key.
+    Text fonts;
+    fonts.font_files[0] = "LiberationSerif-Regular.ttf";
+    const std::string bundled = CapturePageCacheFontIdentity(&fonts);
+    fonts.font_file_size = 2000;
+    test::ExpectTrue("bundled font identity ignores the file",
+                     CapturePageCacheFontIdentity(&fonts) == bundled);
+    fonts.font_files[0] = "MyFont.ttf";
+    const std::string custom = CapturePageCacheFontIdentity(&fonts);
+    fonts.font_file_size = 3000;
+    test::ExpectTrue("replaced user font changes the identity",
+                     CapturePageCacheFontIdentity(&fonts) != custom);
     test::ExpectTrue("KF8 pages are keyed apart from MOBI7", kf8_key != mobi7_key);
     remove(keyed.c_str());
   }
