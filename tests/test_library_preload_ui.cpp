@@ -45,7 +45,7 @@ bool Button::EnclosesPoint(u16,u16) {return false;}
 static uint64_t PreloadClock() {return 0;}
 static std::string PreloadPath(Book *b) {return b->directory ? b->path : b->path+"/"+b->name;}
 namespace cover_cache {bool EnableFullRetention() {return retention_ok;}
-bool TryLoadCachedOnly(Book *,const std::string &) {++cover_reads;return false;}
+bool TryLoad(Book *,const std::string &) {++cover_reads;return false;}
 }
 namespace library_metadata {
 Status Prepare(const std::string &path,Value *out,Cancelled cancel,void *ctx,bool cache_only) {

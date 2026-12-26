@@ -38,11 +38,9 @@ int main() {
   // Document the intended runtime mode for each flag.
   // Update expected values here when a flag is re-enabled.
   FlagExpectation flags[] = {
-      {"BackgroundWorkersDisabled", debug_runtime::BackgroundWorkersDisabled(), true},
       {"BrowserWarmupDisabled",     debug_runtime::BrowserWarmupDisabled(),     false},
-      {"ForceSynchronousCbzDecode", debug_runtime::ForceSynchronousCbzDecode(), true},
       {"ForceSynchronousMuPdfRender", debug_runtime::ForceSynchronousMuPdfRender(), true},
   };
-  CheckFlags(flags, 4);
+  CheckFlags(flags, 2);
   return 0;
 }

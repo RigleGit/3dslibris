@@ -22,8 +22,7 @@ void ClearPathCache();
 // Manual preload retains all disk thumbnails; decoded images remain caller-owned.
 bool EnableFullRetention();
 void ResetMaintenance();
-bool TryLoadCachedOnly(Book *book, const std::string &book_path);
-
+// Reads the saved thumbnail; never decodes a cover.
 bool TryLoad(Book *book, const std::string &book_path);
 bool Save(Book *book, const std::string &book_path);
 // A verified "this source has no cover" record, keyed like the thumbnail so a

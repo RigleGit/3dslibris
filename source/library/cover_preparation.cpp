@@ -16,7 +16,7 @@
 namespace library_cover {
 Result Prepare(Book *book,const std::string &path,bool is_new,bool selected,bool cache_only) {
   if(!book || path.empty()) return {Status::Absent,0,false};
-  if(cover_cache::TryLoadCachedOnly(book,path)) return {Status::Cached,0,false};
+  if(cover_cache::TryLoad(book,path)) return {Status::Cached,0,false};
   if(!book->IsBrowserFolder() && cover_cache::IsMarkedAbsent(book,path)) {
     book->coverAttempts=cover_cache::kMaxAttempts;
     return {Status::Absent,0,false};

@@ -216,10 +216,6 @@ App::App()
   DBG_LOGF(this, "ENV runtime=%s device=%s",
            lifecycle_state_.IsHomebrew() ? "3dsx/homebrew" : "cia/title",
            lifecycle_state_.IsNew3DS() ? "new3ds" : "old3ds");
-  if (debug_runtime::BackgroundWorkersDisabled())
-  {
-    DBG_LOG(this, "SAFE mode: background workers disabled");
-  }
   if (debug_runtime::BrowserWarmupDisabled())
   {
     DBG_LOG(this, "BROWSER warmup: disabled");

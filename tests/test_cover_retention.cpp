@@ -21,7 +21,7 @@ int main() {
     assert(cover_cache::MarkAbsent(&book,path));
     assert(cover_cache::IsMarkedAbsent(&book,path));
     // The marker is not a thumbnail and must not be treated as corrupt data.
-    assert(!cover_cache::TryLoadCachedOnly(&book,path) && !book.coverPixels);
+    assert(!cover_cache::TryLoad(&book,path) && !book.coverPixels);
     std::string marker;DIR *dir=opendir(paths::GetCoverCacheDir().c_str());assert(dir);
     while(auto *entry=readdir(dir)) if(HasExtCI(entry->d_name,".cvr")) marker=paths::GetCoverCacheDir()+"/"+entry->d_name;
     closedir(dir);assert(!marker.empty());
@@ -33,7 +33,7 @@ int main() {
     std::fill(book.coverPixels,book.coverPixels+85*115,(u16)7);
     assert(cover_cache::Save(&book,path));assert(!cover_cache::IsMarkedAbsent(&book,path));
     Book again;again.SetBrowserFolderEntry(root,"folder",path);
-    assert(cover_cache::TryLoadCachedOnly(&again,path)&&again.coverPixels[0]==7);
+    assert(cover_cache::TryLoad(&again,path)&&again.coverPixels[0]==7);
     puts("PASS: absent-cover marker is keyed, ignored when partial and replaced by a thumbnail");return 0;
   }
   if(mode=="write") {
@@ -50,11 +50,11 @@ int main() {
     for(int i=0;i<1000;++i) {
       Book book;const auto path=root+"/cover"+std::to_string(i)+".png";
       book.SetBrowserFolderEntry(root,"folder",path);
-      assert(cover_cache::TryLoadCachedOnly(&book,path) && book.coverPixels[0]==i);
+      assert(cover_cache::TryLoad(&book,path) && book.coverPixels[0]==i);
     }
     unlink(paths::GetCoverRetentionPath().c_str());cover_cache::ResetMaintenance();
     // Normal retention resumes after clearing policy, including current-process state.
-    Book book;assert(!cover_cache::TryLoadCachedOnly(&book,root+"/missing.png"));
+    Book book;assert(!cover_cache::TryLoad(&book,root+"/missing.png"));
     size_t files=0;DIR *dir=opendir(paths::GetCoverCacheDir().c_str());assert(dir);
     while(auto *entry=readdir(dir)) if(HasExtCI(entry->d_name,".cvr")) ++files;
     closedir(dir);assert(files<=512);

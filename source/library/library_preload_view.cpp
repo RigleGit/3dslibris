@@ -263,7 +263,7 @@ void LibraryController::CloseLibraryPreload() {
                             ? book->GetBrowserFolderCoverPath()
                             : PreloadPath(book);
       if (!path.empty())
-        cover_cache::TryLoadCachedOnly(book, path);
+        cover_cache::TryLoad(book, path);
     }
   }
   ResetBrowserMarquee();

@@ -25,21 +25,13 @@
 #include <3ds.h>
 
 #include "book/book.h"
-#include "book/book_parser.h"
 #include "book/cover_layout_constants.h"
-#include "formats/cbz/cbz_parser.h"
-#include "formats/epub/epub_parser.h"
-#include "formats/fb2/fb2_parser.h"
-#include "formats/mobi/mobi_parser.h"
-#include "formats/pdf/pdf_parser.h"
 #include "formats/common/file_read_utils.h"
 #include "shared/cover_decode_utils.h"
 #include "shared/debug_log.h"
-#include "shared/debug_runtime_mode.h"
 #include "shared/path_constants.h"
 #include "shared/path_utils.h"
 #include "shared/string_utils.h"
-#include "shared/book_ext_utils.h"
 
 #ifndef BROWSER_COVER_TRACE
 #define BROWSER_COVER_TRACE 0
@@ -454,7 +446,7 @@ bool IsMarkedAbsent(Book *book, const std::string &book_path) {
   return ok;
 }
 
-static bool Load(Book *book, const std::string &book_path, bool allow_fallback) {
+bool TryLoad(Book *book, const std::string &book_path) {
   if (!book)
     return false;
   EnsureCoverCacheDirs();
@@ -470,42 +462,6 @@ static bool Load(Book *book, const std::string &book_path, bool allow_fallback) 
                cache_path.c_str());
     }
 #endif
-    if (book->IsBrowserFolder())
-      return false;
-    if (allow_fallback && debug_runtime::BackgroundWorkersDisabled() &&
-        debug_runtime::BrowserWarmupDisabled() && !book_path.empty() &&
-        !book->coverPixels && book->coverAttempts < kMaxAttempts) {
-      if (TryLoadAdjacentOverride(book, book_path)) {
-        Save(book, book_path);
-        return true;
-      }
-      int src_rc = -1;
-      if (book->format == FORMAT_EPUB) {
-        // Metadata indexing jobs may not have run yet; index synchronously
-        // here so coverImagePath gets populated before extraction.
-        if (!book->metadataIndexTried) {
-          if (book_parser::Index(book) == 0)
-            book->ClearBrowserDisplayNameCache();
-        }
-        if (book->metadataIndexTried && !book->coverImagePath.empty())
-          src_rc = epub_parser::ExtractCover(book, book_path);
-      } else if (book->format == FORMAT_XHTML &&
-                 book_ext_utils::IsFb2Family(book->GetFileName())) {
-        src_rc = fb2_parser::ExtractCover(book, book_path);
-      } else if (book->format == FORMAT_XHTML &&
-                 book_ext_utils::IsMobiFamily(book->GetFileName())) {
-        src_rc = mobi_parser::ExtractCover(book, book_path);
-      } else if (book->format == FORMAT_PDF) {
-        src_rc = pdf_parser::ExtractCover(book, book_path);
-      } else if (book->format == FORMAT_CBZ) {
-        src_rc = cbz_parser::ExtractCover(book, book_path);
-      }
-      if (src_rc == 0 && book->coverPixels) {
-        Save(book, book_path);
-        return true;
-      }
-      book->coverAttempts++;
-    }
     return false;
   }
 
@@ -582,8 +538,5 @@ static bool Load(Book *book, const std::string &book_path, bool allow_fallback) 
 #endif
   return true;
 }
-
-bool TryLoad(Book *book,const std::string &path) {return Load(book,path,true);}
-bool TryLoadCachedOnly(Book *book,const std::string &path) {return Load(book,path,false);}
 
 } // namespace cover_cache

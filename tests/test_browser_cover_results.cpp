@@ -134,7 +134,6 @@ namespace epub_parser { int ResolveToc(Book *, const std::string &) { std::abort
 static bool absent_marked = false; static int absent_writes = 0;
 namespace cover_cache {
 bool TryLoad(Book *, const std::string &) { return false; }
-bool TryLoadCachedOnly(Book *, const std::string &) { return false; }
 bool HasAdjacentOverride(Book *, const std::string &) { return false; }
 bool IsMarkedAbsent(Book *, const std::string &) { return absent_marked; }
 bool MarkAbsent(Book *, const std::string &) { ++absent_writes; return true; }
