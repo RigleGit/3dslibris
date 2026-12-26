@@ -163,7 +163,8 @@ void TestStylesheetLinksAreDecodedOnce() {
 int TokenPayloadWords(u32 c) {
   switch (c) {
   case TEXT_HR_BOUNDS: return 2;
-  case TEXT_IMAGE: case TEXT_IMAGE_ALIGN: case TEXT_IMAGE_AUTHOR_WIDTH:
+  case TEXT_IMAGE_PLAN: return 3;
+  case TEXT_IMAGE:
   case TEXT_LINE_START_X: case TEXT_FONT_SIZE: case TEXT_RTL_LINE_PX:
   case TEXT_LINK_START: case TEXT_UNDERLINE_STYLE:
   case TEXT_COLOR: case TEXT_BG_COLOR: return 1;

@@ -778,18 +778,12 @@ bool Book::DrawInlineImage(Text *ts, u16 image_id,
   if (!ts)
     return false;
 
-  InlineImageLayoutPlan local_plan{};
+  if (!plan_ptr)
+    return false;
   if (current_screen < 0) {
     const bool left_screen = (ts->GetScreen() == ts->screentop);
     current_screen = ResolveReadingScreenIndexForPhysicalScreen(
         orientation_utils::IsTurnedRight(GetOrientation()), left_screen);
-  }
-  if (!plan_ptr) {
-    if (!PlanInlineImageLayout(ts, image_id, current_screen, ts->GetPenX(),
-                               ts->GetPenY(), ts->linebegan,
-                               INLINE_IMAGE_CONTEXT_DEFAULT, &local_plan))
-      return false;
-    plan_ptr = &local_plan;
   }
   const InlineImageLayoutPlan &plan = *plan_ptr;
 

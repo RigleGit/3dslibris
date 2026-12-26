@@ -71,9 +71,9 @@ void TestColorTokensAreSkippedWithPayload() {
                  3);
 }
 
-void TestIgnoresImageAlignTokenAndPayload() {
-  const uint32_t buf[] = {'A', TEXT_IMAGE_ALIGN, 2, 'B', '\n'};
-  test::ExpectEq("image-align token ignored",
+void TestIgnoresImagePlanTokenAndPayload() {
+  const uint32_t buf[] = {'A', TEXT_IMAGE_PLAN, 2, 'x', 'y', 'B', '\n'};
+  test::ExpectEq("image-plan token ignored",
                  page_alignment_utils::MeasureAlignedLineWidth(
                      buf, sizeof(buf) / sizeof(buf[0]), 0, false, false, false,
                      MeasureGlyph, NULL),
@@ -335,15 +335,15 @@ void TestHashIsAnOrdinaryGlyph() {
                  4);
 }
 
-void TestIgnoresImageWidthAndScreenBreakTokens() {
-  const uint32_t buf[] = {TEXT_SCREEN_BREAK, 'A', TEXT_IMAGE_AUTHOR_WIDTH, 'z',
+void TestIgnoresImagePlanAndScreenBreakTokens() {
+  const uint32_t buf[] = {TEXT_SCREEN_BREAK, 'A', TEXT_IMAGE_PLAN, 'z', 'z', 'z',
                           'B', TEXT_SCREEN_BREAK, 'C', '\n'};
   const size_t n = sizeof(buf) / sizeof(buf[0]);
-  test::ExpectEq("image width and screen break are not glyphs",
+  test::ExpectEq("image plan and screen break are not glyphs",
                  page_alignment_utils::MeasureAlignedLineWidth(
                      buf, n, 0, false, false, false, MeasureGlyph, NULL),
                  2);
-  test::ExpectEq("image width and screen break are not glyphs (visual line)",
+  test::ExpectEq("image plan and screen break are not glyphs (visual line)",
                  page_alignment_utils::MeasureFirstVisualLineWidth(
                      buf, n, 0, false, false, false, 100, MeasureGlyph, NULL),
                  2);
@@ -351,7 +351,7 @@ void TestIgnoresImageWidthAndScreenBreakTokens() {
 
 int main() {
   TestHashIsAnOrdinaryGlyph();
-  TestIgnoresImageWidthAndScreenBreakTokens();
+  TestIgnoresImagePlanAndScreenBreakTokens();
   TestJustifyScanCountsGapsAndIgnoresTrailingSpace();
   TestJustifyScanSkipsLastLineAndBr();
   TestJustifyScanRejectsUnsafeLines();
@@ -365,7 +365,7 @@ int main() {
   TestTracksStyleChangesWhileMeasuring();
   TestStopsAtBlockTokens();
   TestIgnoresFontSizeTokenAndPayload();
-  TestIgnoresImageAlignTokenAndPayload();
+  TestIgnoresImagePlanTokenAndPayload();
   TestIgnoresLineStartXTokenAndPayload();
   TestVisualLineWidthFitsCompletely();
   TestVisualLineWidthBreaksAtWordBoundary();

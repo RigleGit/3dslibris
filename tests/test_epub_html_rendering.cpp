@@ -90,10 +90,13 @@ std::string ExtractVisibleAsciiFromPages(Book &book) {
     const int len = page->GetLength();
     for (int i = 0; i < len; i++) {
       const u32 c = buf[i];
+      if (c == TEXT_IMAGE_PLAN) {
+        i += 3;
+        continue;
+      }
       if (c == TEXT_LINE_START_X || c == TEXT_RTL_LINE_PX ||
           c == TEXT_FONT_SIZE || c == TEXT_LINK_START ||
-          c == TEXT_IMAGE || c == TEXT_IMAGE_ALIGN ||
-          c == TEXT_IMAGE_AUTHOR_WIDTH) {
+          c == TEXT_IMAGE) {
         i++;
         continue;
       }
@@ -2292,8 +2295,10 @@ void TestParagraphsNeverLeaveWidowsOrOrphans() {
         screens.back().push_back(std::string());
       } else if (c == TEXT_LINE_START_X || c == TEXT_FONT_SIZE ||
                  c == TEXT_COLOR || c == TEXT_BG_COLOR || c == TEXT_LINK_START ||
-                 c == TEXT_IMAGE_ALIGN || c == TEXT_UNDERLINE_STYLE) {
+                 c == TEXT_UNDERLINE_STYLE) {
         ++i;
+      } else if (c == TEXT_IMAGE_PLAN) {
+        i += 3;
       } else if (c >= 32 && c < 127) {
         screens.back().back().push_back((char)c);
       }
@@ -2573,10 +2578,10 @@ void TestPageTextReadersSkipTokenArguments() {
   Book book(tc.ctx);
   const u32 args[] = {
       'a', TEXT_LINK_START, 'X', 'b', TEXT_LINK_END, 'c',
-      TEXT_IMAGE_AUTHOR_WIDTH, 'X', 'd', TEXT_HR_BOUNDS, 'X', 'X', 'e',
+      TEXT_IMAGE_PLAN, 'X', 'X', 'X', 'd', TEXT_HR_BOUNDS, 'X', 'X', 'e',
       TEXT_LINE_START_X, 'X', 'f', TEXT_COLOR, 'X', 'g', TEXT_BG_COLOR, 'X',
       TEXT_PARAGRAPH_CENTER, 'h', TEXT_PARAGRAPH_JUSTIFY, 'i', TEXT_SCREEN_BREAK,
-      'j', TEXT_IMAGE_ALIGN, 'X', TEXT_RTL_LINE_PX, 'X', 'k'};
+      'j', TEXT_IMAGE_PLAN, 'X', 'X', 'X', TEXT_RTL_LINE_PX, 'X', 'k'};
   Page page(&book);
   page.SetBuffer(args, sizeof(args) / sizeof(args[0]));
   const std::vector<std::string> lines =

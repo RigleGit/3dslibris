@@ -108,10 +108,10 @@ void TestCountSelectableItemsInBuffer() {
   ExpectEq("text fragments and repeated linked images",
            (int)CountSelectableItemsInBuffer(mixed, 9), 4);
   const uint32_t parameters[] = {TEXT_FONT_SIZE, TEXT_LINK_START,
-      TEXT_IMAGE_AUTHOR_WIDTH, TEXT_IMAGE, TEXT_HR_BOUNDS, TEXT_LINK_START,
-      TEXT_IMAGE, TEXT_IMAGE};
+      TEXT_IMAGE_PLAN, TEXT_IMAGE, TEXT_IMAGE, TEXT_IMAGE, TEXT_HR_BOUNDS,
+      TEXT_LINK_START, TEXT_IMAGE, TEXT_IMAGE};
   ExpectEq("parameters and truncated image are not targets",
-           (int)CountSelectableItemsInBuffer(parameters, 8), 0);
+           (int)CountSelectableItemsInBuffer(parameters, 10), 0);
   const uint32_t colors[] = {TEXT_LINK_START, 3, TEXT_COLOR, TEXT_COLOR_FLAG | 'a',
       'a', TEXT_BG_COLOR, TEXT_COLOR_FLAG | 'b', 'b', TEXT_LINK_END};
   ExpectEq("colour arguments are not text fragments",

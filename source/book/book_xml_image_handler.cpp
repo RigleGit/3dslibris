@@ -414,26 +414,13 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
     if (image_plan.line_break_before && p->linebegan)
       fns.linefeed(p);
 
-    if (figure_with_caption) {
-      parse_append_page_byte(p, TEXT_IMAGE_FIGURE_WITH_CAPTION);
-    } else if (leading_paragraph_image) {
-      parse_append_page_byte(p, TEXT_IMAGE_LEADING_PARAGRAPH);
-    } else {
-      parse_append_page_byte(p, TEXT_IMAGE_CONTEXT_DEFAULT);
-    }
-    if (author_max_w > 0) {
-      parse_append_page_byte(p, TEXT_IMAGE_AUTHOR_WIDTH);
-      parse_append_page_byte(p, (u32)author_max_w);
-    }
-    if (float_mode == book_xml_css_style_utils::FloatMode::Left) {
-      parse_append_page_byte(p, TEXT_IMAGE_ALIGN);
-      parse_append_page_byte(p, 1);
-    } else if (float_mode == book_xml_css_style_utils::FloatMode::Right) {
-      parse_append_page_byte(p, TEXT_IMAGE_ALIGN);
-      parse_append_page_byte(p, 2);
-    }
-    parse_append_page_byte(p, TEXT_IMAGE);
-    parse_append_page_byte(p, (u32)image_id);
+    const unsigned float_align =
+        float_mode == book_xml_css_style_utils::FloatMode::Left    ? 1
+        : float_mode == book_xml_css_style_utils::FloatMode::Right ? 2
+                                                                   : 0;
+    u32 words[INLINE_IMAGE_TOKEN_WORDS];
+    EncodeInlineImageTokens(image_plan, float_align, image_id, words);
+    parse_append_page_bytes(p, words, INLINE_IMAGE_TOKEN_WORDS);
     p->current_screen_has_drawable_content = true;
 
   #if defined(DSLIBRIS_DEBUG) && EPUB_SPACING_TRACE

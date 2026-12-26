@@ -331,9 +331,9 @@ struct Page::DrawState {
   u16 active_link_href_id = 0;
   int active_link_render_index = -1;
   u16 i = 0;
-  InlineImageContext next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
+  InlineImageLayoutPlan next_image_plan{};
+  bool has_image_plan = false;
   u8 next_image_align = 0; // 0=center/default, 1=left, 2=right
-  int next_image_author_width = 0; // per-instance; 0=intrinsic dimensions
   bool rtl_paragraph = false;
   u32 rtl_line_px = 0;
   bool in_preformatted_block = false;
@@ -622,15 +622,12 @@ void Page::DrawState::DrawTokens() {
       }
       i += (i + 1 < length) ? 2 : 1;
       continue;
-    } else if (c == TEXT_IMAGE_ALIGN) {
-      if (i + 1 < length)
-        next_image_align = (u8)buf[i + 1];
-      i += (i + 1 < length) ? 2 : 1;
-      continue;
-    } else if (c == TEXT_IMAGE_AUTHOR_WIDTH) {
-      if (i + 1 < length)
-        next_image_author_width = (int)buf[i + 1];
-      i += (i + 1 < length) ? 2 : 1;
+    } else if (c == TEXT_IMAGE_PLAN) {
+      has_image_plan = i + 3 < length;
+      if (has_image_plan)
+        next_image_align = (u8)DecodeInlineImagePlan(
+            buf + i + 1, ts->linespacing, &next_image_plan);
+      i = (u16)text_token_utils::NextToken(buf, (int)length, (int)i);
       continue;
     } else if (c == '\n' || c == TEXT_SCREEN_BREAK) {
       // The paginator counts a full line even when it wraps just after a
@@ -759,15 +756,6 @@ void Page::DrawState::DrawTokens() {
       ts->FillRect(x0, y, x1, y + 1, ts->GetFgColor());
       MovePenToNextRow();
       ts->linebegan = false;
-    } else if (c == TEXT_IMAGE_CONTEXT_DEFAULT) {
-      i++;
-      next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
-    } else if (c == TEXT_IMAGE_LEADING_PARAGRAPH) {
-      i++;
-      next_image_context = INLINE_IMAGE_CONTEXT_LEADING_PARAGRAPH;
-    } else if (c == TEXT_IMAGE_FIGURE_WITH_CAPTION) {
-      i++;
-      next_image_context = INLINE_IMAGE_CONTEXT_FIGURE_WITH_CAPTION;
     } else if (c == TEXT_IMAGE) {
       DrawInlineImage();
     } else {
@@ -781,9 +769,6 @@ void Page::DrawState::DrawNewLine() {
   // line break, page breaking if necessary
   FlushRenderLine("newline-before");
   i++;
-  next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
-  next_image_align = 0;
-  next_image_author_width = 0;
 
   // A newline after a rule (or an empty block) does not move the pen.
   if (!ts->linebegan)
@@ -838,33 +823,15 @@ void Page::DrawState::DrawScreenBreak() {
 }
 
 void Page::DrawState::DrawInlineImage() {
-  if (i + 1 < length) {
+  // A picture without the paginator's plan has no space reserved for it.
+  if (i + 1 < length && has_image_plan) {
     const u32 image_token = i;
     u16 image_id = (u16)buf[i + 1];
     i += 2;
 
-    InlineImageLayoutPlan image_plan{};
+    const InlineImageLayoutPlan image_plan = next_image_plan;
     const int current_screen = on_first_screen ? 0 : 1;
-    const InlineImageContext image_context = next_image_context;
-    const int image_author_width = next_image_author_width;
-    // linebegan stays set across newlines here but not in the paginator: the
-    // picture must be planned as the paginator planned it.
-    const bool line_began = ts->linebegan && !line_alignment_pending;
-    book->PlanInlineImageLayout(ts, image_id, current_screen, ts->GetPenX(),
-                                ts->GetPenY(), line_began, image_context,
-                                &image_plan, image_author_width,
-                                text_token_utils::ScreenShowsContent(
-                                    buf, image_token));
-    if (next_image_align != 0)
-      ApplyFloatImageLayoutOverride(&image_plan, line_began, ts->linespacing);
-    next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
-    next_image_author_width = 0;
-
-    // The paginator has already marked any screen change around the picture.
-    if (image_plan.line_break_before && ts->linebegan) {
-      MovePenToNextRow();
-      ts->linebegan = false;
-    }
+    has_image_plan = false;
 
 #if defined(DSLIBRIS_DEBUG) && PAGE_RENDER_TRACE
     const int image_plan_screen = current_screen;
@@ -872,13 +839,11 @@ void Page::DrawState::DrawInlineImage() {
     const int image_plan_pen_y = (int)ts->GetPenY();
     DBG_LOGF_CAT(
         ts->GetReporter(), DBG_LEVEL_DEBUG, DBG_CAT_EPUB,
-        "LINETRACE render image-plan id=%u scr=%d pen=(%d,%d) mode=%d draw=%dx%d vspace=%d advance_before=%d line_break_before=%d linebegan=%d context=%d author_w=%d align=%d",
+        "LINETRACE render image-plan id=%u scr=%d pen=(%d,%d) mode=%d draw=%dx%d vspace=%d linebegan=%d align=%d",
         (unsigned)image_id, image_plan_screen, image_plan_pen_x,
         image_plan_pen_y, (int)image_plan.mode, image_plan.draw_width,
         image_plan.draw_height, image_plan.vertical_space_after_draw,
-        image_plan.advance_before ? 1 : 0,
-        image_plan.line_break_before ? 1 : 0, ts->linebegan ? 1 : 0,
-        (int)image_context, image_author_width, (int)next_image_align);
+        ts->linebegan ? 1 : 0, (int)next_image_align);
 #endif
 
     if (image_plan.mode == INLINE_IMAGE_LAYOUT_INLINE &&
@@ -960,12 +925,8 @@ void Page::DrawState::DrawInlineImage() {
         (int)ts->GetPenY() - image_plan_pen_y);
 #endif
     next_image_align = 0;
-    next_image_author_width = 0;
   } else {
-    i++;
-    next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
-    next_image_align = 0;
-    next_image_author_width = 0;
+    i += (i + 1 < length) ? 2 : 1;
   }
 }
 
@@ -1105,7 +1066,6 @@ void Page::DrawState::ResolvePublisherColors() {
 
 void Page::DrawState::DrawGlyph(u32 c) {
   i++;
-  next_image_context = INLINE_IMAGE_CONTEXT_DEFAULT;
 
   AlignGlyph();
 
@@ -1344,9 +1304,6 @@ Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
                c == TEXT_OVERLINE_OFF || c == TEXT_STRIKETHROUGH_ON ||
                c == TEXT_STRIKETHROUGH_OFF || c == TEXT_PRE_ON ||
                c == TEXT_PRE_OFF || c == TEXT_HR ||
-               c == TEXT_IMAGE_CONTEXT_DEFAULT ||
-               c == TEXT_IMAGE_LEADING_PARAGRAPH ||
-               c == TEXT_IMAGE_FIGURE_WITH_CAPTION ||
                text_token_utils::PayloadWords(c) > 0) {
       continue;
     } else {

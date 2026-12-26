@@ -11,11 +11,11 @@ namespace text_token_utils {
 // never read as text.
 inline unsigned PayloadWords(uint32_t token) {
   switch (token) {
+  case TEXT_IMAGE_PLAN:
+    return 3;
   case TEXT_HR_BOUNDS:
     return 2;
   case TEXT_IMAGE:
-  case TEXT_IMAGE_ALIGN:
-  case TEXT_IMAGE_AUTHOR_WIDTH:
   case TEXT_LINE_START_X:
   case TEXT_FONT_SIZE:
   case TEXT_RTL_LINE_PX:

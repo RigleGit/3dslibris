@@ -29,11 +29,13 @@
 #define TEXT_OVERLINE_ON 29
 #define TEXT_OVERLINE_OFF 30
 #define TEXT_UNDERLINE_STYLE 31
-#define TEXT_IMAGE_ALIGN 0x110008
-#define TEXT_IMAGE_AUTHOR_WIDTH 0x11000A
 #define TEXT_LINE_START_X 0x11000B
 #define TEXT_FONT_SIZE 0x110007
 #define TEXT_SCREEN_BREAK 0x110009
+// How the paginator placed the TEXT_IMAGE that follows. Three argument words,
+// see book/inline_image_layout.h.
+#define TEXT_IMAGE_PLAN 0x110011
+#define TEXT_IMAGE_PLAN_FLAG 0x1000000
 #define TEXT_LINK_START 0x110005
 #define TEXT_LINK_END 0x110006
 #define TEXT_PARAGRAPH_LEFT 0x110002

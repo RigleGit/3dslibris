@@ -278,7 +278,7 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
   if (!p || !p->ts || !p->book)
     return;
 
-  const size_t token_len = 3;
+  const size_t token_len = INLINE_IMAGE_TOKEN_WORDS;
   if (p->buflen > 0 && ((size_t)p->buflen + token_len) > PAGEBUFSIZE)
     PlainForceAdvancePageForBufferLimit(p, NULL);
 
@@ -294,14 +294,9 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
   if (image_plan.line_break_before && p->linebegan)
     PlainLinefeed(p);
 
-  if (image_context == INLINE_IMAGE_CONTEXT_LEADING_PARAGRAPH)
-    parse_append_page_byte(p, TEXT_IMAGE_LEADING_PARAGRAPH);
-  else if (image_context == INLINE_IMAGE_CONTEXT_FIGURE_WITH_CAPTION)
-    parse_append_page_byte(p, TEXT_IMAGE_FIGURE_WITH_CAPTION);
-  else
-    parse_append_page_byte(p, TEXT_IMAGE_CONTEXT_DEFAULT);
-  parse_append_page_byte(p, TEXT_IMAGE);
-  parse_append_page_byte(p, (u32)image_id);
+  u32 words[INLINE_IMAGE_TOKEN_WORDS];
+  EncodeInlineImageTokens(image_plan, 0, image_id, words);
+  parse_append_page_bytes(p, words, INLINE_IMAGE_TOKEN_WORDS);
   p->perf_inline_images++;
 
   switch (image_plan.mode) {

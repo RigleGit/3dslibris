@@ -26,9 +26,13 @@ void TestImageSelectionGeometry() {
   plan.draw_width = 40; plan.draw_height = 20;
   ConfigureBookInlineImageStub({40,20,true}, plan, true);
   ConfigureBookInlineImageDrawBounds({31,17,71,37});
-  const u32 tokens[] = {TEXT_LINK_START, 1, 'a', TEXT_IMAGE, 5,
-      'b', TEXT_LINK_END, TEXT_SCREEN_BREAK, TEXT_IMAGE, 5};
-  page.SetBuffer(tokens, 10);
+  u32 image[INLINE_IMAGE_TOKEN_WORDS];
+  EncodeInlineImageTokens(plan, 0, 5, image);
+  std::vector<u32> tokens = {TEXT_LINK_START, 1, 'a'};
+  tokens.insert(tokens.end(), image, image + INLINE_IMAGE_TOKEN_WORDS);
+  tokens.insert(tokens.end(), {'b', TEXT_LINK_END, TEXT_SCREEN_BREAK});
+  tokens.insert(tokens.end(), image, image + INLINE_IMAGE_TOKEN_WORDS);
+  page.SetBuffer(tokens.data(), (int)tokens.size());
   page.Draw(&text);
   const auto &items = page.GetRenderedSelectables();
   ExpectIntEq("linked image keeps both text fragments", items.size(), 4);
@@ -38,7 +42,7 @@ void TestImageSelectionGeometry() {
       items[1].bounds.x0 == 31 && items[1].bounds.y0 == 17 &&
       items[1].bounds.x1 == 71 && items[1].bounds.y1 == 37);
   ExpectTrue("repeated images retain occurrence and screen",
-      items[1].token_offset == 3 && items[3].token_offset == 8 &&
+      items[1].token_offset == 7 && items[3].token_offset == 16 &&
       items[1].screen_index == 0 && items[3].screen_index == 1);
   const u32 plain[] = {'x'};
   page.SetBuffer(plain, 1); page.Draw(&text);
@@ -361,8 +365,8 @@ ScreenBreakCaseResult RunScreenBreakCase(unsigned char orientation,
     if (n == rows0) {
       // An argument word equal to '\n' must not be read as a line break when
       // the renderer looks ahead for the screen break.
-      buf.push_back(TEXT_IMAGE_ALIGN);
-      buf.push_back('\n');
+      buf.push_back(TEXT_IMAGE_PLAN);
+      buf.insert(buf.end(), 3, '\n');
     }
     add_row('A', n, n < rows0);
   }

@@ -158,6 +158,13 @@ std::string EncodeZeroImageBytes(size_t count) {
   return encoded;
 }
 
+// Width of the picture whose TEXT_IMAGE_PLAN is at `plan`.
+static int PlannedImageWidth(const u32 *plan) {
+  InlineImageLayoutPlan out{};
+  DecodeInlineImagePlan(plan + 1, 0, &out);
+  return out.draw_width;
+}
+
 void TestFb2ResourceStorageLimitsAndRecovery() {
   Text text;
   BookContext ctx;
@@ -439,14 +446,14 @@ void TestLateFigureScreenTransition() {
                          parsed.screen, 1 - screen);
           const int authored_width = (destination_width - 24) / 2;
           bool found_width = false;
-          for (int i = 0; i + 1 < parsed.buflen; ++i) {
-            if (parsed.buf[i] == TEXT_IMAGE_AUTHOR_WIDTH) {
+          for (int i = 0; i + 3 < parsed.buflen; ++i) {
+            if (parsed.buf[i] == TEXT_IMAGE_PLAN) {
               found_width = true;
               test::ExpectEq("moved image resolves percentage in destination",
-                             (int)parsed.buf[i + 1], authored_width);
+                             PlannedImageWidth(parsed.buf + i), authored_width);
             }
           }
-          test::ExpectTrue("moved image emits destination author width", found_width);
+          test::ExpectTrue("moved image is planned in the destination", found_width);
           const int image_height = (100 * authored_width) / 1200;
           test::ExpectEq("moved image consumes newly resolved authored height",
                          parsed.pen.y,
@@ -455,6 +462,62 @@ void TestLateFigureScreenTransition() {
         }
       }
   }
+}
+
+// The paginator counts a centred line from the margin, so a picture it left on
+// the line must be drawn there. Planned again from the centred pen it moved to
+// a row nobody had counted, pushing the rest of the screen down.
+void TestPictureStaysOnTheRowItWasPaginated() {
+  Text text;
+  text.capture_rendered_text = true;
+  text.SetPixelSize(14);
+  std::vector<u16> top(400 * 400), bottom(400 * 400);
+  text.screentop = top.data();
+  text.screenbottom = bottom.data();
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectTrue("store ornament", book.StoreFb2InlineImage("ornament",
+      "iVBORw0KGgoAAAANSUhEUgAAACgAAAAOCAAAAAB4YAGaAAAAEklEQVR42mNwIBIw"
+      "jCocVYgOAP9ijAFMxvfYAAAAAElFTkSuQmCC"));
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.ts = &text;
+  parsed.book = &book;
+  parsed.pen.x = text.margin.left;
+  parsed.pen.y = text.margin.top + text.GetHeight();
+  const char *centred[] = {"style", "text-align:center;margin:0", nullptr};
+  const char *plain[] = {"style", "margin:0", nullptr};
+  const char *image[] = {"src", "#ornament", nullptr};
+  xml::book::start(&parsed, "p", centred);
+  xml::book::chardata(&parsed, "AAAAAAAAAAAAAAAAAAAA", 20);
+  xml::book::start(&parsed, "img", image);
+  xml::book::end(&parsed, "img");
+  xml::book::end(&parsed, "p");
+  xml::book::start(&parsed, "p", plain);
+  xml::book::chardata(&parsed, "Z", 1);
+  xml::book::end(&parsed, "p");
+  int rows = 0;
+  for (int i = 0; i < parsed.buflen; ++i)
+    rows += parsed.buf[i] == '\n';
+  Page *page = book.AppendPage();
+  page->SetBuffer(parsed.buf, parsed.buflen);
+  page->Draw(&text);
+  int heading_y = 0, z_y = 0;
+  for (const Text::RenderedGlyph &g : text.rendered_glyphs) {
+    if (g.codepoint == 'A')
+      heading_y = g.y;
+    if (g.codepoint == 'Z')
+      z_y = g.y;
+  }
+  int image_top = -1;
+  for (const auto &entry : page->GetRenderedSelectables())
+    if (entry.kind == Page::IMAGE)
+      image_top = entry.bounds.y0;
+  test::ExpectEq("picture is drawn on the heading's row", image_top,
+                 heading_y - text.GetHeight());
+  test::ExpectEq("following text is where it was paginated", z_y,
+                 heading_y + rows * (text.GetHeight() + text.linespacing));
 }
 
 void TestReadingGeometryParserBoundaries() {
@@ -500,20 +563,35 @@ void TestReadingGeometryParserBoundaries() {
                      parsed.block_margin_left, width / 10);
       xml::book::end(&parsed, "h2");
       // A real resource gives the image handler metadata without file fixtures.
+      // It is wider than any screen, so the authored width decides its size.
       test::ExpectTrue("store width-test resource", book.StoreFb2InlineImage("width",
-          "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAAFElEQVR4nGP4z8BAEiJN9agGIhEAJMZ/gd5KfaIAAAAASUVORK5CYII="));
+          "iVBORw0KGgoAAAANSUhEUgAAAeAAAADwCAAAAAD9HuhmAAABdklEQVR42u3RAQ0A"
+          "AAzCMKQjHRvP00lYU70uFgAWYAEWYAEWYAEGLMACLMACLMACDFiABViABViABViA"
+          "AQuwAAuwAAuwAAMWYAEWYAEWYAEGLMACLMACLMACLMCABViABViABViAAQuwAAuw"
+          "AAuwAAMWYAEWYAEWYAEWYMACLMACLMACLMCABViABViABViABRiwAAuwAAuwAAsw"
+          "YAEWYAEWYAEWYMACLMACLMACLMACDFiABViABViABRiwAAuwAAuwAAswYAEWYAEW"
+          "YAEWYAEGLMACLMACLMACDFiABViABViABViAAQuwAAuwAAuwAAMWYAEWYAEWYAEG"
+          "LMACLMACLMACLMCABViABViABViAAQuwAAuwAAuwAAMWYAEWYAEWYAEWYMACLMAC"
+          "LMACLMCABViABViABViABRiwAAuwAAuwAAswYAEWYAEWYAEWYMACLMACLMACLMAC"
+          "DFiABViABViABRiwAAuwAAuwAAswYAEWYF1s7joNMNzJnMIAAAAASUVORK5CYII="));
       const char *image_attrs[] = {"src", "#width", "width", "50%", nullptr};
+      // Room below: the picture must stay on this screen.
+      parse_reset_page_buffer(&parsed);
+      parsed.screen = reading_screen;
+      parsed.pen.x = text.margin.left;
+      parsed.pen.y = text.margin.top + text.GetHeight();
+      parsed.linebegan = false;
       xml::book::start(&parsed, "img", image_attrs);
       bool found_width = false;
-      for (int i = 0; i + 1 < parsed.buflen; ++i) {
-        if (parsed.buf[i] == TEXT_IMAGE_AUTHOR_WIDTH) {
+      for (int i = 0; i + 3 < parsed.buflen; ++i) {
+        if (parsed.buf[i] == TEXT_IMAGE_PLAN) {
           found_width = true;
           test::ExpectEq("image percentage uses current content width",
-                         (int)parsed.buf[i + 1],
+                         PlannedImageWidth(parsed.buf + i),
                          (width - text.margin.left - text.margin.right) / 2);
         }
       }
-      test::ExpectTrue("image preserves authored width in page tokens", found_width);
+      test::ExpectTrue("image is planned at its authored width", found_width);
     }
   }
   // Physical heights minus the established full/compact HUD+guard margins.
@@ -979,7 +1057,8 @@ FlatBook FlattenBook(Book *book) {
       case TEXT_LINK_START: link = (i + 1 < len) ? (u16)buf[++i] : 0; continue;
       case TEXT_LINK_END: link = 0; continue;
       case TEXT_IMAGE: if (i + 1 < len) out.images.push_back((u16)buf[++i]); continue;
-      case TEXT_UNDERLINE_STYLE: case TEXT_IMAGE_ALIGN: case TEXT_IMAGE_AUTHOR_WIDTH:
+      case TEXT_IMAGE_PLAN: i += 3; continue;
+      case TEXT_UNDERLINE_STYLE:
       case TEXT_FONT_SIZE: case TEXT_COLOR: case TEXT_BG_COLOR: ++i; continue;
       default: break;
       }
@@ -1933,8 +2012,8 @@ void TestDocxPictureInSentence() {
       if (c == TEXT_IMAGE) {
         flat += '@';
         ++i;
-      } else if (c == TEXT_IMAGE_AUTHOR_WIDTH || c == TEXT_IMAGE_ALIGN) {
-        ++i;
+      } else if (c == TEXT_IMAGE_PLAN) {
+        i += 3;
       } else if (c == '\n' || (c >= 32 && c < 128)) {
         flat += (char)c;
       }
@@ -2001,8 +2080,10 @@ std::string DocxLines(Book *book) {
     const u32 *buf = page->GetBuffer();
     for (int i = 0; i <= page->GetLength(); ++i) {
       const u32 c = i < page->GetLength() ? buf[i] : '\n';
-      if (c == TEXT_LINK_START || c == TEXT_IMAGE_AUTHOR_WIDTH) {
+      if (c == TEXT_LINK_START) {
         ++i; // its argument is not a character
+      } else if (c == TEXT_IMAGE_PLAN) {
+        i += 3;
       } else if (c == TEXT_LINE_START_X) {
         // A block margin (nested lists), shown as the spaces it is as wide as.
         line.append((buf[++i] - book->GetText()->margin.left) /
@@ -2080,8 +2161,8 @@ void TestDocxTables() {
     const u32 *buf = page->GetBuffer();
     for (int i = 0; i <= page->GetLength(); ++i) {
       const u32 c = i < page->GetLength() ? buf[i] : '\n';
-      if (c == TEXT_IMAGE_AUTHOR_WIDTH) {
-        ++i; // its argument is not a character
+      if (c == TEXT_IMAGE_PLAN) {
+        i += 3; // its arguments are not characters
       } else if (c >= 32 && c < 128) {
         line.push_back((char)c);
       } else if (c == '\n' && !line.empty()) {
@@ -5016,7 +5097,7 @@ void TestTocTitleSearchSkipsLayoutTokens() {
   std::vector<u32> filler, heading;
   words(&filler, "Nothing to see here\n");
   words(&heading, "The Lo");
-  heading.insert(heading.end(), {TEXT_IMAGE_AUTHOR_WIDTH, 'q'});
+  heading.insert(heading.end(), {TEXT_IMAGE_PLAN, 'q', 'q', 'q'});
   heading.insert(heading.end(), {TEXT_LINK_START, 'x'});
   words(&heading, "ng Ret");
   heading.push_back(TEXT_LINK_END);
@@ -5216,6 +5297,7 @@ int main(int argc, char **argv) {
   TestSharedWrapping();
   TestDocxBlocks();
   TestDocxPackageParts();
+  TestPictureStaysOnTheRowItWasPaginated();
   TestDocxPictureSizes();
   TestDocxTables();
   TestDocxPageBreaks();
