@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 
 namespace fixed_layout_viewport_utils {
 
@@ -21,6 +22,21 @@ inline ViewportCenter DefaultPageTurnViewportCenter(
   if (direction == PAGE_TURN_RIGHT_TO_LEFT)
     center.x = 1.0f;
   return center;
+}
+
+// Page of the next (delta > 0) or previous chapter start, or -1.
+template <typename Chapters>
+int FindChapterPage(const Chapters &chapters, int current, int delta) {
+  if (delta > 0) {
+    for (size_t i = 0; i < chapters.size(); i++)
+      if ((int)chapters[i].page > current)
+        return (int)chapters[i].page;
+  } else if (delta < 0) {
+    for (size_t i = chapters.size(); i > 0; i--)
+      if ((int)chapters[i - 1].page < current)
+        return (int)chapters[i - 1].page;
+  }
+  return -1;
 }
 
 struct ViewportState {

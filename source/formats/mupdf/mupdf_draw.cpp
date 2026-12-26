@@ -3,6 +3,7 @@
 // MuPDF draw dispatch: screen blit helpers, deferred work pump, DrawCurrentMuPdfView.
 // Viewport state management is in mupdf_viewport.cpp.
 
+#include "formats/mupdf/mupdf_preview_policy.h"
 #include "formats/mupdf/mupdf_view.h"
 
 #include "book/page.h"
@@ -457,14 +458,22 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
   if (!use_mosaic && mupdf_state->mosaic.HasTiles())
     mupdf_state->mosaic.Clear();
   bool preview_ok;
-  if (fixed_layout_mosaic::kDeferPreview && use_mosaic &&
-      mupdf_state->preview_failed_page != page_index &&
-      !BitmapCacheValid(mupdf_state->current_preview, page_index)) {
+  const mupdf_preview_policy::Action preview_action =
+      fixed_layout_mosaic::kDeferPreview
+          ? mupdf_preview_policy::Resolve(
+                use_mosaic,
+                BitmapCacheValid(mupdf_state->current_preview, page_index),
+                mupdf_state->preview_failed_page == page_index,
+                mupdf_state->mosaic.page == page_index &&
+                    mupdf_state->mosaic.HasTiles())
+          : mupdf_preview_policy::Ensure;
+  if (preview_action != mupdf_preview_policy::Ensure) {
     // Present the sharp top screen first: the overview (display list walk at
     // 221x312) is rendered by the idle pump and drawn with a placeholder until
     // then. The complexity gate still runs now.
     preview_ok = !IsMuPdfPageRenderBlocked(mupdf_state, page_index);
-    mupdf_state->preview_pending = preview_ok;
+    mupdf_state->preview_pending =
+        preview_ok && preview_action == mupdf_preview_policy::Defer;
   } else {
     preview_ok = EnsureCurrentMuPdfPreviewCache(mupdf_state, page_index, ts);
     mupdf_state->preview_pending = false;

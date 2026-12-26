@@ -794,8 +794,14 @@ bool Book::TranslateCbzViewport(float dx, float dy) {
 }
 
 bool Book::JumpCbzChapter(int delta) {
-  (void)delta;
-  return false;
+  if (!IsCbz())
+    return false;
+  const int page = fixed_layout_viewport_utils::FindChapterPage(
+      chapters, GetPosition(), delta);
+  if (page < 0)
+    return false;
+  SetPosition(page);
+  return true;
 }
 
 bool Book::HasPendingCbzDeferredWork() const {

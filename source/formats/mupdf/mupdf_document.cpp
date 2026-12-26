@@ -63,6 +63,8 @@ void Book::ResetMuPdfState() {
   if (mupdf_state->ctx) {
     if (mupdf_state->cached_display_list)
       fz_drop_display_list(mupdf_state->ctx, mupdf_state->cached_display_list);
+    if (mupdf_state->kept_display_list)
+      fz_drop_display_list(mupdf_state->ctx, mupdf_state->kept_display_list);
     ResetAdjacentSlot(&mupdf_state->prev_slot, mupdf_state->ctx);
     ResetAdjacentSlot(&mupdf_state->next_slot, mupdf_state->ctx);
     fz_drop_outline(mupdf_state->ctx, mupdf_state->outline);

@@ -294,6 +294,16 @@ bool DecodeImageToBitmapWithMuPdf(const std::vector<unsigned char> &bytes,
                        fixed_perf::Now() - subsample_start, 1, 0,
                        fz_pixmap_width(ctx, pixmap), fz_pixmap_height(ctx, pixmap));
 
+    // Print-oriented comics carry CMYK pages; the code below reads grey or RGB.
+    const int colours = fz_pixmap_components(ctx, pixmap) -
+                        (fz_pixmap_alpha(ctx, pixmap) ? 1 : 0);
+    if (colours != 1 && colours != 3) {
+      fz_pixmap *rgb = fz_convert_pixmap(ctx, pixmap, fz_device_rgb(ctx), NULL,
+                                         NULL, fz_default_color_params, 1);
+      fz_drop_pixmap(ctx, pixmap);
+      pixmap = rgb;
+    }
+
     const int pix_w = fz_pixmap_width(ctx, pixmap);
     const int pix_h = fz_pixmap_height(ctx, pixmap);
     const int stride = fz_pixmap_stride(ctx, pixmap);

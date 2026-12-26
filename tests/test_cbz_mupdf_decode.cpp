@@ -154,11 +154,43 @@ void CheckProgressiveDcOnlyCover(const std::vector<unsigned char> &progressive) 
   test::ExpectLt("no DC-only cover pixel drifts far", max_diff, 12);
 }
 
+// 8x8 baseline Adobe CMYK JPEG, all pixels 100% cyan (stored inverted). Every
+// block has only a DC value: quantiser 8, so DC = sample - 128.
+std::vector<unsigned char> CyanCmykJpeg() {
+  std::vector<unsigned char> j = {0xFF, 0xD8, 0xFF, 0xEE, 0, 14, 'A', 'd', 'o',
+                                  'b', 'e', 0, 100, 0, 0, 0, 0, 0,
+                                  0xFF, 0xDB, 0, 67, 0};
+  j.insert(j.end(), 64, 8);
+  const unsigned char rest[] = {
+      0xFF, 0xC0, 0, 20, 8, 0, 8, 0, 8, 4, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0,
+      4, 0x11, 0,
+      // DC table: '0' -> 8 bits follow, '10' -> 7 bits follow.
+      0xFF, 0xC4, 0, 21, 0x00, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 7,
+      // AC table: '0' -> end of block.
+      0xFF, 0xC4, 0, 20, 0x10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0xFF, 0xDA, 0, 14, 4, 1, 0, 2, 0, 3, 0, 4, 0, 0, 63, 0,
+      // C = 0, then M = Y = K = 255.
+      0x3F, 0xAF, 0xEB, 0xFA, 0xFE, 0xFF, 0xD9};
+  j.insert(j.end(), rest, rest + sizeof(rest));
+  return j;
+}
+
+void CheckCmykJpeg() {
+  std::vector<unsigned char> cmyk = CyanCmykJpeg();
+  CbzDecodedPage page;
+  DecodeAndCheckInput(cmyk, true, &page);
+  const uint16_t pixel = page.source_bitmap.pixels[27];
+  test::ExpectLt("CMYK cyan has little red", Rgb565Channel(pixel, 0), 16);
+  test::ExpectTrue("CMYK cyan keeps green", Rgb565Channel(pixel, 1) > 32);
+  test::ExpectTrue("CMYK cyan keeps blue", Rgb565Channel(pixel, 2) > 48);
+}
+
 int main(int argc, char **argv) {
   test::ExpectEq("PNG, JPEG and progressive JPEG fixture paths supplied", argc, 4);
   std::vector<unsigned char> png = ReadFile(argv[1]);
   std::vector<unsigned char> jpeg = ReadFile(argv[2]);
   CheckProgressiveDcOnlyCover(ReadFile(argv[3]));
+  CheckCmykJpeg();
   CbzDecodedPage page;
   DecodeAndCheckInput(png, true, &page);
   for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) {

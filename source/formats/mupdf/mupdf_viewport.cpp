@@ -315,23 +315,12 @@ void Book::ResetMuPdfViewport() {
 }
 
 bool Book::JumpMuPdfChapter(int delta) {
-  if (!IsPdf() || delta == 0 || chapters.empty())
+  if (!IsPdf())
     return false;
-  const int current = GetPosition();
-  if (delta > 0) {
-    for (size_t i = 0; i < chapters.size(); i++) {
-      if ((int)chapters[i].page > current) {
-        SetPosition(chapters[i].page);
-        return true;
-      }
-    }
+  const int page = fixed_layout_viewport_utils::FindChapterPage(
+      chapters, GetPosition(), delta);
+  if (page < 0)
     return false;
-  }
-  for (size_t i = chapters.size(); i > 0; i--) {
-    if ((int)chapters[i - 1].page < current) {
-      SetPosition(chapters[i - 1].page);
-      return true;
-    }
-  }
-  return false;
+  SetPosition(page);
+  return true;
 }
