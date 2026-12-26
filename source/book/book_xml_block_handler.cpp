@@ -18,6 +18,7 @@
 #include "book/book_xml_list_utils.h"
 #include "book/book_xml_parser_style_utils.h"
 #include "book/book_xml_screen_advance.h"
+#include "book/book_xml_text_emit.h"
 #include "book/epub_css_class_map.h"
 #include "book/page.h"
 #include "book/page_buffer_utils.h"
@@ -389,6 +390,7 @@ static bool StartListItem(parsedata_t *p, Text *ts, const char **attr) {
         p, ts->GetHeight());
     AlignFreshLineToBlockMargin(p, ts);
     if (!suppress_marker) {
+      book_xml_text_emit::EmitLineRightMargin(p);
       if (active_list == TAG_UL) {
         parse_append_page_byte(p, 0x2022); // bullet '•'
         p->pen.x += ts->GetAdvance(0x2022) + ts->GetAdvance(' ');

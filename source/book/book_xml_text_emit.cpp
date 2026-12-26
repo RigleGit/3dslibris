@@ -391,9 +391,17 @@ std::string TransformUtf8ForLayout(parsedata_t *p, const char *utf8,
   return out;
 }
 
+void EmitLineRightMargin(parsedata_t *p) {
+  if (p->linebegan || p->block_margin_right <= 0)
+    return;
+  parse_append_page_byte(p, TEXT_LINE_RIGHT_MARGIN);
+  parse_append_page_byte(p, (u32)p->block_margin_right);
+}
+
 static void AppendParsedCodepointsImpl(parsedata_t *p, const char *utf8,
                                        size_t utf8_len,
                                        bool apply_text_transform) {
+  EmitLineRightMargin(p);
   const u8 transform =
       apply_text_transform ? parse_resolve_text_transform(p) : 0;
   size_t offset = 0;
@@ -424,6 +432,7 @@ void AppendParsedCodepointsRaw(parsedata_t *p, const char *utf8,
 static void AppendShapedCodepoints(
     parsedata_t *p, const std::vector<text_layout_utils::ShapedGlyph> &run,
     size_t start, size_t end, bool apply_text_transform) {
+  EmitLineRightMargin(p);
   const u8 transform =
       apply_text_transform ? parse_resolve_text_transform(p) : 0;
   for (size_t i = start; i < end; ++i) {
@@ -465,6 +474,7 @@ void EmitBidiSegment(parsedata_t *p,
   }
 
   text_bidi_utils::ReorderLineForDisplay(cps, 0, cps.size(), local_runs);
+  EmitLineRightMargin(p);
   const u8 transform =
       apply_text_transform ? parse_resolve_text_transform(p) : 0;
   const uint32_t search_begin = p->buflen;

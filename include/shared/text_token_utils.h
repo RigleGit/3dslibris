@@ -17,6 +17,7 @@ inline unsigned PayloadWords(uint32_t token) {
     return 2;
   case TEXT_IMAGE:
   case TEXT_LINE_START_X:
+  case TEXT_LINE_RIGHT_MARGIN:
   case TEXT_FONT_SIZE:
   case TEXT_RTL_LINE_PX:
   case TEXT_LINK_START:

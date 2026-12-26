@@ -542,6 +542,73 @@ void TestPreformattedTextDoesNotOpenAScreenWithBlankLines() {
   test::ExpectEq("blank lines written before the first text", before, 0);
 }
 
+// A block's right margin is kept when its lines are aligned, not only when
+// they are wrapped.
+void TestAlignedTextKeepsTheBlockRightMargin() {
+  std::string latin, hebrew;
+  for (int i = 0; i < 40; ++i) {
+    latin += "word ";
+    hebrew += "\xd7\x90\xd7\x91\xd7\x92 ";
+  }
+  struct Case { const char *name, *style; const std::string *words; bool item; };
+  const Case cases[] = {
+      {"justify", "text-align:justify;margin-right:20px", &latin, false},
+      {"right", "text-align:right;margin-right:20px", &latin, false},
+      {"center", "text-align:center;margin-right:20px", &latin, false},
+      {"right to left", "margin-right:20px", &hebrew, false},
+      // The marker starts the item's first line.
+      {"list item", "text-align:justify;margin-right:20px", &latin, true}};
+  for (const Case &c : cases) {
+    Text text;
+    text.capture_rendered_text = true;
+    text.SetPixelSize(14);
+    std::vector<u16> top(400 * 400), bottom(400 * 400);
+    text.screentop = top.data();
+    text.screenbottom = bottom.data();
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const char *block[] = {"style", c.style, nullptr};
+    const char *none[] = {nullptr};
+    // A list item has no margins of its own; it keeps the outer block's.
+    const char *tag = c.item ? "li" : "p";
+    if (c.item) {
+      xml::book::start(&parsed, "div", block);
+      xml::book::start(&parsed, "ul", none);
+    }
+    xml::book::start(&parsed, tag, c.item ? none : block);
+    xml::book::chardata(&parsed, c.words->c_str(), (int)c.words->size());
+    xml::book::end(&parsed, tag);
+    Page *page = book.AppendPage();
+    page->SetBuffer(parsed.buf, parsed.buflen);
+    page->Draw(&text);
+    std::map<int, int> ends;  // row -> right end of its last visible glyph
+    for (const Text::RenderedGlyph &g : text.rendered_glyphs)
+      if (g.codepoint > ' ')
+        ends[g.y] = std::max(ends[g.y], g.x + g.width);
+    test::ExpectTrue("several rows", ends.size() > 3);
+    const int limit = text.LogicalWidth() - text.margin.right - 20;
+    int widest = 0;
+    for (const auto &row : ends)
+      widest = std::max(widest, row.second);
+    test::ExpectTrue(c.name, widest <= limit);
+    if (!strcmp(c.name, "justify") || c.item)
+      // The wrap limit keeps two pixels back; the last row is not stretched.
+      test::ExpectTrue("justified row ends at the limit",
+                       abs(ends.begin()->second - (limit - 2)) <= 1);
+    if (!strcmp(c.name, "right") || !strcmp(c.name, "right to left"))
+      // A wrapped row keeps its trailing space in the measured width.
+      test::ExpectTrue("flush row ends by the limit",
+                       widest >= limit - 2 - 8);
+  }
+}
+
 // A picture is six words: on a nearly full page they go whole to the next one.
 void TestPictureWordsAreNeverCutByThePageLimit() {
   Text text;
@@ -5498,6 +5565,7 @@ int main(int argc, char **argv) {
   TestDocxPackageParts();
   TestPictureStaysOnTheRowItWasPaginated();
   TestPictureWordsAreNeverCutByThePageLimit();
+  TestAlignedTextKeepsTheBlockRightMargin();
   TestDrawnPenFollowsThePaginator();
   TestPreformattedTextDoesNotOpenAScreenWithBlankLines();
   TestAlignedLineCountsItsPictures();

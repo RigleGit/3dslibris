@@ -336,6 +336,7 @@ struct Page::DrawState {
   u8 next_image_align = 0; // 0=center/default, 1=left, 2=right
   bool rtl_paragraph = false;
   u32 rtl_line_px = 0;
+  int line_right_margin = 0;  // TEXT_LINE_RIGHT_MARGIN of the line being drawn
   bool in_preformatted_block = false;
   book_xml_css_style_utils::TextAlign paragraph_align =
       book_xml_css_style_utils::TextAlign::Left;
@@ -641,6 +642,11 @@ void Page::DrawState::DrawTokens() {
         DrawScreenBreak();
       if (in_script)
         ts->SetPixelSize(ScriptPixelSize(script_saved_pixelsize));
+    } else if (c == TEXT_LINE_RIGHT_MARGIN) {
+      if (i + 1 < length)
+        line_right_margin = (int)buf[i + 1];
+      i = (u16)text_token_utils::NextToken(buf, (int)length, (int)i);
+      continue;
     } else if (c == TEXT_LINE_START_X) {
       if (i + 1 < length) {
         const int x =
@@ -766,6 +772,7 @@ void Page::DrawState::DrawTokens() {
 
 void Page::DrawState::DrawNewLine() {
   line_alignment_pending = true;
+  line_right_margin = 0;
   // line break, page breaking if necessary
   FlushRenderLine("newline-before");
   i++;
@@ -789,6 +796,7 @@ void Page::DrawState::MovePenToNextRow() {
 
 void Page::DrawState::DrawScreenBreak() {
   line_alignment_pending = true;
+  line_right_margin = 0;
   FlushRenderLine("screen-break-before");
   i++;
   // Forced screen break emitted by ForcePageBreak (CSS page-break-before)
@@ -850,7 +858,8 @@ void Page::DrawState::DrawInlineImage() {
       const int line_width =
           MeasureAlignedWidth((size_t)image_token - 4);
       ts->SetPen((u16)page_alignment_utils::ComputeAlignedLineStartX(
-                     ts->margin.left, ts->margin.right, ts->GetPenX(),
+                     ts->margin.left, ts->margin.right + line_right_margin,
+                     ts->GetPenX(),
                      ts->LogicalWidth(), line_width, (int)paragraph_align),
                  ts->GetPenY());
     }
@@ -970,7 +979,8 @@ void Page::DrawState::PrepareJustifiedLine() {
   // Same right edge the parser wraps at (2px guard), measured from the pen so
   // indented first lines are justified from their own start.
   const int available =
-      ts->LogicalWidth() - ts->margin.right - 2 - (int)ts->GetPenX();
+      ts->LogicalWidth() - ts->margin.right - line_right_margin - 2 -
+      (int)ts->GetPenX();
   // No stretch cap: dropping a soft-wrapped line back to left alignment
   // leaves ragged lines in the middle of the paragraph, which narrow columns
   // (vertical reading, nested publisher margins) hit constantly (#195).
@@ -1012,7 +1022,8 @@ void Page::DrawState::AlignGlyph() {
         return ((Text *)ctx)->GetAdvance(codepoint, style);
       };
       const int rtl_available =
-          ts->LogicalWidth() - ts->margin.left - ts->margin.right;
+          ts->LogicalWidth() - ts->margin.left - ts->margin.right -
+          line_right_margin;
       line_width = page_alignment_utils::MeasureAlignedLineWidth(
           buf, length, (size_t)(i - 1), ts->bold, ts->italic, mono,
           rtl_measure_fn, ts);
@@ -1022,7 +1033,8 @@ void Page::DrawState::AlignGlyph() {
             rtl_available, rtl_measure_fn, ts);
       }
     }
-    int right_edge = ts->LogicalWidth() - ts->margin.right;
+    int right_edge =
+        ts->LogicalWidth() - ts->margin.right - line_right_margin;
     int rtl_x = text_render_layout_utils::ComputeRtlLineStartX(
         ts->margin.left, right_edge, line_width);
 #ifdef DSLIBRIS_DEBUG
@@ -1038,7 +1050,8 @@ void Page::DrawState::AlignGlyph() {
               paragraph_align == book_xml_css_style_utils::TextAlign::Right)) {
     const int line_width = MeasureAlignedWidth((size_t)(i - 1));
     ts->SetPen((u16)page_alignment_utils::ComputeAlignedLineStartX(
-                   ts->margin.left, ts->margin.right, ts->GetPenX(),
+                   ts->margin.left, ts->margin.right + line_right_margin,
+                   ts->GetPenX(),
                    ts->LogicalWidth(), line_width,
                    (int)paragraph_align),
                ts->GetPenY());

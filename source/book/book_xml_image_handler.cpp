@@ -13,6 +13,7 @@
 #include "book/book_xml_css_style_utils.h"
 #include "book/book_xml_parser_style_utils.h"
 #include "book/book_xml_screen_advance.h"
+#include "book/book_xml_text_emit.h"
 #include "book/epub_css_class_map.h"
 #include "book/inline_image_layout.h"
 #include "formats/common/epub_image_utils.h"
@@ -286,9 +287,9 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
         book_xml_css_resolver::ParseImgWidthPx(img_width_attr, img_style,
                                                text_w, ts->GetHeight(),
                                                root_font_px, screen_width);
-    // The picture's words, plus a break and a newline before them, must not be
-    // cut by the end of the buffer: close the page first.
-    if (p->buflen + INLINE_IMAGE_TOKEN_WORDS + 2 > PAGEBUFSIZE)
+    // The picture's words, plus a break, a newline and a margin before them,
+    // must not be cut by the end of the buffer: close the page first.
+    if (p->buflen + INLINE_IMAGE_TOKEN_WORDS + 4 > PAGEBUFSIZE)
       do
         fns.advance_screen(p);
       while (p->screen != 0);
@@ -401,6 +402,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
         float_mode == book_xml_css_style_utils::FloatMode::Left    ? 1
         : float_mode == book_xml_css_style_utils::FloatMode::Right ? 2
                                                                    : 0;
+    book_xml_text_emit::EmitLineRightMargin(p);
     u32 words[INLINE_IMAGE_TOKEN_WORDS];
     EncodeInlineImageTokens(image_plan, float_align, image_id, words);
     parse_append_page_bytes(p, words, INLINE_IMAGE_TOKEN_WORDS);

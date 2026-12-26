@@ -65,6 +65,9 @@ typedef void (*AdvancePageOnOverflowFn)(parsedata_t *p, int lineheight,
 bool ParsedBufferEndsWithWhitespace(const parsedata_t *p);
 std::string TransformUtf8ForLayout(parsedata_t *p, const char *utf8,
                                    size_t utf8_len);
+// Before the first glyph or picture of a line: tells Page::Draw the block's
+// right margin, when it has one.
+void EmitLineRightMargin(parsedata_t *p);
 void AppendParsedCodepoints(parsedata_t *p, const char *utf8, size_t utf8_len);
 void AppendParsedCodepointsRaw(parsedata_t *p, const char *utf8,
                                size_t utf8_len);

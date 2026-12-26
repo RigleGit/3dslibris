@@ -30,6 +30,9 @@
 #define TEXT_OVERLINE_OFF 30
 #define TEXT_UNDERLINE_STYLE 31
 #define TEXT_LINE_START_X 0x11000B
+// Extra right margin, in pixels, of the block the following line belongs to.
+// One argument word; it lasts until the line ends.
+#define TEXT_LINE_RIGHT_MARGIN 0x110012
 #define TEXT_FONT_SIZE 0x110007
 #define TEXT_SCREEN_BREAK 0x110009
 // How the paginator placed the TEXT_IMAGE that follows. Three argument words,
