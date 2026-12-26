@@ -621,8 +621,8 @@ void TestBlockCacheRoundtrip() {
   const u32 *pinned = loaded.GetPage(47)->GetBuffer();
   Text text;
   std::vector<u16> left(400 * 240), right(400 * 240);
-  text.screenleft = left.data();
-  text.screenright = right.data();
+  text.screentop = left.data();
+  text.screenbottom = right.data();
   text.screen = right.data();
   text.capture_rendered_text = true;
   loaded.GetPage(47)->Draw(&text);

@@ -36,7 +36,7 @@ struct Fixture {
     expected_book.background_available = book.background_available;
     if (!expected_book.DrawBottomGradientBackground()) expected.ClearScreen();
     fixed_layout_blit_utils::BlitRgb565SurfaceScaledCrop(
-        expected.screenright, expected.stride, expected.width, expected.height,
+        expected.screenbottom, expected.stride, expected.width, expected.height,
         layout.x, layout.y, layout.width, layout.height,
         pixels.data(), pixels.size(), 7, 11, 0, 0, 7, 11, true);
     expected.DrawRect(layout.x, layout.y, layout.x + layout.width,
@@ -79,9 +79,9 @@ void TestPanningMatchesFullRedrawWithoutBackgroundWork() {
     }
     f.text.Present();
     const unsigned writes = f.text.writes;
-    f.text.screenleft_dirty = true;
+    f.text.screentop_dirty = true;
     f.Draw(corners[5]);
-    assert(f.text.writes == writes && !f.text.screenright_dirty &&
+    assert(f.text.writes == writes && !f.text.screenbottom_dirty &&
            "unchanged bottom pixels must be skipped even if top is dirty");
   }
 }
@@ -167,10 +167,10 @@ void TestRotatedBorderRestoration() {
     panel::ContentKey content{};
     content.pixels=f.pixels.data();content.pixel_count=f.pixels.size();
     content.bitmap_width=7;content.bitmap_height=11;
-    content.screen=f.text.screenright;content.stride=f.text.stride;
+    content.screen=f.text.screenbottom;content.stride=f.text.stride;
     content.screen_width=40;content.screen_height=50;
     content.layout={4,6,23,31};content.quarter_turns=turn;
-    fixed_layout_blit_utils::BlitRgb565SurfaceScaledCrop(f.text.screenright,f.text.stride,
+    fixed_layout_blit_utils::BlitRgb565SurfaceScaledCrop(f.text.screenbottom,f.text.stride,
         40,50,4,6,23,31,f.pixels.data(),f.pixels.size(),7,11,0,0,7,11,true,0,0,40,50,turn);
     const auto expected=f.text.bottom;
     const panel::Rect old={8,12,13,17};

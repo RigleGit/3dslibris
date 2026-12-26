@@ -328,7 +328,7 @@ static void DrawBottomGradientFromApp(void *user_data) {
       static_cast<const LibraryGradientContext *>(user_data);
   if (ctx && ctx->ts)
     gradient_utils::DrawToScreen(ctx->ts, *ctx->color_mode,
-                                 ctx->ts->screenright, 320);
+                                 ctx->ts->screenbottom, 320);
 }
 
 static void DrawTopGradientFromApp(void *user_data) {
@@ -336,7 +336,7 @@ static void DrawTopGradientFromApp(void *user_data) {
       static_cast<const LibraryGradientContext *>(user_data);
   if (ctx && ctx->ts)
     gradient_utils::DrawToScreen(ctx->ts, *ctx->color_mode,
-                                 ctx->ts->screenleft, 400);
+                                 ctx->ts->screentop, 400);
 }
 
 static void AppendBookFromFilename(App *app, LibraryGradientContext *gradient_ctx,

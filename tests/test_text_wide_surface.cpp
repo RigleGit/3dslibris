@@ -48,13 +48,13 @@ static void TestNativeDetailAndUiAcrossOrientations() {
   for (u8 orientation : {0, 1, 2}) {
     Text text;
     text.SetOrientation(orientation);
-    u16 *left = text.screenleft, *right = text.screenright, *offscreen = text.offscreen;
-    text.SetScreen(text.screenright);
+    u16 *left = text.screentop, *right = text.screenbottom, *offscreen = text.offscreen;
+    text.SetScreen(text.screenbottom);
     assert(text.SetTopScreenWideMode(true));
     assert(test_wide && text.GetScreen() == right);
-    assert(text.screenleft == left && text.offscreen == offscreen);
+    assert(text.screentop == left && text.offscreen == offscreen);
     assert(text.BufferStride() == 400 && text.LogicalHeightFor(false) == (orientation == 2 ? 240 : 320));
-    text.SetScreen(text.screenleft);
+    text.SetScreen(text.screentop);
     text.ClearScreen();
     // Alternating samples along the physical horizontal axis prove native
     // detail survives; merely doubling a 400px bitmap cannot pass this.
@@ -66,7 +66,7 @@ static void TestNativeDetailAndUiAcrossOrientations() {
         pixels[y * width + x] = ((orientation == 2 ? x : y) & 1) ? 0x001F : 0xF800;
     // Separate strips must retain each other's native samples.
     for (int strip = 0; strip < 2; ++strip)
-      fixed_layout_blit_utils::BlitRgb565BitmapScaledCrop(&text, text.screenleft,
+      fixed_layout_blit_utils::BlitRgb565BitmapScaledCrop(&text, text.screentop,
           text.LogicalHeightFor(true), 0, strip * text.LogicalHeightFor(true) / 2,
           text.LogicalWidthFor(true), text.LogicalHeightFor(true) / 2,
           pixels, width, height, 0, strip * height / 2, width, height / 2, false);
@@ -81,7 +81,7 @@ static void TestNativeDetailAndUiAcrossOrientations() {
     // A normal UI rectangle overwrites both density samples, without changing
     // the rest of the native image. Bottom drawing never uses the wide stride.
     text.FillRect(5, 7, 6, 8, 0x07E0);
-    text.SetScreen(text.screenright);
+    text.SetScreen(text.screenbottom);
     text.FillRect(0, 0, 12, 12, 0xF800);
     assert(text.BlitToFramebuffer());
     for (int sample = 0; sample < 2; ++sample) {
@@ -105,7 +105,7 @@ static void TestNativeDetailAndUiAcrossOrientations() {
                       test_top_buffers[1]));
     test_frame_slot = 0;
     assert(text.SetTopScreenWideMode(false));
-    assert(!test_wide && text.screenleft == left && text.screenright == right);
+    assert(!test_wide && text.screentop == left && text.screenbottom == right);
     assert(text.GetScreen() == right);
     assert(text.BlitToFramebuffer());
   }
@@ -119,12 +119,12 @@ static void TestCapabilityAndFailedAllocation() {
   { Text text; assert(!text.SetTopScreenWideMode(true)); assert(!test_wide); }
   test_cfg_result = 0;
   Text text;
-  u16 *left = text.screenleft;
+  u16 *left = text.screentop;
   for (int allocation : {0, 1}) {
     fail_surface_allocation_after = allocation;
     gpu_active = true;
     assert(!text.SetTopScreenWideMode(true));
-    assert(!test_wide && !text.IsWideTopScreenActive() && text.screenleft == left);
+    assert(!test_wide && !text.IsWideTopScreenActive() && text.screentop == left);
     assert(gpu_active && "failed Wide activation must preserve the retained GPU image");
   }
   const int restores = gpu_restores;
@@ -162,7 +162,7 @@ int main() {
     const int w=text.LogicalWidthFor(true), h=text.LogicalHeightFor(true);
     const size_t offsets[]={0,(size_t)w-1,(size_t)(h-1)*400,(size_t)(h-1)*400+w-1};
     for(int corner=0;corner<4;++corner)
-      assert(text.screenleft[offsets[corner]]==expected[orientation][corner]);
+      assert(text.screentop[offsets[corner]]==expected[orientation][corner]);
     if(wide) assert(text.SetTopScreenWideMode(false));
   }
   TestNativeDetailAndUiAcrossOrientations();

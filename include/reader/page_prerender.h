@@ -6,7 +6,7 @@
     - Main-thread idle pre-render of the next page (the glyph-prewarm target)
       into two spare RGB565 surfaces, so a page turn only copies finished
       pixels. One bounded Page::Draw per idle period, redirected through
-      Text::screenleft/screenright; real surfaces, dirty state and text state
+      Text::screentop/screenbottom; real surfaces, dirty state and text state
       are saved and restored around it.
     - Used only by book_nav::DrawPage when the full key matches; otherwise the
       normal draw runs. Debug builds with PRERENDER_VERIFY=1 also draw

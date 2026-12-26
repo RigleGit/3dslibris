@@ -92,7 +92,7 @@ void Draw(Text *ts, const State &s, unsigned char orientation) {
   const ScopedTextState saved_state(ts);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   const Geometry g = ComputeGeometry(ts, s.link_screen_index, orientation);
-  u16 *target = g.popup_left ? ts->screenleft : ts->screenright;
+  u16 *target = g.popup_left ? ts->screentop : ts->screenbottom;
   ts->SetScreen(target);
   ts->ClearTextColorOverride();
 

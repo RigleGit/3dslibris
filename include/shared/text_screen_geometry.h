@@ -20,9 +20,9 @@ struct ScreenGeometry {
 };
 
 inline ScreenGeometry ResolveTextScreenGeometry(unsigned char orientation,
-                                                bool is_left_buffer) {
+                                                bool is_top_buffer) {
   ScreenGeometry geometry;
-  const int long_axis = is_left_buffer ? 400 : 320;
+  const int long_axis = is_top_buffer ? 400 : 320;
   if (orientation_utils::IsLandscape(orientation)) {
     geometry.width = long_axis;
     geometry.height = 240;
@@ -37,10 +37,10 @@ inline ScreenGeometry ResolveTextScreenGeometry(unsigned char orientation,
 // screen 0 is the left buffer unless the device is turned right.
 inline ScreenGeometry ResolveReadingScreenGeometry(unsigned char orientation,
                                                    int reading_screen_index) {
-  const bool is_left_buffer = orientation_utils::FirstScreenIsLeft(orientation)
+  const bool is_top_buffer = orientation_utils::FirstScreenIsLeft(orientation)
                                   ? (reading_screen_index == 0)
                                   : (reading_screen_index != 0);
-  return ResolveTextScreenGeometry(orientation, is_left_buffer);
+  return ResolveTextScreenGeometry(orientation, is_top_buffer);
 }
 
 } // namespace text_screen_geometry

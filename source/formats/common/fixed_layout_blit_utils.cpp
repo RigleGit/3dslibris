@@ -17,8 +17,8 @@ void BlitRgb565BitmapScaledCrop(Text *ts, u16 *screen, int logical_height,
       draw_width <= 0 || draw_height <= 0 || crop_width <= 0 || crop_height <= 0 ||
       pixel_count < (size_t)src_width * (size_t)src_height)
     return;
-  const int logical_width = ts->LogicalWidthFor(screen == ts->screenleft);
-  if (screen == ts->screenleft && ts->IsWideTopScreenActive()) {
+  const int logical_width = ts->LogicalWidthFor(screen == ts->screentop);
+  if (screen == ts->screentop && ts->IsWideTopScreenActive()) {
     const bool landscape = orientation_utils::IsLandscape(ts->GetOrientation());
     const int dx = landscape ? 2 : 1, dy = landscape ? 1 : 2;
     u16 *wide = ts->BeginWideTopBlit(x, y, draw_width, draw_height);

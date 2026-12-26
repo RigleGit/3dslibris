@@ -177,9 +177,9 @@ void PagedListMenu::Draw() {
 #ifdef DSLIBRIS_DEBUG
   static int s_list_draw_begin_budget = 24;
   if (status_reporter && s_list_draw_begin_budget > 0) {
-    const u16 before0 = ts->screenright[0];
+    const u16 before0 = ts->screenbottom[0];
     const u16 before1 =
-        ts->screenright[(size_t)10 * (size_t)ts->display.height + 10];
+        ts->screenbottom[(size_t)10 * (size_t)ts->display.height + 10];
     DBG_LOGF(status_reporter,
              "LIST draw begin title=%s dirty=%d page=%u sel=%u before0=%04x before1=%04x",
              header_title.c_str(), dirty ? 1 : 0, (unsigned)GetCurrentPage(),
@@ -188,10 +188,10 @@ void PagedListMenu::Draw() {
   }
 #endif
   int savedColorMode = ts->GetColorMode();
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->ClearScreen();
   gradient_utils::DrawToScreen(ts, color_mode ? (int)*color_mode : 0,
-                               ts->screenright, 320);
+                               ts->screenbottom, 320);
 
   ts->SetPen(LIST_HEADER_X, LIST_HEADER_Y);
   ts->PrintString(header_title.c_str());
@@ -239,9 +239,9 @@ void PagedListMenu::Draw() {
 #ifdef DSLIBRIS_DEBUG
   static int s_list_draw_end_budget = 24;
   if (s_list_draw_end_budget > 0) {
-    const u16 after0 = ts->screenright[0];
+    const u16 after0 = ts->screenbottom[0];
     const u16 after1 =
-        ts->screenright[(size_t)10 * (size_t)ts->display.height + 10];
+        ts->screenbottom[(size_t)10 * (size_t)ts->display.height + 10];
     DBG_LOGF(status_reporter,
              "LIST draw end title=%s dirty=%d page=%u sel=%u after0=%04x after1=%04x",
              header_title.c_str(), dirty ? 1 : 0, (unsigned)GetCurrentPage(),

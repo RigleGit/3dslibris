@@ -120,7 +120,7 @@ static void TestDrawPrintsVisibleWindowAndFooter() {
   Text ts;
   ts.capture_rendered_text = true;
   u16 buf[1];
-  ts.screenright = buf;
+  ts.screenbottom = buf;
   std::vector<std::string> lines;
   for (int i = 0; i < 14; ++i)
     lines.push_back("line" + std::to_string(i));
@@ -190,7 +190,7 @@ static void TestDrawClampsWideBoxToScreen() {
   ts.capture_rendered_text = true;
   ts.string_advance_per_byte = 6;
   u16 buf[1];
-  ts.screenright = buf;
+  ts.screenbottom = buf;
   std::vector<std::string> lines;
   lines.push_back(std::string(120, 'W')); // 720 px, unbreakable
   Scroll s;

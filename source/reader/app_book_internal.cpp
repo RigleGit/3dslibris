@@ -230,9 +230,9 @@ void DrawOpeningSplashImpl(App *app, unsigned spine_done, unsigned spine_total,
     // The top artwork is static during an open; callers skip its costly
     // rescale between label changes.
     if (draw_top)
-      app->ts->PrintSplash(app->ts->screenleft);
+      app->ts->PrintSplash(app->ts->screentop);
 
-    app->ts->SetScreen(app->ts->screenright);
+    app->ts->SetScreen(app->ts->screenbottom);
     app->ts->ClearScreen();
     app->DrawBottomGradientBackground();
     const int line_width =

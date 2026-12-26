@@ -119,13 +119,13 @@ void Print(const std::string &folder, const std::string &name,
   const size_t bytes = (size_t)text.BufferStride() * text.BufferStride() * 2;
   for (int i = 0; i < book.GetPageCount(); ++i) {
     Page *page = book.GetPage(i);
-    memset(text.screenleft, 0xff, bytes);
-    memset(text.screenright, 0xff, bytes);
+    memset(text.screentop, 0xff, bytes);
+    memset(text.screenbottom, 0xff, bytes);
     text.SetPixelSize((u8)c.size);
     page->Draw(&text);
     printf("%s page=%d tokens=%016llx first=%016llx second=%016llx\n", label,
            i, Hash(page->GetBuffer(), (size_t)page->GetLength() * 4),
-           Hash(text.screenleft, bytes), Hash(text.screenright, bytes));
+           Hash(text.screentop, bytes), Hash(text.screenbottom, bytes));
   }
 }
 

@@ -115,7 +115,7 @@ void DrawCbzLoadFailure(Book *book, Text *ts, int page_index,
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->margin.bottom = 0;
 
-  ts->SetScreen(ts->screenleft);
+  ts->SetScreen(ts->screentop);
   ts->ClearScreen();
   ts->SetPen(14, 28);
   ts->PrintString(djvu ? "DjVu page unavailable" : "CBZ page unavailable");
@@ -124,11 +124,11 @@ void DrawCbzLoadFailure(Book *book, Text *ts, int page_index,
   snprintf(page_msg, sizeof(page_msg), "page %d", page_index + 1);
   ts->PrintString(page_msg);
 
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   if (!book->DrawBottomGradientBackground())
     ts->ClearScreen();
   else
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
   ts->SetPen(12, 28);
   ts->PrintString("image decode failed");
   ts->SetPen(12, 48);
@@ -495,17 +495,17 @@ void Book::DrawCurrentCbzView(Text *ts) {
     }
   }
   if (!gpu_drawn) {
-    ts->SetScreen(ts->screenleft);
+    ts->SetScreen(ts->screentop);
     ts->ClearScreen();
     if (use_source) {
       const CbzBitmap &source = cbz_state->current_source.bitmap;
-      BlitCbzViewport(ts, ts->screenleft, cbz_state->target_top_height,
+      BlitCbzViewport(ts, ts->screentop, cbz_state->target_top_height,
                       cbz_state->target_top_width, cbz_state->target_top_height,
                       source.pixels, source.width, source.height, viewport,
                       high_quality_viewport);
     } else {
       const Book::CbzState::BitmapCache &preview = cbz_state->current_preview;
-      BlitCbzViewport(ts, ts->screenleft, cbz_state->target_top_height,
+      BlitCbzViewport(ts, ts->screentop, cbz_state->target_top_height,
                       cbz_state->target_top_width, cbz_state->target_top_height,
                       preview.pixels, preview.bitmap_width,
                       preview.bitmap_height, viewport, high_quality_viewport);

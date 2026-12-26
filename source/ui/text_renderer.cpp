@@ -255,7 +255,7 @@ void TextRenderer::PrintChar(u32 ucs, FT_Face face) {
     }
 #ifdef DSLIBRIS_DEBUG
     const int pen_x_before = (int)pen.x;
-    const bool on_left_screen = (parent->screen == parent->screenleft);
+    const bool on_left_screen = (parent->screen == parent->screentop);
     int clipped_right_pixels = 0;
     int layout_overflow_pixels = 0;
     if (parent->reporter_ && g_text_margin_diag_budget > 0 &&
@@ -493,7 +493,7 @@ void TextRenderer::PrintSplash(u16 *screen) {
 
   SetScreen(screen);
   ClearScreen();
-  if (screen == parent->screenleft) {
+  if (screen == parent->screentop) {
     bool dark = (colorMode == 1 || colorMode == 4 || colorMode == 5);
     if (EnsureSplashLoaded(dark)) {
       u16 *pixels = dark ? splash_dark_pixels : splash_light_pixels;

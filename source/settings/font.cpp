@@ -513,8 +513,8 @@ void FontMenu::draw() {
 #ifdef DSLIBRIS_DEBUG
   static int s_font_draw_budget = 24;
   if (s_font_draw_budget > 0) {
-    const u16 before0 = ts->screenright[0];
-    const u16 before1 = ts->screenright[(size_t)10 * (size_t)ts->display.height + 10];
+    const u16 before0 = ts->screenbottom[0];
+    const u16 before1 = ts->screenbottom[(size_t)10 * (size_t)ts->display.height + 10];
     DBG_LOGF(status_reporter,
              "FONT draw begin view=%d target=%u sel=%u page=%u dirty=%d app=%p before0=%04x before1=%04x",
              (int)viewState, (unsigned)targetSelected, (unsigned)selected,
@@ -523,10 +523,10 @@ void FontMenu::draw() {
     s_font_draw_budget--;
   }
 #endif
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->ClearScreen();
   gradient_utils::DrawToScreen(ts, color_mode ? (int)*color_mode : 0,
-                               ts->screenright, 320);
+                               ts->screenbottom, 320);
 
   if (viewState == VIEW_TARGETS) {
     LayoutTargetFooterButtons(buttonprefs);
@@ -550,9 +550,9 @@ void FontMenu::draw() {
 #ifdef DSLIBRIS_DEBUG
     static int s_font_draw_end_budget = 24;
     if (s_font_draw_end_budget > 0) {
-      const u16 after0 = ts->screenright[0];
+      const u16 after0 = ts->screenbottom[0];
       const u16 after1 =
-          ts->screenright[(size_t)10 * (size_t)ts->display.height + 10];
+          ts->screenbottom[(size_t)10 * (size_t)ts->display.height + 10];
       DBG_LOGF(status_reporter,
                "FONT draw end view=targets dirty=%d after0=%04x after1=%04x",
                dirty ? 1 : 0, (unsigned)after0, (unsigned)after1);
@@ -587,9 +587,9 @@ void FontMenu::draw() {
 #ifdef DSLIBRIS_DEBUG
   static int s_font_draw_end_budget2 = 24;
   if (s_font_draw_end_budget2 > 0) {
-    const u16 after0 = ts->screenright[0];
+    const u16 after0 = ts->screenbottom[0];
     const u16 after1 =
-        ts->screenright[(size_t)10 * (size_t)ts->display.height + 10];
+        ts->screenbottom[(size_t)10 * (size_t)ts->display.height + 10];
     DBG_LOGF(status_reporter, "FONT draw end view=files dirty=%d after0=%04x after1=%04x",
              dirty ? 1 : 0, (unsigned)after0, (unsigned)after1);
     s_font_draw_end_budget2--;

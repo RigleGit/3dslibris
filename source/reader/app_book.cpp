@@ -455,13 +455,13 @@ bool ReaderController::PumpPageCache(const FrameInput &input) {
   if (result > 0) {
     if (mode == AppMode::Book && !cache_page_loading_ &&
         input.timestamp_ms - cache_page_started_ms_ >= 150) {
-      app_.ts->SetScreen(app_.ts->screenright);
+      app_.ts->SetScreen(app_.ts->screenbottom);
       const int style = app_.ts->GetStyle();
       app_.ts->SetStyle(TEXT_STYLE_BROWSER);
       app_.ts->SetPen(5, app_.ts->LogicalHeight() - 6);
       app_.ts->PrintString("loading page...");
       app_.ts->SetStyle(style);
-      app_.ts->MarkScreenDirty(app_.ts->screenright);
+      app_.ts->MarkScreenDirty(app_.ts->screenbottom);
       cache_page_loading_ = true;
     }
     return mode == AppMode::Book;

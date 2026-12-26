@@ -1662,8 +1662,8 @@ ColorDrawResult DrawColorTokens(int color_mode, u16 page_bg565, u16 ink565,
   TestCtx tc;
   tc.text.capture_rendered_text = true;
   std::vector<u16> left(400 * 400), right(400 * 400);
-  tc.text.screenleft = left.data();
-  tc.text.screenright = right.data();
+  tc.text.screentop = left.data();
+  tc.text.screenbottom = right.data();
   tc.text.SetPixelSize(16);
   tc.text.SetColorMode(color_mode);
   tc.text.bgcolor.r = (u8)(((page_bg565 >> 11) & 0x1F) << 3);
@@ -1918,8 +1918,8 @@ void TestScriptSpanWithFontSizeRestoresBaseSize() {
     TestCtx tc;
     tc.text.capture_rendered_text = true;
     std::vector<u16> left(400 * 400), right(400 * 400);
-    tc.text.screenleft = left.data();
-    tc.text.screenright = right.data();
+    tc.text.screentop = left.data();
+    tc.text.screenbottom = right.data();
     tc.text.SetPixelSize(16);
     Book book(tc.ctx);
     Page page(&book);
@@ -1974,8 +1974,8 @@ void TestJustifiedLineWithLargeSlackReachesRightEdge() {
   TestCtx tc;
   tc.text.capture_rendered_text = true;
   std::vector<u16> left(400 * 400), right(400 * 400);
-  tc.text.screenleft = left.data();
-  tc.text.screenright = right.data();
+  tc.text.screentop = left.data();
+  tc.text.screenbottom = right.data();
   tc.text.SetPixelSize(14);
   Book book(tc.ctx);
   Page page(&book);
@@ -2007,8 +2007,8 @@ void TestCompleteJustifiedParagraphBalancesWordGaps() {
     tc.text.SetPixelSize(14);
     tc.text.capture_rendered_text = true;
     std::vector<u16> left(400 * 400), right(400 * 400);
-    tc.text.screenleft = left.data();
-    tc.text.screenright = right.data();
+    tc.text.screentop = left.data();
+    tc.text.screenbottom = right.data();
     Book book(tc.ctx);
     parsedata_t p = MakeParseData(tc, book);
     p.coalesce_text_segments = coalesce;
@@ -2055,8 +2055,8 @@ void TestScriptTokensStayBalanced() {
   TestCtx tc;
   tc.text.capture_rendered_text = true;
   std::vector<u16> left(400 * 400), right(400 * 400);
-  tc.text.screenleft = left.data();
-  tc.text.screenright = right.data();
+  tc.text.screentop = left.data();
+  tc.text.screenbottom = right.data();
   tc.text.SetPixelSize(16);
   Book book(tc.ctx);
   Page page(&book);
@@ -2322,8 +2322,8 @@ struct DrawnHtml {
   DrawnHtml() : left(0), right(0), pages(0) {
     tc.paragraph_spacing = 0;
     tc.text.capture_rendered_text = true;
-    tc.text.screenleft = &left;
-    tc.text.screenright = &right;
+    tc.text.screentop = &left;
+    tc.text.screenbottom = &right;
   }
   void Run(const char *css, const std::string &body) {
     Book book(tc.ctx);
@@ -2337,7 +2337,7 @@ struct DrawnHtml {
                xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p)).ok);
     pages = book.GetPageCount();
     for (int i = 0; i < pages; i++) {
-      tc.text.screen = tc.text.screenleft;
+      tc.text.screen = tc.text.screentop;
       book.GetPage(i)->Draw(&tc.text);
     }
   }

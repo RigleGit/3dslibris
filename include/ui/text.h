@@ -52,17 +52,17 @@ public:
   bool usefgcolor;
   bool usebgcolor;
   //! Pointers to screens and which one is current.
-  u16 *screen, *screenleft, *screenright;
+  u16 *screen, *screentop, *screenbottom;
   //! Offscreen buffer. Only used when OFFSCREEN defined.
   u16 *offscreen;
-  std::vector<u8> screenleft_fb_cache;
-  std::vector<u8> screenright_fb_cache;
-  u64 screenleft_cache_generation;
-  u64 screenright_cache_generation;
-  framebuffer_blit_utils::PhysicalFramebufferSyncState screenleft_hw_sync;
-  framebuffer_blit_utils::PhysicalFramebufferSyncState screenright_hw_sync;
-  framebuffer_blit_utils::DirtyRect screenleft_dirty_rect;
-  framebuffer_blit_utils::DirtyRect screenright_dirty_rect;
+  std::vector<u8> screentop_fb_cache;
+  std::vector<u8> screenbottom_fb_cache;
+  u64 screentop_cache_generation;
+  u64 screenbottom_cache_generation;
+  framebuffer_blit_utils::PhysicalFramebufferSyncState screentop_hw_sync;
+  framebuffer_blit_utils::PhysicalFramebufferSyncState screenbottom_hw_sync;
+  framebuffer_blit_utils::DirtyRect screentop_dirty_rect;
+  framebuffer_blit_utils::DirtyRect screenbottom_dirty_rect;
   struct {
     int left, right, top, bottom;
   } margin;
@@ -71,10 +71,10 @@ public:
   } display;
   int linespacing;
   bool linebegan, bold, italic;
-  bool screenleft_dirty, screenright_dirty;
+  bool screentop_dirty, screenbottom_dirty;
   //! True while a screen's cache holds the full conversion of its surface
   //! installed by InstallPreconvertedScreen; cleared by the blit.
-  bool screenleft_preconverted, screenright_preconverted;
+  bool screentop_preconverted, screenbottom_preconverted;
 
   Text();
   ~Text();
@@ -83,9 +83,9 @@ public:
 
   //! Row stride of the square software buffers; orientation-independent.
   int BufferStride() const { return text_screen_geometry::kBufferStridePx; }
-  text_screen_geometry::ScreenGeometry GeometryFor(bool is_left_buffer) const;
-  int LogicalWidthFor(bool is_left_buffer) const;
-  int LogicalHeightFor(bool is_left_buffer) const;
+  text_screen_geometry::ScreenGeometry GeometryFor(bool is_top_buffer) const;
+  int LogicalWidthFor(bool is_top_buffer) const;
+  int LogicalHeightFor(bool is_top_buffer) const;
   //! Logical dimensions of the current target screen.
   int LogicalWidth() const;
   int LogicalHeight() const;
@@ -176,11 +176,11 @@ public:
   // Idle pre-conversion of a logical surface to the physical layout, exactly
   // as a full-rect blit would convert it. False when this screen's layout
   // (wide top, no framebuffer) is not eligible.
-  bool PreconvertScreen(bool is_left, const u16 *src, std::vector<u8> &out,
+  bool PreconvertScreen(bool is_top, const u16 *src, std::vector<u8> &out,
                         framebuffer_blit_utils::PreconvertedKey *key);
   // Swaps `converted` in as the screen's cache after its surface was replaced
   // by the pixels it was converted from. `converted` then holds the old cache.
-  bool InstallPreconvertedScreen(bool is_left, std::vector<u8> &converted,
+  bool InstallPreconvertedScreen(bool is_top, std::vector<u8> &converted,
                                  const framebuffer_blit_utils::PreconvertedKey &key);
 
   void PrintChar(u32 ucs);
@@ -235,5 +235,5 @@ private:
 // Logical height of the given screen buffer for the active orientation
 // (portrait: 400 top / 320 bottom; landscape: 240 both).
 inline int ScreenHeightPx(const u16 *screen, const Text *ts) {
-  return ts->LogicalHeightFor(screen == ts->screenleft);
+  return ts->LogicalHeightFor(screen == ts->screentop);
 }

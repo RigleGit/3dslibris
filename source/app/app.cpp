@@ -388,13 +388,13 @@ touchPosition App::MapTouch(const FrameInput &input) const
 
 void App::DrawBottomGradientBackground()
 {
-  gradient_utils::DrawToScreen(ts.get(), colorMode, ts->screenright,
+  gradient_utils::DrawToScreen(ts.get(), colorMode, ts->screenbottom,
                                ts->LogicalHeightFor(false));
 }
 
 void App::DrawTopGradientBackground()
 {
-  gradient_utils::DrawToScreen(ts.get(), colorMode, ts->screenleft,
+  gradient_utils::DrawToScreen(ts.get(), colorMode, ts->screentop,
                                ts->LogicalHeightFor(true));
 }
 
@@ -489,9 +489,9 @@ void App::InitScreens()
   gfxSetScreenFormat(GFX_BOTTOM, GSP_BGR8_OES);
 
   // Clear our software buffers.
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->ClearScreen();
-  ts->SetScreen(ts->screenleft);
+  ts->SetScreen(ts->screentop);
   ts->ClearScreen();
 }
 

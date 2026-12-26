@@ -33,11 +33,11 @@ Text::Text() : reporter_(nullptr), wide_top_pixels_(nullptr), wide_top_fb_cache_
   display.width = PAGE_WIDTH;
 
   int bufsize = PAGE_HEIGHT * PAGE_HEIGHT;
-  screenleft = new u16[bufsize];
-  screenright = new u16[bufsize];
+  screentop = new u16[bufsize];
+  screenbottom = new u16[bufsize];
   offscreen = new u16[bufsize];
-  memset(screenleft, 0xFF, bufsize * sizeof(u16));
-  memset(screenright, 0xFF, bufsize * sizeof(u16));
+  memset(screentop, 0xFF, bufsize * sizeof(u16));
+  memset(screenbottom, 0xFF, bufsize * sizeof(u16));
   memset(offscreen, 0xFF, bufsize * sizeof(u16));
 
   margin.left = MARGINLEFT;
@@ -56,17 +56,17 @@ Text::Text() : reporter_(nullptr), wide_top_pixels_(nullptr), wide_top_fb_cache_
   bold = false;
   italic = false;
   pixelsize = PIXELSIZE;
-  screen = screenleft;
-  screenleft_dirty = true;
-  screenright_dirty = true;
-  screenleft_preconverted = false;
-  screenright_preconverted = false;
-  screenleft_cache_generation = 1;
-  screenright_cache_generation = 1;
-  screenleft_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
+  screen = screentop;
+  screentop_dirty = true;
+  screenbottom_dirty = true;
+  screentop_preconverted = false;
+  screenbottom_preconverted = false;
+  screentop_cache_generation = 1;
+  screenbottom_cache_generation = 1;
+  screentop_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
       0, 0, display.width,
       framebuffer_blit_utils::LogicalTextScreenHeight(true));
-  screenright_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
+  screenbottom_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
       0, 0, display.width,
       framebuffer_blit_utils::LogicalTextScreenHeight(false));
 
@@ -83,8 +83,8 @@ Text::~Text() {
   delete tr;
   delete fm;
   delete[] offscreen;
-  delete[] screenleft;
-  delete[] screenright;
+  delete[] screentop;
+  delete[] screenbottom;
 }
 
 int Text::Init() { return fm->Init(); }
@@ -197,25 +197,25 @@ void Text::SetOrientation(u8 orientation) {
 u8 Text::GetOrientation() const { return tr->GetOrientation(); }
 
 text_screen_geometry::ScreenGeometry Text::GeometryFor(
-    bool is_left_buffer) const {
+    bool is_top_buffer) const {
   return text_screen_geometry::ResolveTextScreenGeometry(GetOrientation(),
-                                                         is_left_buffer);
+                                                         is_top_buffer);
 }
 
-int Text::LogicalWidthFor(bool is_left_buffer) const {
-  return GeometryFor(is_left_buffer).width;
+int Text::LogicalWidthFor(bool is_top_buffer) const {
+  return GeometryFor(is_top_buffer).width;
 }
 
-int Text::LogicalHeightFor(bool is_left_buffer) const {
-  return GeometryFor(is_left_buffer).height;
+int Text::LogicalHeightFor(bool is_top_buffer) const {
+  return GeometryFor(is_top_buffer).height;
 }
 
 int Text::LogicalWidth() const {
-  return LogicalWidthFor(screen == screenleft);
+  return LogicalWidthFor(screen == screentop);
 }
 
 int Text::LogicalHeight() const {
-  return LogicalHeightFor(screen == screenleft);
+  return LogicalHeightFor(screen == screentop);
 }
 
 void Text::SetPen(u16 x, u16 y) { tr->SetPen(x, y); }
@@ -295,14 +295,14 @@ void Text::ClearScreen(u16 *s, u8 r, u8 g, u8 b) { tr->ClearScreen(s, r, g, b); 
 void Text::CopyScreen(u16 *src, u16 *dst) { tr->CopyScreen(src, dst); }
 
 bool Text::BlitToFramebuffer() { return tr->BlitToFramebuffer(); }
-bool Text::PreconvertScreen(bool is_left, const u16 *src, std::vector<u8> &out,
+bool Text::PreconvertScreen(bool is_top, const u16 *src, std::vector<u8> &out,
                             framebuffer_blit_utils::PreconvertedKey *key) {
-  return tr->PreconvertScreen(is_left, src, out, key);
+  return tr->PreconvertScreen(is_top, src, out, key);
 }
 bool Text::InstallPreconvertedScreen(
-    bool is_left, std::vector<u8> &converted,
+    bool is_top, std::vector<u8> &converted,
     const framebuffer_blit_utils::PreconvertedKey &key) {
-  return tr->InstallPreconvertedScreen(is_left, converted, key);
+  return tr->InstallPreconvertedScreen(is_top, converted, key);
 }
 
 void Text::PrintChar(u32 ucs) { tr->PrintChar(ucs); }

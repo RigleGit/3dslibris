@@ -28,18 +28,18 @@
 namespace page_prerender {
 namespace {
 
-enum Role { kRoleLeft, kRoleRight, kRoleOther };
+enum Role { kRoleTop, kRoleBottom, kRoleOther };
 
 // Idle conversion of a spare surface to the physical framebuffer layout.
 enum PhysState { kPhysNone, kPhysPending, kPhysReady, kPhysFailed };
 
 struct State {
-  u16 *buf_left = nullptr;
-  u16 *buf_right = nullptr;
+  u16 *buf_top = nullptr;
+  u16 *buf_bottom = nullptr;
   bool valid = false;
   Key key;
   // Text state the normal draw leaves behind (restored on use).
-  Role end_screen = kRoleLeft;
+  Role end_screen = kRoleTop;
   u16 end_pen_x = 0, end_pen_y = 0;
   bool end_linebegan = false, end_bold = false, end_italic = false;
   // Converted caches of the two spare surfaces (0 = top/left, 1 = bottom/
@@ -99,10 +99,10 @@ Key MakeKey(Book *book, Text *ts, int page_index) {
   return k;
 }
 
-Role RoleOf(const Text *ts, const u16 *s, const u16 *real_l, const u16 *real_r) {
+Role RoleOf(const Text *ts, const u16 *s, const u16 *real_top, const u16 *real_bottom) {
   (void)ts;
-  if (s == real_l) return kRoleLeft;
-  if (s == real_r) return kRoleRight;
+  if (s == real_top) return kRoleTop;
+  if (s == real_bottom) return kRoleBottom;
   return kRoleOther;
 }
 
@@ -159,9 +159,9 @@ void Invalidate() {
 
 void Release() {
   Invalidate();
-  free(g.buf_left);
-  free(g.buf_right);
-  g.buf_left = g.buf_right = nullptr;
+  free(g.buf_top);
+  free(g.buf_bottom);
+  g.buf_top = g.buf_bottom = nullptr;
   std::vector<u8>().swap(g.phys[0]);
   std::vector<u8>().swap(g.phys[1]);
 }
@@ -184,21 +184,21 @@ bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
     DBG_LOGF(reporter, "PRERENDER page=%d skipped (not renderable)", target);
     return false;
   }
-  if (!g.buf_left) {
-    g.buf_left = (u16 *)malloc(SurfacePixels() * sizeof(u16));
-    g.buf_right = (u16 *)malloc(SurfacePixels() * sizeof(u16));
-    if (!g.buf_left || !g.buf_right) {
+  if (!g.buf_top) {
+    g.buf_top = (u16 *)malloc(SurfacePixels() * sizeof(u16));
+    g.buf_bottom = (u16 *)malloc(SurfacePixels() * sizeof(u16));
+    if (!g.buf_top || !g.buf_bottom) {
       Release();
       return false;
     }
   }
 
   // Everything the redirected draw can touch, saved to be restored exactly.
-  u16 *const real_l = ts->screenleft, *const real_r = ts->screenright;
+  u16 *const real_top = ts->screentop, *const real_bottom = ts->screenbottom;
   u16 *const real_screen = ts->screen;
-  const bool dl = ts->screenleft_dirty, dr = ts->screenright_dirty;
-  const framebuffer_blit_utils::DirtyRect rl = ts->screenleft_dirty_rect;
-  const framebuffer_blit_utils::DirtyRect rr = ts->screenright_dirty_rect;
+  const bool dl = ts->screentop_dirty, dr = ts->screenbottom_dirty;
+  const framebuffer_blit_utils::DirtyRect rl = ts->screentop_dirty_rect;
+  const framebuffer_blit_utils::DirtyRect rr = ts->screenbottom_dirty_rect;
   const bool linebegan = ts->linebegan, bold = ts->bold, italic = ts->italic;
   u16 pen_x, pen_y;
   ts->GetPen(pen_x, pen_y);
@@ -209,24 +209,24 @@ bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
   perf_turn::Counters saved_counters = perf_turn::C();
 #endif
   const uint64_t begin = osGetTime();
-  ts->screenleft = g.buf_left;
-  ts->screenright = g.buf_right;
-  ts->screen = g.buf_left;
+  ts->screentop = g.buf_top;
+  ts->screenbottom = g.buf_bottom;
+  ts->screen = g.buf_top;
   page->Draw(ts, nullptr, target);
-  const Role end_role = RoleOf(ts, ts->screen, g.buf_left, g.buf_right);
+  const Role end_role = RoleOf(ts, ts->screen, g.buf_top, g.buf_bottom);
   g.end_screen = end_role;
   ts->GetPen(g.end_pen_x, g.end_pen_y);
   g.end_linebegan = ts->linebegan;
   g.end_bold = ts->bold;
   g.end_italic = ts->italic;
 
-  ts->screenleft = real_l;
-  ts->screenright = real_r;
+  ts->screentop = real_top;
+  ts->screenbottom = real_bottom;
   ts->screen = real_screen;
-  ts->screenleft_dirty = dl;
-  ts->screenright_dirty = dr;
-  ts->screenleft_dirty_rect = rl;
-  ts->screenright_dirty_rect = rr;
+  ts->screentop_dirty = dl;
+  ts->screenbottom_dirty = dr;
+  ts->screentop_dirty_rect = rl;
+  ts->screenbottom_dirty_rect = rr;
   ts->linebegan = linebegan;
   ts->bold = bold;
   ts->italic = italic;
@@ -247,7 +247,7 @@ bool Render(IStatusReporter *reporter, Book *book, Text *ts, int target) {
 }
 
 void ConvertStep(IStatusReporter *reporter, Text *ts) {
-  if (!g.valid || !ts || !g.buf_left || !g.buf_right)
+  if (!g.valid || !ts || !g.buf_top || !g.buf_bottom)
     return;
   // Runs on every idle frame: Render already checked the free memory, and the
   // probe below covers the allocation.
@@ -265,7 +265,7 @@ void ConvertStep(IStatusReporter *reporter, Text *ts) {
     }
     const uint64_t begin = osGetTime();
     (void)begin; // only read by the debug log
-    const bool ok = ts->PreconvertScreen(left, left ? g.buf_left : g.buf_right,
+    const bool ok = ts->PreconvertScreen(left, left ? g.buf_top : g.buf_bottom,
                                          g.phys[i], &g.phys_key[i]);
     g.phys_state[i] = ok ? kPhysReady : kPhysFailed;
     DBG_LOGF(reporter, "PRERENDER convert screen=%c ok=%d ms=%llu",
@@ -295,7 +295,7 @@ bool TryUse(Book *book, Text *ts) {
     return false;
   }
   Page *page = book->GetPage(pos);
-  if (!page || !g.buf_left || !g.buf_right)
+  if (!page || !g.buf_top || !g.buf_bottom)
     return false;
 #ifdef PRERENDER_VERIFY
   g.verify_pending = true;
@@ -305,9 +305,9 @@ bool TryUse(Book *book, Text *ts) {
   PERF_TURN_COUNT(draws);
   PERF_TURN_SCOPE(kDraw);
   const int stride = ts->BufferStride();
-  CopyLogical(g.buf_left, ts->screenleft, ts->LogicalWidthFor(true),
+  CopyLogical(g.buf_top, ts->screentop, ts->LogicalWidthFor(true),
               ts->LogicalHeightFor(true), stride);
-  CopyLogical(g.buf_right, ts->screenright, ts->LogicalWidthFor(false),
+  CopyLogical(g.buf_bottom, ts->screenbottom, ts->LogicalWidthFor(false),
               ts->LogicalHeightFor(false), stride);
   // Same dirty marking BeginDrawing performs for a normal page draw. A screen
   // whose spare surface was already converted takes that conversion as its
@@ -320,11 +320,11 @@ bool TryUse(Book *book, Text *ts) {
       g.phys_state[1] == kPhysReady &&
       ts->InstallPreconvertedScreen(false, g.phys[1], g.phys_key[1]);
   if (!pre_left)
-    ts->MarkScreenDirty(ts->screenleft);
+    ts->MarkScreenDirty(ts->screentop);
   if (!pre_right)
-    ts->MarkScreenDirty(ts->screenright);
-  ts->screen = g.end_screen == kRoleLeft    ? ts->screenleft
-               : g.end_screen == kRoleRight ? ts->screenright
+    ts->MarkScreenDirty(ts->screenbottom);
+  ts->screen = g.end_screen == kRoleTop    ? ts->screentop
+               : g.end_screen == kRoleBottom ? ts->screenbottom
                                             : ts->screen;
   ts->linebegan = g.end_linebegan;
   ts->bold = g.end_bold;
@@ -345,10 +345,10 @@ void AfterNormalDraw(Book *book, Text *ts) {
   g.verify_pending = false;
   const int stride = ts->BufferStride();
   int lx = -1, ly = -1, rx = -1, ry = -1;
-  const unsigned dl = CompareLogical(g.buf_left, ts->screenleft,
+  const unsigned dl = CompareLogical(g.buf_top, ts->screentop,
                                      ts->LogicalWidthFor(true),
                                      ts->LogicalHeightFor(true), stride, &lx, &ly);
-  const unsigned dr = CompareLogical(g.buf_right, ts->screenright,
+  const unsigned dr = CompareLogical(g.buf_bottom, ts->screenbottom,
                                      ts->LogicalWidthFor(false),
                                      ts->LogicalHeightFor(false), stride, &rx, &ry);
   Page *page = book->GetPage(book->GetPosition());
@@ -359,8 +359,8 @@ void AfterNormalDraw(Book *book, Text *ts) {
   const bool state_ok = ts->linebegan == g.end_linebegan &&
                         ts->bold == g.end_bold && ts->italic == g.end_italic &&
                         px == g.end_pen_x && py == g.end_pen_y &&
-                        RoleOf(ts, ts->screen, ts->screenleft,
-                               ts->screenright) == g.end_screen;
+                        RoleOf(ts, ts->screen, ts->screentop,
+                               ts->screenbottom) == g.end_screen;
   if (dl == 0 && dr == 0 && sel_ok && state_ok)
     DBG_LOGF(ts->GetReporter(), "PRERENDER verify ok pos=%d",
              book->GetPosition());
@@ -376,7 +376,7 @@ void AfterNormalDraw(Book *book, Text *ts) {
     std::vector<u8> expected;
     framebuffer_blit_utils::PreconvertedKey ek;
     const bool ok = ts->PreconvertScreen(
-        i == 0, i == 0 ? ts->screenleft : ts->screenright, expected, &ek);
+        i == 0, i == 0 ? ts->screentop : ts->screenbottom, expected, &ek);
     const bool same = ok && expected == g.phys[i] &&
                       framebuffer_blit_utils::SamePreconvertedKey(ek, g.phys_key[i]);
     DBG_LOGF(ts->GetReporter(), "PRERENDER verify phys screen=%c %s",

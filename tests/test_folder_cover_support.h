@@ -48,7 +48,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 extern u64 test_now, test_free_bytes;
 inline u64 osGetTime() { return test_now; }
 namespace heap_budget { inline u64 FreeBytes() { return test_free_bytes; } }
-struct Text { void *screenright=nullptr; void MarkScreenDirty(void *) {} };
+struct Text { void *screenbottom=nullptr; void MarkScreenDirty(void *) {} };
 struct Prefs {
   bool disable_ebook_images=false;
   BrowserViewMode browser_view_mode=BROWSER_VIEW_GALLERY;

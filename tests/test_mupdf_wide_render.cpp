@@ -180,12 +180,12 @@ static void TestNormalLandscapePageRetainsVisibleDetail(const char *path) {
   assert(!text.IsWideTopScreenActive());
   assert(EnsureCurrentMuPdfInteractiveTile(&state, 0));
   const auto viewport = ComputeCurrentMuPdfViewport(&state);
-  assert(BlitBitmapCacheViewport(&text, text.screenleft, 400, 240, 400,
+  assert(BlitBitmapCacheViewport(&text, text.screentop, 400, 240, 400,
                                 state.current_interactive_tile, viewport, true));
   int transitions = 0;
   bool previous = false;
   for (int y = 0; y < 400; ++y) {
-    const bool dark = ((text.screenleft[y * text.BufferStride() + 120] >> 11) & 31) < 16;
+    const bool dark = ((text.screentop[y * text.BufferStride() + 120] >> 11) & 31) < 16;
     if (y && dark != previous) ++transitions;
     previous = dark;
   }
@@ -203,7 +203,7 @@ static void TestInitialPageFitKeepsMarginsAndSquare(const char *path) {
   for (bool wide : {false, true}) {
     Text text;
     text.SetOrientation(0);
-    text.SetScreen(text.screenleft);
+    text.SetScreen(text.screentop);
     text.FillRect(0, 0, 240, 400, 0x07E0);
     assert(text.SetTopScreenWideMode(wide));
     Book::MuPdfState state;
@@ -217,13 +217,13 @@ static void TestInitialPageFitKeepsMarginsAndSquare(const char *path) {
     assert(viewport.left == 0 && viewport.top == 0);
     assert(viewport.width == 1 && viewport.height == 1);
     assert(EnsureCurrentMuPdfInteractiveTile(&state, 0));
-    assert(BlitBitmapCacheViewport(&text, text.screenleft, 400, 240, 144,
+    assert(BlitBitmapCacheViewport(&text, text.screentop, 400, 240, 144,
                                   state.current_interactive_tile, viewport,
                                   true, 0, 128));
     int x0=240, x1=-1, y0=400, y1=-1;
     for (int y=0; y<400; ++y) {
       for (int x=0; x<240; ++x) {
-        const u16 pixel=text.screenleft[y*text.BufferStride()+x];
+        const u16 pixel=text.screentop[y*text.BufferStride()+x];
         if (y<128 || y>=272) assert(pixel == 0x07E0);
         if (pixel == 0xF800) {
           x0=std::min(x0,x); x1=std::max(x1,x);
@@ -344,11 +344,11 @@ static void TestPanReusesBoundedRaster(const char *path) {
       Text text;
       text.SetOrientation(0);
       const auto viewport = ComputeCurrentMuPdfViewport(&state);
-      assert(BlitBitmapCacheViewport(&text,text.screenleft,400,240,400,
+      assert(BlitBitmapCacheViewport(&text,text.screentop,400,240,400,
           state.current_interactive_tile,viewport,true));
       int x0=240,x1=-1,y0=400,y1=-1;
       for (int y=0; y<400; ++y) for (int x=0; x<240; ++x) {
-        if (text.screenleft[y*text.BufferStride()+x]==0xF800) {
+        if (text.screentop[y*text.BufferStride()+x]==0xF800) {
           x0=std::min(x0,x); x1=std::max(x1,x);
           y0=std::min(y0,y); y1=std::max(y1,y);
         }
@@ -482,11 +482,11 @@ static void TestNew3dsHighZoomPanRetainsSharpDetail(const char *path) {
       assert(cache.PixelCount()<=4u*1024u*1024u);
       assert(cache.bitmap_width==960 && cache.bitmap_height==(wide?2880:1440));
       const auto viewport=ComputeCurrentMuPdfViewport(&state);
-      assert(BlitBitmapCacheViewport(&text,text.screenleft,400,240,400,
+      assert(BlitBitmapCacheViewport(&text,text.screentop,400,240,400,
                                      cache,viewport,true));
       int transitions=0; bool previous=false;
       for(int y=0;y<400;++y) {
-        const bool dark=((text.screenleft[y*text.BufferStride()+120]>>11)&31)<16;
+        const bool dark=((text.screentop[y*text.BufferStride()+120]>>11)&31)<16;
         if(y && dark!=previous) ++transitions;
         previous=dark;
       }

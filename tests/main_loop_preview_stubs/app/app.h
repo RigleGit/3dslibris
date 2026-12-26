@@ -44,7 +44,7 @@ public:
   void UpdateStatus() {
     if (GetMode() != AppMode::Book && GetMode() != AppMode::Opening) return;
     if (!status_dirty_) return;
-    ts->SetScreen(ts->screenright);
+    ts->SetScreen(ts->screenbottom);
     // Representative clock/page HUD write outside the preview: it dirties the
     // same logical bottom screen and must remain visible after presentation.
     ts->FillRect(52, 52, 60, 60, kHudPixel);

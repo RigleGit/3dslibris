@@ -55,7 +55,7 @@ struct Book {
   void ClearBrowserDisplayNameCache() {}
   void SetBrowserFolderEntry(const std::string &, const std::string &, const std::string &);
 };
-struct Text { int screenright = 0; void MarkScreenDirty(int) {} };
+struct Text { int screenbottom = 0; void MarkScreenDirty(int) {} };
 struct Prefs { BrowserViewMode browser_view_mode = BROWSER_VIEW_GALLERY; };
 struct ChapterMenu { void Init() {} void SetDirty(bool) {} };
 struct App : IStatusReporter {

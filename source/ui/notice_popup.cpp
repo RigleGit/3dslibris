@@ -186,7 +186,7 @@ void Draw(Text *ts, const std::vector<std::string> &lines,
   const int pad_x = 6, pad_y = 4, line_gap = kLineGap;
   if (lines.empty())
     return;
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->SetPixelSize(11);
 

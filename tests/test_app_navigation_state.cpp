@@ -18,7 +18,7 @@ struct Book {
   explicit Book(const std::string &n) : name(n) {}
 };
 struct Text {
-  uint16_t *screenleft = nullptr;
+  uint16_t *screentop = nullptr;
   void SetTopScreenWideMode(bool) {}
   void MarkScreenDirty(uint16_t *) {}
 };

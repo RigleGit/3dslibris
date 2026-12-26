@@ -211,7 +211,7 @@ void LibraryController::DrawLibrarySearch() {
   auto &s=*search_;Text *ts=app_.ts.get();
   const ScopedTextState saved_state(ts, ScopedTextState::LeaveScreen);
   ts->SetStyle(TEXT_STYLE_BROWSER);ts->SetPixelSize(10);ts->SetAutoWrapEnabled(false);ts->margin.bottom=0;
-  ts->SetScreen(ts->screenleft);ts->ClearScreen();
+  ts->SetScreen(ts->screentop);ts->ClearScreen();
   ts->SetPen(6,24);ts->PrintString("library search");
   int y=50;
   y=PrintBlock(ts,s.origin_folder.empty() ? "Library + folders" : s.origin_folder,y);
@@ -235,7 +235,7 @@ void LibraryController::DrawLibrarySearch() {
     y=PrintBlock(ts,"Metadata: EPUB PDF XPS MOBI",y);
     y=PrintBlock(ts,"FB2 CBZ; other formats excluded",y);
   }
-  ts->SetScreen(ts->screenright);ts->ClearScreen();
+  ts->SetScreen(ts->screenbottom);ts->ClearScreen();
   ts->SetPen(6,24);ts->PrintString(s.editor ? "search library" : "search results");
   if(s.editor) {
     const char *fields[]={"file / folder name","title","author"};

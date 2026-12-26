@@ -69,7 +69,7 @@ void BuildMarquee(Text *ts, BrowserGridMarqueeState &marquee, Book *book,
   marquee.bg_strip = new unsigned short[vis_w * sh];
   for (int r = 0; r < sh; r++) {
     memcpy(marquee.bg_strip + r * vis_w,
-           ts->screenright + (glyph_top + r) * stride + x,
+           ts->screenbottom + (glyph_top + r) * stride + x,
            vis_w * sizeof(unsigned short));
   }
   const int bg_pixels = vis_w * sh;
@@ -154,7 +154,7 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
     int btnX = kGridX0 + col * kCellW;
     int btnY = kGridY0 + row * kCellH;
 
-    (*ctx.buttons)[page_idx]->Draw(ctx.ts->screenright,
+    (*ctx.buttons)[page_idx]->Draw(ctx.ts->screenbottom,
                             (*ctx.books)[i] == ctx.selected_book);
 
     const bool has_cover = (*ctx.books)[i]->coverPixels != NULL;
@@ -177,7 +177,7 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
       for (int px = 0; px < draw_w; px++)
         source_x[px] =
             px * (*ctx.books)[i]->coverWidth / draw_w;
-      ctx.ts->MarkScreenDirtyRect(ctx.ts->screenright, cx, cy,
+      ctx.ts->MarkScreenDirtyRect(ctx.ts->screenbottom, cx, cy,
                                   cx + draw_w, cy + draw_h);
       for (int py = 0; py < draw_h && (cy + py) < 320; py++) {
         const int src_y = py * (*ctx.books)[i]->coverHeight / draw_h;
@@ -189,7 +189,7 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
           right = 240 - cx;
         const u16 *src = (*ctx.books)[i]->coverPixels +
                          src_y * (*ctx.books)[i]->coverWidth;
-        u16 *dst = ctx.ts->screenright + (cy + py) * w + cx;
+        u16 *dst = ctx.ts->screenbottom + (cy + py) * w + cx;
         if (draw_w == (*ctx.books)[i]->coverWidth && right > left) {
           memcpy(dst + left, src + left, (right - left) * sizeof(u16));
         } else {
@@ -263,7 +263,7 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
               false, ctx.ts->GetColorMode());
       const unsigned short fill = palette.fill;
       const int stride = ctx.ts->display.height;
-      ctx.ts->MarkScreenDirtyRect(ctx.ts->screenright, fill_x, fill_y,
+      ctx.ts->MarkScreenDirtyRect(ctx.ts->screenbottom, fill_x, fill_y,
                                   fill_x + fill_w, fill_y + fill_h);
       for (int py = 0; py < fill_h && (fill_y + py) < 320; py++) {
         int left = 0, right = 0;
@@ -271,7 +271,7 @@ void DrawPage(const BrowserDrawContext &ctx, BrowserGridMarqueeState &marquee,
             py, fill_w, fill_h, 5, &left, &right);
         right = std::min(right, 240 - fill_x);
         if (left < right) {
-          u16 *row = ctx.ts->screenright + (fill_y + py) * stride + fill_x;
+          u16 *row = ctx.ts->screenbottom + (fill_y + py) * stride + fill_x;
           std::fill(row + left, row + right, fill);
         }
       }
@@ -344,7 +344,7 @@ void TickMarquee(Text *ts, BrowserGridMarqueeState &marquee) {
   for (int row = 0; row < sh; row++) {
     if (ty + row >= ts->display.height)
       break;
-    unsigned short *dst = ts->screenright + (ty + row) * fb_stride + tx;
+    unsigned short *dst = ts->screenbottom + (ty + row) * fb_stride + tx;
     memcpy(dst, marquee.bg_strip + row * bw, bw * sizeof(unsigned short));
     const unsigned short *src = marquee.strip + row * sw + off;
     for (int col = 0; col < blit_w; col++) {
@@ -354,7 +354,7 @@ void TickMarquee(Text *ts, BrowserGridMarqueeState &marquee) {
   }
 
   marquee.painted_offset = off;
-  ts->MarkScreenDirtyRect(ts->screenright, tx, ty, tx + bw, ty + sh);
+  ts->MarkScreenDirtyRect(ts->screenbottom, tx, ty, tx + bw, ty + sh);
 }
 
 } // namespace browser_grid_view

@@ -6,11 +6,11 @@ class Text {
 public:
   int orientation=0;
   u16 left[400 * 400]{}, right[400 * 400]{};
-  u16 *screenleft = left, *screenright = right, *screen = left;
-  bool screenleft_dirty = false, dirty_bottom = false;
-  uint64_t screenleft_cache_generation = 0;
-  framebuffer_blit_utils::DirtyRect screenleft_dirty_rect{};
-  framebuffer_blit_utils::PhysicalFramebufferSyncState screenleft_hw_sync;
+  u16 *screentop = left, *screenbottom = right, *screen = left;
+  bool screentop_dirty = false, dirty_bottom = false;
+  uint64_t screentop_cache_generation = 0;
+  framebuffer_blit_utils::DirtyRect screentop_dirty_rect{};
+  framebuffer_blit_utils::PhysicalFramebufferSyncState screentop_hw_sync;
   int BufferStride() const {
     return 400;
   }
@@ -42,7 +42,7 @@ public:
     ++gpu.restores;
   }
   bool HasDirtyScreens() const {
-    return dirty_bottom || screenleft_dirty;
+    return dirty_bottom || screentop_dirty;
   }
   bool BlitToFramebuffer() {
     bool dirty = dirty_bottom;

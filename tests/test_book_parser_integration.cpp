@@ -231,7 +231,7 @@ void TestOriginalImageResourceAndDrawBounds() {
         "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGNgYGBoYGD4zwAABIcBgPkkc34AAAAASUVORK5CYII="));
     const u16 id=book.RegisterInlineImage("fb2:alpha");
     std::vector<u16> screen(400*400);
-    text.screenleft=text.screenright=screen.data();text.SetScreen(screen.data());
+    text.screentop=text.screenbottom=screen.data();text.SetScreen(screen.data());
     InlineImageLayoutPlan plan{};plan.draw_width=20;plan.draw_height=10;
     // The framebuffer may contain a gradient or drawing under the image.
     // Changing background colors must work on both cold and cached draws.
@@ -256,7 +256,7 @@ void TestOriginalImageResourceAndDrawBounds() {
     text.display.width = orientation == 2 ? 400 : 240;
     text.display.height = 400; // real square-buffer stride
     std::vector<u16> left(400*400, 0xffff), right(400*400, 0xffff);
-    text.screenleft = left.data(); text.screenright = right.data();
+    text.screentop = left.data(); text.screenbottom = right.data();
     BookContext ctx; ctx.text = &text; ctx.orientation = &orientation;
     Book book(ctx);
     test::ExpectTrue("store original FB2 resource", book.StoreFb2InlineImage("red", "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAAFElEQVR4nGP4z8BAEiJN9agGIhEAJMZ/gd5KfaIAAAAASUVORK5CYII="));
@@ -306,8 +306,8 @@ void TestLateFigureScreenTransition() {
     text.display.width = orientation == 2 ? 400 : 240;
     text.display.height = 400;
     std::vector<u16> left(400 * 400), right(400 * 400);
-    text.screenleft = left.data();
-    text.screenright = right.data();
+    text.screentop = left.data();
+    text.screenbottom = right.data();
     BookContext ctx;
     ctx.text = &text;
     ctx.orientation = &orientation;
@@ -542,7 +542,7 @@ void TestInlineImageCacheRetainsDistinctDimensions() {
     book.format = FORMAT_EPUB;
     const u16 image = book.RegisterInlineImage("OEBPS/tiny.png");
     std::vector<u16> screen(400 * 400, 0xffff);
-    text.screenleft = text.screenright = screen.data();
+    text.screentop = text.screenbottom = screen.data();
     text.SetScreen(screen.data());
     auto draw = [&](int width, int height) {
       std::fill(screen.begin(), screen.end(), 0xffff);
@@ -588,8 +588,8 @@ void TestRepeatedImageWidthsRemainPerOccurrence() {
     text.display.width = 240;
     text.display.height = 400;
     std::vector<u16> left(400 * 400), right(400 * 400);
-    text.screenleft = left.data();
-    text.screenright = right.data();
+    text.screentop = left.data();
+    text.screenbottom = right.data();
     BookContext ctx;
     ctx.text = &text;
     Book book(ctx);
@@ -649,7 +649,7 @@ void TestImageResourcesAcrossBookFormats() {
     test::ExpectTrue("compressed large image fits resource limit",book.StoreFb2InlineImage("huge",encoded));
     const u16 image=book.RegisterInlineImage("fb2:huge");
     std::vector<u16> screen(400*400,0xffff);
-    text.screenleft=text.screenright=screen.data();text.SetScreen(screen.data());text.SetPen(0,30);
+    text.screentop=text.screenbottom=screen.data();text.SetScreen(screen.data());text.SetPen(0,30);
     InlineImageLayoutPlan plan{};plan.draw_width=20;plan.draw_height=20;
     InlineImageDrawBounds bounds{1,1,2,2};
     test::ExpectFalse("inline decode rejects excessive memory without drawing",
@@ -672,7 +672,7 @@ void TestImageResourcesAcrossBookFormats() {
     // Only the first allocation fails: PAGE mode must recover via full decode.
     fail_image_allocation=source.size();
     std::vector<u16> screen(400*400,0xffff);
-    text.screenleft=text.screenright=screen.data();text.SetScreen(screen.data());
+    text.screentop=text.screenbottom=screen.data();text.SetScreen(screen.data());
     InlineImageLayoutPlan plan{};plan.mode=INLINE_IMAGE_LAYOUT_PAGE;
     InlineImageDrawBounds bounds{};
     test::ExpectTrue("PAGE image recovers from failed metadata allocation",
@@ -739,8 +739,8 @@ void TestImagePagesDoNotCoverText() {
         text.display.height = 400;
         text.SetPixelSize(font_size);
         std::vector<u16> left(400 * 400), right(400 * 400);
-        text.screenleft = left.data();
-        text.screenright = right.data();
+        text.screentop = left.data();
+        text.screenbottom = right.data();
         BookContext ctx;
         ctx.text = &text;
         ctx.orientation = &orientation;
@@ -773,7 +773,7 @@ void TestImagePagesDoNotCoverText() {
                 continue;
               ++images;
               u16 *screen = ((orientation != 1) == (entry.screen_index == 0))
-                  ? text.screenleft : text.screenright;
+                  ? text.screentop : text.screenbottom;
               for (const auto &glyph : text.rendered_glyphs) {
                 if (glyph.screen != screen || glyph.codepoint <= 32) continue;
                 const bool intersects =
@@ -1208,8 +1208,8 @@ struct DrawnDoc {
     text.display.width = orient == 2 ? 400 : 240;
     text.display.height = 400;
     text.SetPixelSize(font_size);
-    text.screenleft = left.data();
-    text.screenright = right.data();
+    text.screentop = left.data();
+    text.screenbottom = right.data();
     ctx.text = &text;
     ctx.orientation = &orientation;
     book.reset(new Book(ctx));
@@ -1233,7 +1233,7 @@ struct DrawnDoc {
       const Text::RenderedGlyph *prev = nullptr;
       for (const auto &g : text.rendered_glyphs) {
         const bool new_line = prev && (g.y != prev->y || g.screen != prev->screen);
-        const bool on_left = g.screen == text.screenleft;
+        const bool on_left = g.screen == text.screentop;
         if (g.y > text.LogicalHeightFor(on_left))
           continue; // below the screen: not seen
         if (g.codepoint > 32 &&
@@ -2517,7 +2517,7 @@ void TestCbzReadPageZoomCloseAndReopen() {
   const char *folder=getenv("TEST_CBZ_READING_DIR"); assert(folder);
   Text text; text.display.width=240; text.display.height=240;
   std::vector<u16> top(240 * 400 + 2, 0xbeef), bottom(240 * 320 + 2, 0xbeef);
-  text.screenleft=top.data()+1; text.screenright=bottom.data()+1;
+  text.screentop=top.data()+1; text.screenbottom=bottom.data()+1;
   BookContext ctx; ctx.text=&text; Book book(ctx);
   book.SetFolderName(folder); book.SetFileName("first.cbz");
   book.format=FORMAT_CBZ; // LibraryController supplies the format before opening.
@@ -2573,7 +2573,7 @@ void TestDjvuReadPageZoomCloseAndReopen() {
   const char *folder=getenv("TEST_DJVU_READING_DIR"); assert(folder);
   Text text; text.display.width=240; text.display.height=240;
   std::vector<u16> top(240 * 400 + 2, 0xbeef), bottom(240 * 320 + 2, 0xbeef);
-  text.screenleft=top.data()+1; text.screenright=bottom.data()+1;
+  text.screentop=top.data()+1; text.screenbottom=bottom.data()+1;
   BookContext ctx; ctx.text=&text; Book book(ctx);
   assert(app_flow_utils::DetectBookFormat("A Scan.DJVU") == FORMAT_CBZ);
   assert(app_flow_utils::DetectBookFormat("scan.djv") == FORMAT_CBZ);
@@ -2747,8 +2747,8 @@ void TestPageFontFaceTransitions() {
     text.capture_rendered_text = true;
     text.landscape = orientation == 2;
     std::vector<u16> left(400 * 400), right(400 * 400);
-    text.screenleft = left.data();
-    text.screenright = right.data();
+    text.screentop = left.data();
+    text.screenbottom = right.data();
     BookContext ctx;
     ctx.text = &text;
     ctx.orientation = &orientation;
@@ -2757,8 +2757,8 @@ void TestPageFontFaceTransitions() {
     page.SetBuffer(tokens, sizeof(tokens) / sizeof(tokens[0]));
     page.Draw(&text);
     test::ExpectEqU("style tokens are consumed, not printed", text.rendered_glyphs.size(), 13);
-    u16 *first = orientation == 1 ? text.screenright : text.screenleft;
-    u16 *second = orientation == 1 ? text.screenleft : text.screenright;
+    u16 *first = orientation == 1 ? text.screenbottom : text.screentop;
+    u16 *second = orientation == 1 ? text.screentop : text.screenbottom;
     for (size_t i = 0; i < 13; ++i) {
       const auto &glyph = text.rendered_glyphs[i];
       test::ExpectEqU("style changes preserve glyph order", glyph.codepoint, 'A' + i);
@@ -2784,22 +2784,22 @@ struct ImageRenderSnapshot {
 ImageRenderSnapshot RenderImagePages(Book *book, Text *text) {
   ImageRenderSnapshot result;
   std::vector<u16> left(400 * 400 + 2), right(400 * 400 + 2);
-  text->screenleft = left.data() + 1;
-  text->screenright = right.data() + 1;
+  text->screentop = left.data() + 1;
+  text->screenbottom = right.data() + 1;
   std::map<int, int> red_rows;
   int painted_screens[2] = {0, 0};
   for (int page = 0; page < book->GetPageCount(); ++page) {
     std::fill(left.begin(), left.end(), 0);
     std::fill(right.begin(), right.end(), 0);
     left.front() = left.back() = right.front() = right.back() = 0xbeef;
-    text->screen = text->screenleft;
+    text->screen = text->screentop;
     text->rendered_glyphs.clear();
     book->GetPage(page)->Draw(text);
     test::ExpectTrue("inline draw respects framebuffer guards",
         left.front() == 0xbeef && left.back() == 0xbeef &&
         right.front() == 0xbeef && right.back() == 0xbeef);
     for (int screen = 0; screen < 2; ++screen) {
-      const u16 *pixels = screen == 0 ? text->screenleft : text->screenright;
+      const u16 *pixels = screen == 0 ? text->screentop : text->screenbottom;
       result.frames.emplace_back(pixels, pixels + 400 * 400);
       for (int y = 0; y < 400; ++y) {
         int red = 0;
@@ -2811,7 +2811,7 @@ ImageRenderSnapshot RenderImagePages(Book *book, Text *text) {
     for (const auto &glyph : text->rendered_glyphs) {
       char position[96];
       snprintf(position, sizeof(position), "%d:%d:%d:%d:%u", page,
-          glyph.screen == text->screenleft ? 0 : 1, glyph.x, glyph.y,
+          glyph.screen == text->screentop ? 0 : 1, glyph.x, glyph.y,
           (unsigned)glyph.codepoint);
       result.glyphs.push_back(position);
     }
@@ -2824,7 +2824,7 @@ ImageRenderSnapshot RenderImagePages(Book *book, Text *text) {
   test::ExpectEq("no unexpected scaled image width", (int)red_rows.size(), 3);
   test::ExpectTrue("actual images reach both physical screens", painted_screens[0] && painted_screens[1]);
   test::ExpectFalse("following text is drawn", result.glyphs.empty());
-  text->screen = text->screenleft = text->screenright = nullptr;
+  text->screen = text->screentop = text->screenbottom = nullptr;
   return result;
 }
 

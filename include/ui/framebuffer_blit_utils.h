@@ -34,16 +34,16 @@ struct PhysicalFramebufferSyncState {
         full_copy{true, true} {}
 };
 
-inline int LogicalTextScreenHeight(bool is_left_screen) {
-  return is_left_screen ? 400 : 320;
+inline int LogicalTextScreenHeight(bool is_top_screen) {
+  return is_top_screen ? 400 : 320;
 }
 
 inline size_t LogicalTextScreenPixelCount(int logical_width,
-                                          bool is_left_screen) {
+                                          bool is_top_screen) {
   if (logical_width <= 0)
     return 0;
   return (size_t)logical_width *
-         (size_t)LogicalTextScreenHeight(is_left_screen);
+         (size_t)LogicalTextScreenHeight(is_top_screen);
 }
 
 inline FramebufferGeometry MakeFramebufferGeometry(int fb_width, int fb_height) {

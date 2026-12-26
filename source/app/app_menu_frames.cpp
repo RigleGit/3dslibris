@@ -618,18 +618,18 @@ void App::RunFontMenuFrame(const FrameInput &input)
     DBG_LOGF(this,
              "FONT frame keys=0x%08lx dirty=%d screen=%p right=%p left=%p ts_dirty=%d",
              (unsigned long)keys, fontmenu->isDirty() ? 1 : 0,
-             (void *)ts->GetScreen(), (void *)ts->screenright,
-             (void *)ts->screenleft, ts->HasDirtyScreens() ? 1 : 0);
+             (void *)ts->GetScreen(), (void *)ts->screenbottom,
+             (void *)ts->screentop, ts->HasDirtyScreens() ? 1 : 0);
     s_font_frame_budget--;
   }
 #endif
   // Ensure first entry into font submenu is visible before any new key edge.
   if (fontmenu->isDirty())
   {
-    ts->SetScreen(ts->screenright);
+    ts->SetScreen(ts->screenbottom);
     fontmenu->draw();
     // Defensive: ensure framebuffer conversion sees this submenu redraw.
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
 #ifdef DSLIBRIS_DEBUG
     static int s_font_predraw_budget = 16;
     if (s_font_predraw_budget > 0)
@@ -637,7 +637,7 @@ void App::RunFontMenuFrame(const FrameInput &input)
       DBG_LOGF(this,
                "FONT frame pre-draw done ts_dirty=%d screen=%p right=%p left=%p",
                ts->HasDirtyScreens() ? 1 : 0, (void *)ts->GetScreen(),
-               (void *)ts->screenright, (void *)ts->screenleft);
+               (void *)ts->screenbottom, (void *)ts->screentop);
       s_font_predraw_budget--;
     }
 #endif
@@ -649,9 +649,9 @@ void App::RunFontMenuFrame(const FrameInput &input)
   fontmenu->HandleInput(input);
   if (fontmenu->isDirty())
   {
-    ts->SetScreen(ts->screenright);
+    ts->SetScreen(ts->screenbottom);
     fontmenu->draw();
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
 #ifdef DSLIBRIS_DEBUG
     static int s_font_draw_after_input_budget = 24;
     if (s_font_draw_after_input_budget > 0)
@@ -695,7 +695,7 @@ void App::RunChaptersMenuFrame(const FrameInput &input)
   if (chaptermenu->IsDirty())
   {
     chaptermenu->Draw();
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
 #ifdef DSLIBRIS_DEBUG
     static int s_chapters_predraw_budget = 16;
     if (s_chapters_predraw_budget > 0)
@@ -885,12 +885,12 @@ void App::RunBookInfoFrame(const FrameInput &input)
       ? key.up | key.dup : key.down | key.ddown;
   if ((keys & (previous_page_keys | key.l)) && nav_.book_info_page > 0) {
     nav_.book_info_page--;
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
   }
   if ((keys & (next_page_keys | key.r)) &&
       nav_.book_info_page + 1 < kBookInfoPageCount) {
     nav_.book_info_page++;
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
   }
 
   if (keys & KEY_TOUCH) {
@@ -904,15 +904,15 @@ void App::RunBookInfoFrame(const FrameInput &input)
     if (nav_.book_info_page > 0 &&
         buttonprev.EnclosesPoint((u16)x, (u16)y)) {
       nav_.book_info_page--;
-      ts->MarkScreenDirty(ts->screenright);
+      ts->MarkScreenDirty(ts->screenbottom);
     } else if (nav_.book_info_page + 1 < kBookInfoPageCount &&
                buttonnext.EnclosesPoint((u16)x, (u16)y)) {
       nav_.book_info_page++;
-      ts->MarkScreenDirty(ts->screenright);
+      ts->MarkScreenDirty(ts->screenbottom);
     }
   }
 
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->ClearScreen();
   DrawBottomGradientBackground();
 

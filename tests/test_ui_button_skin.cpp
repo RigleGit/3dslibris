@@ -20,8 +20,8 @@ int main() {
       for (bool top : {false, true}) {
         ts.landscape = landscape;
         ts.screen = pixels.data();
-        ts.screenleft = top ? pixels.data() : ts.left;
-        ts.screenright = top ? ts.right : pixels.data();
+        ts.screentop = top ? pixels.data() : ts.left;
+        ts.screenbottom = top ? ts.right : pixels.data();
         const int width = landscape ? (top ? 400 : 320) : 240;
         const int height = landscape ? 240 : (top ? 400 : 320);
         UiButtonSkin_SetColorMode(theme);

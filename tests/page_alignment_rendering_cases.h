@@ -9,8 +9,8 @@ void TestPageAlignmentRedrawMeasurements() {
     text.landscape = orientation == 2;
     text.display.width = 240;
     std::vector<u16> left(400 * 400), right(400 * 400);
-    text.screenleft = left.data();
-    text.screenright = right.data();
+    text.screentop = left.data();
+    text.screenbottom = right.data();
     BookContext ctx;
     ctx.text = &text;
     ctx.orientation = &orientation;
@@ -49,7 +49,7 @@ void TestPageAlignmentRedrawMeasurements() {
       test::ExpectEq("subscript restores following font size", text.rendered_glyphs[10].width, 8);
       test::ExpectTrue("script lines move to second reading screen",
                        text.rendered_glyphs[7].screen ==
-                           (orientation == 1 ? text.screenleft : text.screenright));
+                           (orientation == 1 ? text.screentop : text.screenbottom));
       if (draw == 0)
         cold_calls = text.advance_calls;
       else
@@ -71,8 +71,8 @@ void TestLineBreakInsideScriptKeepsLineHeight() {
       text.capture_rendered_text = true;
       text.display.width = 240;
       std::vector<u16> left(400 * 400), right(400 * 400);
-      text.screenleft = left.data();
-      text.screenright = right.data();
+      text.screentop = left.data();
+      text.screenbottom = right.data();
       BookContext ctx;
       ctx.text = &text;
       Book book(ctx);
@@ -109,8 +109,8 @@ void TestOnlyScreenBreakChangesScreen() {
     text.landscape = orientation == 2;
     text.display.width = 240;
     std::vector<u16> left(400 * 400), right(400 * 400);
-    text.screenleft = left.data();
-    text.screenright = right.data();
+    text.screentop = left.data();
+    text.screenbottom = right.data();
     BookContext ctx;
     ctx.text = &text;
     ctx.orientation = &orientation;
@@ -129,7 +129,7 @@ void TestOnlyScreenBreakChangesScreen() {
     }
     page.SetBuffer(tokens.data(), (int)tokens.size());
     page.Draw(&text);
-    u16 *first = orientation == 1 ? text.screenright : text.screenleft;
+    u16 *first = orientation == 1 ? text.screenbottom : text.screentop;
     test::ExpectEqU("no row is dropped", text.rendered_glyphs.size(), 2 * rows);
     for (size_t i = 0; i < 2 * rows; ++i)
       test::ExpectTrue("rows stay on the paginator's screen",
@@ -144,8 +144,8 @@ void TestPageAlignmentCacheInvalidation() {
   text.capture_rendered_text = true;
   text.display.width = 240;
   u16 left = 0, right = 0;
-  text.screenleft = &left;
-  text.screenright = &right;
+  text.screentop = &left;
+  text.screenbottom = &right;
   BookContext ctx;
   ctx.text = &text;
   Book book(ctx);
@@ -213,8 +213,8 @@ void TestPageJustifyRendering() {
   text.capture_rendered_text = true;
   text.display.width = 240;
   std::vector<u16> left(400 * 400), right(400 * 400);
-  text.screenleft = left.data();
-  text.screenright = right.data();
+  text.screentop = left.data();
+  text.screenbottom = right.data();
   text.margin.left = 10;
   text.margin.right = 10;
   BookContext ctx;

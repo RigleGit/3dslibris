@@ -38,9 +38,9 @@ static const float kViewportStickBaseScale = 0.048f / 154.0f;
 static const int kViewportStickAccelFrames = 24;
 
 static bool ViewportDrawOverwroteHud(Text *ts) {
-  if (!ts->screenright_dirty)
+  if (!ts->screenbottom_dirty)
     return false;
-  const auto &damage = ts->screenright_dirty_rect;
+  const auto &damage = ts->screenbottom_dirty_rect;
   if (!damage.valid)
     return true;
   const int saved_style = ts->GetStyle();

@@ -163,9 +163,9 @@ void TextRenderer::CopyScreen(u16 *src, u16 *dst) {
 }
 
 void TextRenderer::ClearScreen() {
-  const bool is_left_screen = (parent->screen == parent->screenleft);
-  const int logicalHeight = parent->LogicalHeightFor(is_left_screen);
-  const int logicalWidth = parent->LogicalWidthFor(is_left_screen);
+  const bool is_top_screen = (parent->screen == parent->screentop);
+  const int logicalHeight = parent->LogicalHeightFor(is_top_screen);
+  const int logicalWidth = parent->LogicalWidthFor(is_top_screen);
   MarkCurrentScreenDirtyRect(0, 0, logicalWidth, logicalHeight);
 
   if (colorMode == 2 || colorMode == 5) {
@@ -265,9 +265,9 @@ void TextRenderer::DrawRect(u16 xl, u16 yl, u16 xh, u16 yh, u16 color) {
 }
 
 void TextRenderer::ClearScreen(u16 *screen, u8 r, u8 g, u8 b) {
-  const bool is_left_like = (screen != parent->screenright);
-  const int logicalHeight = parent->LogicalHeightFor(is_left_like);
-  MarkScreenDirtyRect(screen, 0, 0, parent->LogicalWidthFor(is_left_like),
+  const bool is_top_like = (screen != parent->screenbottom);
+  const int logicalHeight = parent->LogicalHeightFor(is_top_like);
+  MarkScreenDirtyRect(screen, 0, 0, parent->LogicalWidthFor(is_top_like),
                       logicalHeight);
   u16 pixel = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
   const int count = parent->BufferStride() * parent->BufferStride();
@@ -276,57 +276,57 @@ void TextRenderer::ClearScreen(u16 *screen, u8 r, u8 g, u8 b) {
 }
 
 void TextRenderer::MarkScreenDirty(u16 *target) {
-  if (target == parent->screenleft) {
+  if (target == parent->screentop) {
     fixed_layout_gpu::Software(parent,true);
     if (parent->wide_top_valid_)
       parent->wide_top_ui_dirty_ = framebuffer_blit_utils::MakeDirtyRect(
           0, 0, parent->LogicalWidthFor(true), parent->LogicalHeightFor(true));
-    parent->screenleft_dirty = true;
-    parent->screenleft_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
+    parent->screentop_dirty = true;
+    parent->screentop_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
         0, 0, parent->LogicalWidthFor(true), parent->LogicalHeightFor(true));
-  } else if (target == parent->screenright) {
-    parent->screenright_dirty = true;
-    parent->screenright_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
+  } else if (target == parent->screenbottom) {
+    parent->screenbottom_dirty = true;
+    parent->screenbottom_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
         0, 0, parent->LogicalWidthFor(false), parent->LogicalHeightFor(false));
   }
 }
 
 void TextRenderer::MarkScreenDirtyRect(u16 *target, int x0, int y0, int x1,
                                        int y1) {
-  if (target == parent->screenleft)
+  if (target == parent->screentop)
     fixed_layout_gpu::Software(parent, x0<=0 && y0<=0 &&
         x1>=parent->LogicalWidthFor(true) && y1>=parent->LogicalHeightFor(true));
   // Page drawing marks whole screens up front. Glyphs already covered by that
   // damage need no geometry resolution or repeated dirty-rectangle expansion.
   const framebuffer_blit_utils::DirtyRect *existing = nullptr;
-  if (target == parent->screenright && parent->screenright_dirty)
-    existing = &parent->screenright_dirty_rect;
-  else if (target == parent->screenleft && parent->screenleft_dirty &&
+  if (target == parent->screenbottom && parent->screenbottom_dirty)
+    existing = &parent->screenbottom_dirty_rect;
+  else if (target == parent->screentop && parent->screentop_dirty &&
            !parent->wide_top_valid_)
-    existing = &parent->screenleft_dirty_rect;
+    existing = &parent->screentop_dirty_rect;
   if (existing && existing->valid && x0 >= existing->x0 &&
       y0 >= existing->y0 && x1 <= existing->x1 && y1 <= existing->y1)
     return;
 
   framebuffer_blit_utils::DirtyRect *dirty_rect = nullptr;
-  bool is_left = true;
-  if (target == parent->screenleft) {
+  bool is_top = true;
+  if (target == parent->screentop) {
     if (parent->wide_top_valid_)
       framebuffer_blit_utils::ExpandDirtyRect(&parent->wide_top_ui_dirty_,
           x0, y0, x1, y1, parent->LogicalWidthFor(true), parent->LogicalHeightFor(true));
-    parent->screenleft_dirty = true;
-    dirty_rect = &parent->screenleft_dirty_rect;
-  } else if (target == parent->screenright) {
-    parent->screenright_dirty = true;
-    dirty_rect = &parent->screenright_dirty_rect;
-    is_left = false;
+    parent->screentop_dirty = true;
+    dirty_rect = &parent->screentop_dirty_rect;
+  } else if (target == parent->screenbottom) {
+    parent->screenbottom_dirty = true;
+    dirty_rect = &parent->screenbottom_dirty_rect;
+    is_top = false;
   } else {
     return;
   }
 
   framebuffer_blit_utils::ExpandDirtyRect(dirty_rect, x0, y0, x1, y1,
-                                          parent->LogicalWidthFor(is_left),
-                                          parent->LogicalHeightFor(is_left));
+                                          parent->LogicalWidthFor(is_top),
+                                          parent->LogicalHeightFor(is_top));
 }
 
 void TextRenderer::MarkCurrentScreenDirty() { MarkScreenDirty(parent->screen); }
@@ -336,35 +336,35 @@ void TextRenderer::MarkCurrentScreenDirtyRect(int x0, int y0, int x1, int y1) {
 }
 
 void TextRenderer::MarkAllScreensDirty() {
-  parent->screenleft_dirty = true;
-  parent->screenright_dirty = true;
-  parent->screenleft_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
+  parent->screentop_dirty = true;
+  parent->screenbottom_dirty = true;
+  parent->screentop_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
       0, 0, parent->LogicalWidthFor(true), parent->LogicalHeightFor(true));
-  parent->screenright_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
+  parent->screenbottom_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
       0, 0, parent->LogicalWidthFor(false), parent->LogicalHeightFor(false));
 }
 
 bool TextRenderer::HasDirtyScreens() const {
-  return parent->screenleft_dirty || parent->screenright_dirty;
+  return parent->screentop_dirty || parent->screenbottom_dirty;
 }
 
 bool TextRenderer::PreconvertScreen(
-    bool is_left, const u16 *src, std::vector<u8> &out,
+    bool is_top, const u16 *src, std::vector<u8> &out,
     framebuffer_blit_utils::PreconvertedKey *key) {
-  if (!src || !key || (is_left && (parent->wide_top_pixels_ ||
+  if (!src || !key || (is_top && (parent->wide_top_pixels_ ||
                                    parent->wide_top_fb_cache_ ||
                                    parent->wide_top_valid_)))
     return false;
   u16 fbW = 0, fbH = 0;
-  if (!gfxGetFramebuffer(is_left ? GFX_TOP : GFX_BOTTOM, GFX_LEFT, &fbW, &fbH))
+  if (!gfxGetFramebuffer(is_top ? GFX_TOP : GFX_BOTTOM, GFX_LEFT, &fbW, &fbH))
     return false;
   const framebuffer_blit_utils::FramebufferGeometry geometry =
       framebuffer_blit_utils::MakeFramebufferGeometry((int)fbW, (int)fbH);
   if (geometry.stride <= 0 || geometry.phys_width <= 0 ||
       geometry.byte_size == 0 || geometry.phys_width == 800)
     return false;
-  const int logicalWidth = parent->LogicalWidthFor(is_left);
-  const int logicalHeight = parent->LogicalHeightFor(is_left);
+  const int logicalWidth = parent->LogicalWidthFor(is_top);
+  const int logicalHeight = parent->LogicalHeightFor(is_top);
   key->fb_width = (int)fbW;
   key->fb_height = (int)fbH;
   key->logical_width = logicalWidth;
@@ -381,41 +381,41 @@ bool TextRenderer::PreconvertScreen(
 }
 
 bool TextRenderer::InstallPreconvertedScreen(
-    bool is_left, std::vector<u8> &converted,
+    bool is_top, std::vector<u8> &converted,
     const framebuffer_blit_utils::PreconvertedKey &key) {
-  if (is_left && (parent->wide_top_pixels_ || parent->wide_top_fb_cache_ ||
+  if (is_top && (parent->wide_top_pixels_ || parent->wide_top_fb_cache_ ||
                   parent->wide_top_valid_))
     return false;
   u16 fbW = 0, fbH = 0;
-  if (!gfxGetFramebuffer(is_left ? GFX_TOP : GFX_BOTTOM, GFX_LEFT, &fbW, &fbH))
+  if (!gfxGetFramebuffer(is_top ? GFX_TOP : GFX_BOTTOM, GFX_LEFT, &fbW, &fbH))
     return false;
   const framebuffer_blit_utils::FramebufferGeometry geometry =
       framebuffer_blit_utils::MakeFramebufferGeometry((int)fbW, (int)fbH);
   framebuffer_blit_utils::PreconvertedKey now;
   now.fb_width = (int)fbW;
   now.fb_height = (int)fbH;
-  now.logical_width = parent->LogicalWidthFor(is_left);
-  now.logical_height = parent->LogicalHeightFor(is_left);
+  now.logical_width = parent->LogicalWidthFor(is_top);
+  now.logical_height = parent->LogicalHeightFor(is_top);
   now.orientation = orientation_;
   if (!framebuffer_blit_utils::SamePreconvertedKey(now, key) ||
       converted.size() != geometry.byte_size)
     return false;
 
-  u16 *target = is_left ? parent->screenleft : parent->screenright;
+  u16 *target = is_top ? parent->screentop : parent->screenbottom;
   MarkScreenDirty(target);
   // The whole cache changes under every framebuffer slot, whatever partial
   // damage the blit records after this.
   framebuffer_blit_utils::PhysicalFramebufferSyncState &sync =
-      is_left ? parent->screenleft_hw_sync : parent->screenright_hw_sync;
+      is_top ? parent->screentop_hw_sync : parent->screenbottom_hw_sync;
   framebuffer_blit_utils::AccumulatePhysicalFramebufferDamage(
       &sync, framebuffer_blit_utils::DirtyRect(), now.logical_width,
       now.logical_height, false);
-  (is_left ? parent->screenleft_fb_cache : parent->screenright_fb_cache)
+  (is_top ? parent->screentop_fb_cache : parent->screenbottom_fb_cache)
       .swap(converted);
   // Damage drawn from here on (HUD, highlights) is a valid rect again.
-  (is_left ? parent->screenleft_dirty_rect : parent->screenright_dirty_rect)
+  (is_top ? parent->screentop_dirty_rect : parent->screenbottom_dirty_rect)
       .valid = false;
-  (is_left ? parent->screenleft_preconverted : parent->screenright_preconverted) = true;
+  (is_top ? parent->screentop_preconverted : parent->screenbottom_preconverted) = true;
   return true;
 }
 
@@ -432,7 +432,7 @@ bool TextRenderer::BlitToFramebuffer() {
     if (!fb || !src)
       return;
 
-    const bool is_top = src == parent->screenleft;
+    const bool is_top = src == parent->screentop;
     if (is_top)
       parent->SyncWideTopUiRect();
     const bool hardware_wide = is_top && parent->wide_top_fb_cache_;
@@ -548,26 +548,26 @@ bool TextRenderer::BlitToFramebuffer() {
   };
 
   u8 *fbBottom = gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, &fbW, &fbH);
-  blitPage(fbBottom, parent->screenright_fb_cache, parent->screenright,
+  blitPage(fbBottom, parent->screenbottom_fb_cache, parent->screenbottom,
            (u16)parent->LogicalHeightFor(false),
-           parent->screenright_dirty, parent->screenright_dirty_rect,
-           parent->screenright_cache_generation, parent->screenright_hw_sync,
-           parent->screenright_preconverted, "bottom/right");
+           parent->screenbottom_dirty, parent->screenbottom_dirty_rect,
+           parent->screenbottom_cache_generation, parent->screenbottom_hw_sync,
+           parent->screenbottom_preconverted, "bottom/right");
 
   if (!fixed_layout_gpu::Active(parent)) {
     u8 *fbTop = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &fbW, &fbH);
-    blitPage(fbTop, parent->screenleft_fb_cache, parent->screenleft,
-             (u16)parent->LogicalHeightFor(true), parent->screenleft_dirty,
-             parent->screenleft_dirty_rect, parent->screenleft_cache_generation,
-             parent->screenleft_hw_sync, parent->screenleft_preconverted,
+    blitPage(fbTop, parent->screentop_fb_cache, parent->screentop,
+             (u16)parent->LogicalHeightFor(true), parent->screentop_dirty,
+             parent->screentop_dirty_rect, parent->screentop_cache_generation,
+             parent->screentop_hw_sync, parent->screentop_preconverted,
              "top/left");
   }
 
-  parent->screenright_dirty = false;
-  parent->screenleft_dirty = false;
-  parent->screenright_preconverted = false;
-  parent->screenleft_preconverted = false;
-  parent->screenright_dirty_rect.valid = false;
-  parent->screenleft_dirty_rect.valid = false;
+  parent->screenbottom_dirty = false;
+  parent->screentop_dirty = false;
+  parent->screenbottom_preconverted = false;
+  parent->screentop_preconverted = false;
+  parent->screenbottom_dirty_rect.valid = false;
+  parent->screentop_dirty_rect.valid = false;
   return wrote_anything;
 }

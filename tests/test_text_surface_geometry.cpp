@@ -18,18 +18,18 @@ typedef unsigned int u32;
 
 struct Text {
   std::vector<u16> left, right;
-  u16 *screenleft, *screenright, *screen;
+  u16 *screentop, *screenbottom, *screen;
   unsigned char orientation;
   bool wide_top_valid_=false;
   framebuffer_blit_utils::DirtyRect wide_top_ui_dirty_{};
-  bool screenleft_dirty=false, screenright_dirty=false;
-  framebuffer_blit_utils::DirtyRect screenleft_dirty_rect{}, screenright_dirty_rect{};
+  bool screentop_dirty=false, screenbottom_dirty=false;
+  framebuffer_blit_utils::DirtyRect screentop_dirty_rect{}, screenbottom_dirty_rect{};
   struct { int width, height; } display;
   struct { int left, right, top, bottom; } margin{12, 12, 10, 36};
   int linespacing=2;
   u8 GetHeight() const { return 14; }
-  Text() : left(400*400), right(400*400), screenleft(left.data()),
-           screenright(right.data()), screen(screenleft), orientation(0) {
+  Text() : left(400*400), right(400*400), screentop(left.data()),
+           screenbottom(right.data()), screen(screentop), orientation(0) {
     display.width=240; display.height=400;
   }
   int BufferStride() const { return text_screen_geometry::kBufferStridePx; }
@@ -39,11 +39,11 @@ struct Text {
   int LogicalHeightFor(bool left_buffer) const {
     return text_screen_geometry::ResolveTextScreenGeometry(orientation, left_buffer).height;
   }
-  int LogicalWidth() const { return LogicalWidthFor(screen == screenleft); }
-  int LogicalHeight() const { return LogicalHeightFor(screen == screenleft); }
+  int LogicalWidth() const { return LogicalWidthFor(screen == screentop); }
+  int LogicalHeight() const { return LogicalHeightFor(screen == screentop); }
 };
 int ScreenHeightPx(const u16 *screen, const Text *text) {
-  return text->LogicalHeightFor(screen == text->screenleft);
+  return text->LogicalHeightFor(screen == text->screentop);
 }
 
 // Methods under test are extracted unchanged from the renderer owners. Only
@@ -93,7 +93,7 @@ static void TestNewLineNeverChangesScreen() {
   TextRenderer renderer(&text, 0);
   for (unsigned char orientation : {0, 1, 2}) {
     text.orientation=orientation;
-    for (u16 *screen : {text.screenleft, text.screenright}) {
+    for (u16 *screen : {text.screentop, text.screenbottom}) {
       text.screen=screen;
       const int last=text.LogicalHeight() - text.margin.bottom;
       renderer.pen.x=50;
@@ -117,12 +117,12 @@ static void TestGradientRectAndEndpoints() {
       text.orientation=orientation;
       for (bool left_buffer : {true, false}) {
         auto &pixels=left_buffer ? text.left : text.right;
-        text.screen=left_buffer ? text.screenleft : text.screenright;
+        text.screen=left_buffer ? text.screentop : text.screenbottom;
         std::fill(pixels.begin(), pixels.end(), kSentinel);
-        text.screenleft_dirty_rect.valid=false;
-        text.screenright_dirty_rect.valid=false;
+        text.screentop_dirty_rect.valid=false;
+        text.screenbottom_dirty_rect.valid=false;
         renderer.ClearRect(17, 33, 41, 72);
-        const auto &dirty=left_buffer ? text.screenleft_dirty_rect : text.screenright_dirty_rect;
+        const auto &dirty=left_buffer ? text.screentop_dirty_rect : text.screenbottom_dirty_rect;
         assert(dirty.valid && dirty.x0 == 17 && dirty.y0 == 33 && dirty.x1 == 41 && dirty.y1 == 72);
         for (int y=0; y<400; ++y)
           for (int x=0; x<400; ++x)
@@ -159,14 +159,14 @@ static void TestSplashContainAndStride() {
     for (int mode : {0, 1}) {
       Text text;
       text.orientation=orientation;
-      text.screen=text.screenright;
+      text.screen=text.screenbottom;
       std::fill(text.left.begin(), text.left.end(), kSentinel);
       TextRenderer renderer(&text, mode);
       renderer.splash_light_pixels=portrait.data();
       renderer.splash_dark_pixels=portrait.data();
-      renderer.PrintSplash(text.screenleft);
-      assert(text.screen == text.screenright && renderer.colorMode == mode);
-      assert(text.screenleft_dirty_rect.valid);
+      renderer.PrintSplash(text.screentop);
+      assert(text.screen == text.screenbottom && renderer.colorMode == mode);
+      assert(text.screentop_dirty_rect.valid);
       const bool landscape=orientation == 2;
       const int x0=landscape ? 128 : 0, width=landscape ? 144 : 240;
       const int height=landscape ? 240 : 400;
@@ -198,7 +198,7 @@ static void TestAlternatingScreenBackgrounds() {
       text.orientation = orientation;
       const size_t cold = gradient_powers;
       for (bool top : {true, false}) {
-        u16 *screen = top ? text.screenleft : text.screenright;
+        u16 *screen = top ? text.screentop : text.screenbottom;
         gradient_utils::DrawToScreen(&text, mode, screen, text.LogicalHeightFor(top));
         unsigned hash = 2166136261u;
         for (int y = 0; y < text.LogicalHeightFor(top); ++y)
@@ -210,14 +210,14 @@ static void TestAlternatingScreenBackgrounds() {
       assert(gradient_powers - cold <= (size_t)(text.LogicalWidthFor(true) +
              text.LogicalWidthFor(false)) && "cold backgrounds need one power per column");
       const size_t before = gradient_powers;
-      gradient_utils::DrawToScreen(&text, mode, text.screenleft, text.LogicalHeightFor(true));
-      gradient_utils::DrawToScreen(&text, mode, text.screenright, text.LogicalHeightFor(false));
+      gradient_utils::DrawToScreen(&text, mode, text.screentop, text.LogicalHeightFor(true));
+      gradient_utils::DrawToScreen(&text, mode, text.screenbottom, text.LogicalHeightFor(false));
       assert(gradient_powers == before && "alternating screens must retain both backgrounds");
     }
   }
   const size_t before = gradient_powers;
-  gradient_utils::DrawToScreen(&text, 5, text.screenleft, text.LogicalHeightFor(true));
-  gradient_utils::DrawToScreen(&text, 5, text.screenright, text.LogicalHeightFor(false));
+  gradient_utils::DrawToScreen(&text, 5, text.screentop, text.LogicalHeightFor(true));
+  gradient_utils::DrawToScreen(&text, 5, text.screenbottom, text.LogicalHeightFor(false));
   assert(gradient_powers == before && "warm page backgrounds must not recompute powers");
 }
 
@@ -236,7 +236,7 @@ static void TestHudBackgroundCache() {
     for (unsigned char orientation : {0, 2}) {
       text.orientation = orientation;
       for (bool top : {true, false}) {
-        text.screen = top ? text.screenleft : text.screenright;
+        text.screen = top ? text.screentop : text.screenbottom;
         renderer.ClearRect(17, 33, 41, 72);
         unsigned hash = 2166136261u;
         for (int y = 33; y < 72; ++y)
@@ -247,7 +247,7 @@ static void TestHudBackgroundCache() {
       }
       const size_t before = gradient_powers;
       for (bool top : {true, false}) {
-        text.screen = top ? text.screenleft : text.screenright;
+        text.screen = top ? text.screentop : text.screenbottom;
         renderer.ClearRect(17, 33, 41, 72);
       }
       warm_powers += gradient_powers - before;

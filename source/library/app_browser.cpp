@@ -242,10 +242,10 @@ void LibraryController::browser_handleevent(const FrameInput &input) {
       notice_text_.clear();
       app_.SetBrowserWaitingInputRelease(true);
       app_.SetBrowserLastInteractionMs(input.timestamp_ms);
-      app_.ts->MarkScreenDirty(app_.ts->screenright);
+      app_.ts->MarkScreenDirty(app_.ts->screenbottom);
       app_.SetBrowserDirty(true);
     } else if (action == notice_popup::kScrolled) {
-      app_.ts->MarkScreenDirty(app_.ts->screenright);
+      app_.ts->MarkScreenDirty(app_.ts->screenbottom);
       app_.SetBrowserDirty(true);
     }
     return;
@@ -593,9 +593,9 @@ void LibraryController::browser_draw(void) {
   app_.ts->SetStyle(TEXT_STYLE_BROWSER);
   // The splash stays unchanged while navigating or warming library covers.
   // Entering the browser from another view marks both screens dirty.
-  if (app_.ts->screenleft_dirty) {
-    app_.ts->SetScreen(app_.ts->screenleft);
-    app_.ts->PrintSplash(app_.ts->screenleft);
+  if (app_.ts->screentop_dirty) {
+    app_.ts->SetScreen(app_.ts->screentop);
+    app_.ts->PrintSplash(app_.ts->screentop);
     char versionMsg[16];
     snprintf(versionMsg, sizeof(versionMsg), "v%s", VERSION);
     const int versionWidth =
@@ -608,9 +608,9 @@ void LibraryController::browser_draw(void) {
     app_.ts->PrintString(versionMsg);
   }
 
-  app_.ts->SetScreen(app_.ts->screenright);
+  app_.ts->SetScreen(app_.ts->screenbottom);
   app_.DrawBottomGradientBackground();
-  app_.ts->MarkScreenDirty(app_.ts->screenright);
+  app_.ts->MarkScreenDirty(app_.ts->screenbottom);
 
   const BrowserViewMode view_mode = CurrentBrowserViewMode(app_);
   const int page_size = CurrentBrowserPageSize(app_);
@@ -626,13 +626,13 @@ void LibraryController::browser_draw(void) {
   app_.ts->SetPixelSize(savedPixelSize);
 
   if (app_.IsBrowserInsideFolder())
-    app_.buttonback.Draw(app_.ts->screenright, false);
+    app_.buttonback.Draw(app_.ts->screenbottom, false);
   if (app_.GetBrowserPageStart() >= page_size)
-    app_.buttonprev.Draw(app_.ts->screenright, false);
+    app_.buttonprev.Draw(app_.ts->screenbottom, false);
   if (app_.BookCount() > app_.GetBrowserPageStart() + page_size)
-    app_.buttonnext.Draw(app_.ts->screenright, false);
+    app_.buttonnext.Draw(app_.ts->screenbottom, false);
 
-  app_.buttonprefs.Draw(app_.ts->screenright, false);
+  app_.buttonprefs.Draw(app_.ts->screenbottom, false);
 
   if (app_.BookCount() > page_size) {
     int currentPage = (app_.GetBrowserPageStart() / page_size) + 1;

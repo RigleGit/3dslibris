@@ -53,8 +53,8 @@ bool Text::SetTopScreenWideMode(bool wide) {
   gfxSetWide(wide);
   wide_top_valid_ = false;
   wide_top_ui_dirty_.valid = false;
-  screenleft_hw_sync = framebuffer_blit_utils::PhysicalFramebufferSyncState();
-  MarkScreenDirty(screenleft);
+  screentop_hw_sync = framebuffer_blit_utils::PhysicalFramebufferSyncState();
+  MarkScreenDirty(screentop);
   DBG_LOGF(reporter_, "WIDE: active=%d buffer_bytes=%u logical=%dx%d",
            wide ? 1 : 0, wide ? 240u * 800u * 5u : 0u,
            LogicalWidthFor(true), LogicalHeightFor(true));
@@ -67,7 +67,7 @@ u16 *Text::BeginWideTopBlit(int x, int y, int width, int height) {
   // Apply pending UI pixels before replacing this region with native detail.
   SyncWideTopUiRect();
   const bool was_valid = wide_top_valid_;
-  MarkScreenDirtyRect(screenleft, x, y, x + width, y + height);
+  MarkScreenDirtyRect(screentop, x, y, x + width, y + height);
   if (!was_valid) {
     const bool landscape = orientation_utils::IsLandscape(GetOrientation());
     const int dx = landscape ? 2 : 1;
@@ -77,7 +77,7 @@ u16 *Text::BeginWideTopBlit(int x, int y, int width, int height) {
     const int stride = logical_width * dx;
     for (int sy = 0; sy < logical_height; ++sy) {
       for (int sx = 0; sx < logical_width; ++sx) {
-        const u16 pixel = screenleft[sy * BufferStride() + sx];
+        const u16 pixel = screentop[sy * BufferStride() + sx];
         for (int yy = 0; yy < dy; ++yy)
           for (int xx = 0; xx < dx; ++xx)
             wide_top_pixels_[(sy * dy + yy) * stride + sx * dx + xx] = pixel;
@@ -97,7 +97,7 @@ void Text::SyncWideTopUiRect() {
   const int stride = LogicalWidthFor(true) * dx;
   for (int y = wide_top_ui_dirty_.y0; y < wide_top_ui_dirty_.y1; ++y) {
     for (int x = wide_top_ui_dirty_.x0; x < wide_top_ui_dirty_.x1; ++x) {
-      const u16 pixel = screenleft[y * BufferStride() + x];
+      const u16 pixel = screentop[y * BufferStride() + x];
       for (int yy = 0; yy < dy; ++yy)
         for (int xx = 0; xx < dx; ++xx)
           wide_top_pixels_[(y * dy + yy) * stride + x * dx + xx] = pixel;
@@ -128,7 +128,7 @@ void Text::RestoreGpuTop(const u8 *fb, int physical_height, u8 orientation) {
           wide_top_pixels_[(size_t)sy * stride + sx] = pixel;
         }
       }
-      screenleft[(size_t)y * BufferStride() + x] =
+      screentop[(size_t)y * BufferStride() + x] =
           density == 1 ? samples[0]
                        : (u16)((samples[0] & samples[1]) +
                                (((samples[0] ^ samples[1]) & 0xF7DEu) >> 1));

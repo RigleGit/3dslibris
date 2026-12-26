@@ -37,13 +37,13 @@ void App::ShowFontView(AppMode app_font_mode)
 {
   ApplyRenderOrientation(portrait_orientation);
   SetMode(AppMode::PrefsFont);
-  ts->SetScreen(ts->screenright);
-  ts->MarkScreenDirty(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
+  ts->MarkScreenDirty(ts->screenbottom);
 #ifdef DSLIBRIS_DEBUG
   DBG_LOGF(this,
            "FONT show mode=%d screen=%p right=%p left=%p ts_dirty=%d req=%d",
-           (int)nav_.mode, (void *)ts->GetScreen(), (void *)ts->screenright,
-           (void *)ts->screenleft, ts->HasDirtyScreens() ? 1 : 0,
+           (int)nav_.mode, (void *)ts->GetScreen(), (void *)ts->screenbottom,
+           (void *)ts->screentop, ts->HasDirtyScreens() ? 1 : 0,
            (int)app_font_mode);
 #endif
   fontmenu->Open(app_font_mode);
@@ -85,7 +85,7 @@ void App::ShowLibraryView()
   ResetBrowserMarquee();
   ResetPageRepeat();
   SetMode(AppMode::Browser);
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->MarkAllScreensDirty();
   nav_.browser.wait_input_release = true;
   nav_.browser.last_interaction_ms =
@@ -146,7 +146,7 @@ void App::ShowBookmarksView()
 {
   ApplyRenderOrientation(portrait_orientation);
   SetMode(AppMode::Bookmarks);
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   bookmarkmenu->Init();
 }
 
@@ -204,12 +204,12 @@ void App::ShowChaptersView()
     return;
   }
   SetMode(AppMode::Chapters);
-  ts->SetScreen(ts->screenright);
-  ts->MarkScreenDirty(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
+  ts->MarkScreenDirty(ts->screenbottom);
 #ifdef DSLIBRIS_DEBUG
   DBG_LOGF(this, "INDEX show screen=%p right=%p left=%p ts_dirty=%d",
-           (void *)ts->GetScreen(), (void *)ts->screenright,
-           (void *)ts->screenleft, ts->HasDirtyScreens() ? 1 : 0);
+           (void *)ts->GetScreen(), (void *)ts->screenbottom,
+           (void *)ts->screentop, ts->HasDirtyScreens() ? 1 : 0);
 #endif
   DBG_LOG(this, "INDEX show init menu begin");
   chaptermenu->Init();
@@ -246,8 +246,8 @@ void App::ShowBookInfoView()
 
   nav_.book_info_page = 0;
   SetMode(AppMode::BookInfo);
-  ts->SetScreen(ts->screenright);
-  ts->MarkScreenDirty(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
+  ts->MarkScreenDirty(ts->screenbottom);
 }
 
 void App::ShowCurrentBookView()
@@ -256,7 +256,7 @@ void App::ShowCurrentBookView()
     return;
   ApplyRenderOrientation(reader_layout.orientation);
   SetMode(AppMode::Book);
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->MarkAllScreensDirty();
   RequestStatusRedraw();
 }

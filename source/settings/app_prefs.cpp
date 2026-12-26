@@ -402,7 +402,7 @@ void SettingsController::ShowSettingsView(bool from_book) {
     app_.SetPrefsSelectedIndex(visible_count - 1);
   app_.SetMode(AppMode::Prefs);
   app_.buttonprefs.Label(from_book ? "back" : "library");
-  app_.ts->SetScreen(app_.ts->screenright);
+  app_.ts->SetScreen(app_.ts->screenbottom);
   app_.MarkPrefsDirty();
 }
 
@@ -469,7 +469,7 @@ void SettingsController::PrefsDraw() {
 
   ts->margin.bottom = 0;
 
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->ClearScreen();
   app_.DrawBottomGradientBackground();
 
@@ -487,7 +487,7 @@ void SettingsController::PrefsDraw() {
     const int row_pitch = settings::PrefsRowPitch(visibleCount);
     app_.prefsButtons[button_id].Resize(230, row_pitch - 2);
     app_.prefsButtons[button_id].Move(5, slot * row_pitch);
-    app_.prefsButtons[button_id].Draw(ts->screenright,
+    app_.prefsButtons[button_id].Draw(ts->screenbottom,
                                       slot == app_.GetPrefsSelectedIndex());
   }
 
@@ -500,10 +500,10 @@ void SettingsController::PrefsDraw() {
   const bool general_paged = !book_ctx;
   if (book_ctx) {
     SyncLibraryButtonLayout(&app_.buttonprefs, false, true);
-    app_.buttonprefs.Draw(ts->screenright);
+    app_.buttonprefs.Draw(ts->screenbottom);
     button_prefs_library_.Move(screen_layout::kFooterMidX, screen_layout::kFooterY);
     button_prefs_library_.Resize(screen_layout::kFooterMidW, screen_layout::kFooterButtonH);
-    button_prefs_library_.Draw(ts->screenright);
+    button_prefs_library_.Draw(ts->screenbottom);
     if (has_submenu) {
       const int last_page =
           CurrentBookPrefsPageCount(app_.GetCurrentBook(), book_ctx) - 1;
@@ -511,36 +511,36 @@ void SettingsController::PrefsDraw() {
                                        ? (last_page > 1 ? "first" : "prev")
                                        : "next");
       button_prefs_page_nav_.Move(screen_layout::kFooterRightX, screen_layout::kFooterY);
-      button_prefs_page_nav_.Draw(ts->screenright);
+      button_prefs_page_nav_.Draw(ts->screenbottom);
     }
   } else if (general_paged) {
     SyncLibraryButtonLayout(&app_.buttonprefs, true, false);
-    app_.buttonprefs.Draw(ts->screenright);
+    app_.buttonprefs.Draw(ts->screenbottom);
     if (prefs_general_page_ == 0) {
       button_prefs_page_nav_.Label("next");
       button_prefs_page_nav_.Move(screen_layout::kFooterRightX, screen_layout::kFooterY);
-      button_prefs_page_nav_.Draw(ts->screenright);
+      button_prefs_page_nav_.Draw(ts->screenbottom);
     } else if (prefs_general_page_ >= 2) {
       button_prefs_page_nav_.Label("prev");
       button_prefs_page_nav_.Move(screen_layout::kFooterLeftX, screen_layout::kFooterY);
-      button_prefs_page_nav_.Draw(ts->screenright);
+      button_prefs_page_nav_.Draw(ts->screenbottom);
       if (prefs_general_page_ == 2)
-        button_prefs_page_next_.Draw(ts->screenright);
+        button_prefs_page_next_.Draw(ts->screenbottom);
     } else {
       button_prefs_page_nav_.Label("back");
       button_prefs_page_nav_.Move(screen_layout::kFooterLeftX, screen_layout::kFooterY);
-      button_prefs_page_nav_.Draw(ts->screenright);
+      button_prefs_page_nav_.Draw(ts->screenbottom);
     }
   }
 
-  ts->PrintSplash(ts->screenleft);
+  ts->PrintSplash(ts->screentop);
   if (app_.IsBookSettingsContext() && app_.IsPrefsLayoutNoticePending() &&
       app_.GetCurrentBook() && app_.BookNeedsRelayout(app_.GetCurrentBook())) {
     static const u16 kLayoutNoticeColor = RGB565FromU8(188.0f, 36.0f, 36.0f);
     static const u16 kLayoutNoticeBg = RGB565FromU8(255.0f, 255.0f, 255.0f);
     const char *line1 = "reopen book to";
     const char *line2 = "apply changes";
-    ts->SetScreen(ts->screenleft);
+    ts->SetScreen(ts->screentop);
     ts->SetPixelSize(11);
     const int line1w = ts->GetStringAdvance(line1);
     const int line2w = ts->GetStringAdvance(line2);

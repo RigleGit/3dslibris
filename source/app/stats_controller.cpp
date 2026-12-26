@@ -259,7 +259,7 @@ void StatsController::Draw() {
   const int kPitch = 28;
 
   // Top screen: global figures.
-  ts->SetScreen(ts->screenleft);
+  ts->SetScreen(ts->screentop);
   ts->ClearScreen();
   ts->SetPen(kX, y);
   ts->PrintString("reading statistics");
@@ -320,7 +320,7 @@ void StatsController::Draw() {
   ts->PrintString(line);
 
   // Bottom screen: the current or selected book.
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->ClearScreen();
   app_.DrawBottomGradientBackground();
   Book *book = ShownBook();

@@ -778,7 +778,7 @@ bool Book::DrawInlineImage(Text *ts, u16 image_id,
 
   InlineImageLayoutPlan local_plan{};
   if (current_screen < 0) {
-    const bool left_screen = (ts->GetScreen() == ts->screenleft);
+    const bool left_screen = (ts->GetScreen() == ts->screentop);
     current_screen = ResolveReadingScreenIndexForPhysicalScreen(
         orientation_utils::IsTurnedRight(GetOrientation()), left_screen);
   }

@@ -19,13 +19,13 @@ public:
   };
   std::vector<Printed> printed;
   u16 left[400 * 240]{}, right[400 * 240]{};
-  u16 *screenleft = left, *screenright = right, *screen = left;
+  u16 *screentop = left, *screenbottom = right, *screen = left;
   struct {
     int left = 12, right = 12, bottom = 36;
   } margin;
   bool landscape = false, wrap = true;
-  bool screenright_dirty = false;
-  uint64_t screenright_cache_generation = 0;
+  bool screenbottom_dirty = false;
+  uint64_t screenbottom_cache_generation = 0;
   void MarkScreenDirtyRect(u16 *, int, int, int, int) {}
   void FillRect(u16, u16, u16, u16, u16) {}
   u8 orientation = 0;
@@ -120,5 +120,5 @@ public:
   void MarkAllScreensDirty() {}
 };
 inline int ScreenHeightPx(const u16 *screen, const Text *ts) {
-  return ts->LogicalHeightFor(screen == ts->screenleft);
+  return ts->LogicalHeightFor(screen == ts->screentop);
 }

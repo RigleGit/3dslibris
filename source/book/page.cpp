@@ -369,9 +369,9 @@ struct Page::DrawState {
         orientation(book ? (unsigned char)book->GetOrientation()
                          : orientation_utils::ORIENT_TURNED_LEFT),
         first_screen(orientation_utils::FirstScreenIsLeft(orientation)
-                         ? ts->screenleft : ts->screenright),
+                         ? ts->screentop : ts->screenbottom),
         second_screen(orientation_utils::FirstScreenIsLeft(orientation)
-                          ? ts->screenright : ts->screenleft),
+                          ? ts->screenbottom : ts->screentop),
         first_render_bottom_margin(text_render_layout_utils::
             ResolveReadingScreenRenderBottomMarginForOrientation(
                 orientation, 0, leftBottomMargin, rightBottomMargin)),
@@ -423,17 +423,17 @@ void Page::DrawState::BeginDrawing() {
   // desynchronizes their active-screen state.
   ts->margin.bottom = first_render_bottom_margin;
   // Clear both page buffers through Text API so dirty flags stay coherent.
-  ts->SetScreen(ts->screenleft);
+  ts->SetScreen(ts->screentop);
   if (book) {
     book->DrawTopGradientBackground();
-    ts->MarkScreenDirty(ts->screenleft);
+    ts->MarkScreenDirty(ts->screentop);
   } else {
     ts->ClearScreen();
   }
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   if (book) {
     book->DrawBottomGradientBackground();
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
   } else {
     ts->ClearScreen();
   }
@@ -495,7 +495,7 @@ void Page::DrawState::TraceFooter() {
   DBG_LOGF_CAT(
       ts->GetReporter(), DBG_LEVEL_DEBUG, DBG_CAT_EPUB,
       "LINETRACE render footer first_left=%d leftBottom=%d rightBottom=%d guard_left=%d guard_right=%d first_screen=%s px=%d h=%d",
-      first_screen == ts->screenleft ? 1 : 0, leftBottomMargin,
+      first_screen == ts->screentop ? 1 : 0, leftBottomMargin,
       rightBottomMargin,
       text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
           orientation, 0, leftBottomMargin, rightBottomMargin)
@@ -503,7 +503,7 @@ void Page::DrawState::TraceFooter() {
       text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
           orientation, 1, leftBottomMargin, rightBottomMargin)
           .bottom_margin,
-      first_screen == ts->screenleft ? "left" : "right", (int)ts->GetPixelSize(),
+      first_screen == ts->screentop ? "left" : "right", (int)ts->GetPixelSize(),
       ts->GetHeight());
 #endif
 }
@@ -522,7 +522,7 @@ void Page::DrawState::AdvanceToNextScreen() {
     ts->margin.bottom = second_render_bottom_margin;
 #ifdef OFFSCREEN
     if (book) {
-      if (ts->GetScreen() == ts->screenright)
+      if (ts->GetScreen() == ts->screenbottom)
         book->DrawBottomGradientBackground();
       else
         book->DrawTopGradientBackground();
@@ -1416,9 +1416,9 @@ void Page::DrawNumber(Text *ts, u16 *number_screen, int position) {
   int savedBottomMargin = ts->margin.bottom;
   ts->margin.bottom = 0;
 
-  u16 *target = number_screen ? number_screen : ts->screenright;
+  u16 *target = number_screen ? number_screen : ts->screenbottom;
   ts->SetScreen(target);
-  const int baseline_y = (target == ts->screenleft) ? 390 : 310;
+  const int baseline_y = (target == ts->screentop) ? 390 : 310;
   ts->SetPen((u8)location, (u16)baseline_y);
   ts->PrintString(msg);
   ts->margin.bottom = savedBottomMargin;

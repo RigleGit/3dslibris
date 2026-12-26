@@ -7,9 +7,9 @@ class Text {
 public:
   struct Color { u8 r = 0, g = 0, b = 0; };
   struct Margin { int left = 0, right = 0, top = 0, bottom = 0; };
-  u16 *screenleft = nullptr, *screenright = nullptr, *screen = nullptr;
-  bool screenleft_dirty = false, screenright_dirty = false;
-  framebuffer_blit_utils::DirtyRect screenleft_dirty_rect, screenright_dirty_rect;
+  u16 *screentop = nullptr, *screenbottom = nullptr, *screen = nullptr;
+  bool screentop_dirty = false, screenbottom_dirty = false;
+  framebuffer_blit_utils::DirtyRect screentop_dirty_rect, screenbottom_dirty_rect;
   bool linebegan = false, bold = false, italic = false;
   bool usefgcolor = false, usebgcolor = false;
   u16 fgcolor = 0;

@@ -472,7 +472,7 @@ void LibraryController::ProcessJobs(u32 budget_ms) {
           if (browser_cover_cache_utils::VisibleBookNeedsBrowserRedraw(
                   visible, book_index)) {
             ResetBrowserMarquee();
-            app_.ts->MarkScreenDirty(app_.ts->screenright);
+            app_.ts->MarkScreenDirty(app_.ts->screenbottom);
             app_.SetBrowserDirty(true);
 #if defined(DSLIBRIS_DEBUG) && BROWSER_COVER_TRACE
             DBG_LOGF(&app_,

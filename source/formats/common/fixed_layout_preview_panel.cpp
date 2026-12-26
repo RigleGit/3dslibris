@@ -40,7 +40,7 @@ void Draw(Book *book, Text *text, State *state,
   const bool valid_pixels = pixels && bitmap_width > 0 && bitmap_height > 0 &&
       pixel_count >= (size_t)bitmap_width * (size_t)bitmap_height;
   const ContentKey content = {
-      valid_pixels ? pixels : NULL, text->screenright, pixel_count,
+      valid_pixels ? pixels : NULL, text->screenbottom, pixel_count,
       bitmap_width, bitmap_height, page, zoom, text->GetColorMode(),
       text->GetOrientation(), text->LogicalWidthFor(false),
       text->LogicalHeightFor(false), text->BufferStride(), wide_top,
@@ -51,8 +51,8 @@ void Draw(Book *book, Text *text, State *state,
   // A normal presentation consumes exactly the one generation we expect here;
   // changes on the top screen alone do not invalidate the bottom preview.
   const bool content_changed = !state->valid || !(state->content == content) ||
-      text->screenright_dirty ||
-      state->expected_generation != text->screenright_cache_generation;
+      text->screenbottom_dirty ||
+      state->expected_generation != text->screenbottom_cache_generation;
   if (!content_changed && state->viewport == viewport)
     return;
   // Independent rounding of origin and size can put an accent one pixel
@@ -60,12 +60,12 @@ void Draw(Book *book, Text *text, State *state,
   const bool full_redraw = content_changed ||
       !Contains(content.layout, state->viewport);
 
-  text->SetScreen(text->screenright);
+  text->SetScreen(text->screenbottom);
   if (full_redraw) {
     if (!book->DrawBottomGradientBackground())
       text->ClearScreen();
     else
-      text->MarkScreenDirty(text->screenright);
+      text->MarkScreenDirty(text->screenbottom);
     RestoreRect(text, content, layout.x, layout.y,
                 layout.x + layout.width, layout.y + layout.height);
   } else {
@@ -84,7 +84,7 @@ void Draw(Book *book, Text *text, State *state,
   state->content = content;
   state->viewport = viewport;
   state->valid = true;
-  state->expected_generation = text->screenright_cache_generation + 1;
+  state->expected_generation = text->screenbottom_cache_generation + 1;
 }
 
 } // namespace fixed_layout_preview_panel

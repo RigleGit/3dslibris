@@ -91,10 +91,10 @@ struct Renderer {
     if (!background.Valid() || color != bg_color || orient != bg_orientation ||
         wide != bg_wide) {
       const u16 *saved = t->GetScreen();
-      t->SetScreen(t->screenleft);
+      t->SetScreen(t->screentop);
       t->ClearScreen();
       const bool uploaded = background.Upload(
-          t, t->screenleft,
+          t, t->screentop,
           (size_t)t->BufferStride() * t->LogicalHeightFor(true),
           t->LogicalWidthFor(true), t->LogicalHeightFor(true),
           t->BufferStride(), ++generation);
@@ -112,8 +112,8 @@ struct Renderer {
     quarter_turns = turns & 3;
     active = true;
     pending = true;
-    t->screenleft_dirty = false;
-    t->screenleft_dirty_rect.valid = false;
+    t->screentop_dirty = false;
+    t->screentop_dirty_rect.valid = false;
   }
   bool Enqueue(Text *t, TextureCache &cache,
                const fixed_layout_tiles::Rect &src,
@@ -292,10 +292,10 @@ struct Renderer {
     pending = false;
     items.clear();
     last_fb = nullptr; // CPU writes can replace this physical buffer now.
-    t->screenleft_hw_sync =
+    t->screentop_hw_sync =
         framebuffer_blit_utils::PhysicalFramebufferSyncState();
-    t->screenleft_dirty = true;
-    t->screenleft_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
+    t->screentop_dirty = true;
+    t->screentop_dirty_rect = framebuffer_blit_utils::MakeDirtyRect(
         0, 0, t->LogicalWidthFor(true), t->LogicalHeightFor(true));
   }
 };

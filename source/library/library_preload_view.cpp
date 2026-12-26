@@ -282,7 +282,7 @@ void LibraryController::DrawLibraryPreload() {
   ts->SetPixelSize(10);
   ts->SetAutoWrapEnabled(false);
   ts->margin.bottom = 0;
-  ts->SetScreen(ts->screenleft);
+  ts->SetScreen(ts->screentop);
   ts->ClearScreen();
   ts->SetPen(6, 24);
   ts->PrintString("preload book data");
@@ -342,7 +342,7 @@ void LibraryController::DrawLibraryPreload() {
   ts->SetPen(6, 248);
   ts->PrintString(s.finished ? "A / B: return to settings"
                              : "Cancel between books / operations");
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   ts->ClearScreen();
   DrawCounts(ts, "metadata", s.engine.MetadataCounts(), 24);
   DrawCounts(ts, "covers (including folders)", s.engine.CoverCounts(), 126);

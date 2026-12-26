@@ -52,11 +52,11 @@ extern "C" int PlatformPrintf(const char *format, ...) {
 Text::Text() : reporter_(nullptr), fm(nullptr), tr(nullptr) {
   pixelsize = 12;
   margin.left = margin.right = margin.top = margin.bottom = 0;
-  screenleft = new u16[1];
-  screenright = new u16[1];
-  screen = screenleft;
+  screentop = new u16[1];
+  screenbottom = new u16[1];
+  screen = screentop;
 }
-Text::~Text() { delete[] screenleft; delete[] screenright; }
+Text::~Text() { delete[] screentop; delete[] screenbottom; }
 void Text::SetScreen(u16 *value) { screen = value; }
 void Text::ClearScreen() { *screen = 0xffff; }
 int Text::GetStyle() { return TEXT_STYLE_REGULAR; }

@@ -186,7 +186,7 @@ void StatusController::UpdateStatus()
 
   if (landscape_reflow_hud)
   {
-    app_.ts->SetScreen(app_.ts->screenright);
+    app_.ts->SetScreen(app_.ts->screenbottom);
     app_.ts->margin.bottom = 0;
     const int screen_width = app_.ts->LogicalWidth();
     const int screen_height = app_.ts->LogicalHeight();
@@ -252,7 +252,7 @@ void StatusController::UpdateStatus()
   else if (mode == AppMode::Book &&
       UsesFixedLayoutMinimalHud(current_book))
   {
-    app_.ts->SetScreen(app_.ts->screenright);
+    app_.ts->SetScreen(app_.ts->screenbottom);
     const int screen_width = app_.ts->LogicalWidth();
     const int screen_height = app_.ts->LogicalHeight();
     const status_layout_utils::FixedLayoutBottomHudLayout hud_layout =
@@ -287,7 +287,7 @@ void StatusController::UpdateStatus()
   }
   else
   {
-    app_.ts->SetScreen(app_.ts->screenleft);
+    app_.ts->SetScreen(app_.ts->screentop);
     const int savedBottomMargin = app_.ts->margin.bottom;
     app_.ts->margin.bottom = 0;
     u16 fgColor = app_.ts->GetFgColor();

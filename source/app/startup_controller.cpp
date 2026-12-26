@@ -188,17 +188,17 @@ void StartupController::DrawBootStatus(const char *title,
     app_.ts->SetStyle(TEXT_STYLE_BROWSER);
     app_.ts->SetPixelSize(10);
 
-    app_.ts->SetScreen(app_.ts->screenleft);
+    app_.ts->SetScreen(app_.ts->screentop);
     const int orientation = app_.ts->GetOrientation();
     if (!splash_drawn_ || splash_orientation_ != orientation ||
         splash_color_mode_ != savedColorMode) {
-      app_.ts->PrintSplash(app_.ts->screenleft);
+      app_.ts->PrintSplash(app_.ts->screentop);
       splash_drawn_ = true;
       splash_orientation_ = orientation;
       splash_color_mode_ = savedColorMode;
     }
 
-    app_.ts->SetScreen(app_.ts->screenright);
+    app_.ts->SetScreen(app_.ts->screenbottom);
     app_.ts->ClearScreen();
     app_.DrawBottomGradientBackground();
     app_.ts->DrawRect(8, 10, 232, fatal ? 76 : 64, 0xC618);

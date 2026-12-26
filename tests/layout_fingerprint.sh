@@ -61,6 +61,9 @@ open(sys.argv[2], 'w').write(text)
 PY
 export TREE
 FREETYPE="$(pkg-config --cflags --libs freetype2)"
+# Before the rename the screens were called left and right.
+grep -q screentop "$TREE/include/ui/text.h" ||
+  FREETYPE="-Dscreentop=screenleft -Dscreenbottom=screenright $FREETYPE"
 export FREETYPE
 bash "$WORK/build.sh" > "$WORK/log" 2>&1 || { tail -60 "$WORK/log" >&2; exit 1; }
 cat "$WORK"/result.* | sed "/^\[OK\]/d"

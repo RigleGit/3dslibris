@@ -26,7 +26,7 @@ public:
   };
   std::vector<Printed> printed;
   u16 left{}, right{};
-  u16 *screenleft = &left, *screenright = &right, *screen = screenleft;
+  u16 *screentop = &left, *screenbottom = &right, *screen = screentop;
   int width = 240, style = 2, color = 1, x = 0, y = 0;
   u8 orientation = 0, splash_orientation = 255;
   int GetStyle() {
@@ -159,7 +159,7 @@ void TestLoadingForHand(u8 handedness) {
     }
   assert(reconstructed == app.book.name);
   assert(text.printed.back().value == "1 / 17  (5%)");
-  assert(text.style == 2 && text.color == 1 && text.screen == text.screenleft);
+  assert(text.style == 2 && text.color == 1 && text.screen == text.screentop);
   // Cache-save progress can be drawn after a book was already in landscape.
   app.ApplyRenderOrientation(orientation_utils::ORIENT_LANDSCAPE);
   reader_internal::DrawOpeningSplashImpl(&app, 0, 0, "saving cache...");

@@ -8,7 +8,7 @@ void TestOpaqueInlineCacheBudget() {
   text.capture_rendered_text = true;
   text.display.width = 240; text.display.height = 400;
   std::vector<u16> screen(400 * 400, 0x07e0);
-  text.screenleft = text.screenright = screen.data(); text.SetScreen(screen.data());
+  text.screentop = text.screenbottom = screen.data(); text.SetScreen(screen.data());
   BookContext ctx; ctx.text = &text;
   Book book(ctx); book.SetFolderName(folder); book.SetFileName("opaque-cache.epub");
   book.format = FORMAT_EPUB;

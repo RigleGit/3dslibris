@@ -27,7 +27,7 @@ void App::SetMode(AppMode mode) {
   if ((mode == AppMode::Browser || mode == AppMode::Quit) && ts)
     ts->SetTopScreenWideMode(false);
   if (mode == AppMode::Browser && nav_.mode != AppMode::Browser && ts)
-    ts->MarkScreenDirty(ts->screenleft);
+    ts->MarkScreenDirty(ts->screentop);
   // Settings and other views reuse the footer buttons.
   if (mode == AppMode::Browser && nav_.mode != AppMode::Browser &&
       library_controller_)

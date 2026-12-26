@@ -89,7 +89,7 @@ struct App {
  void PresentIfDirty() {
    ++presentations;
    for(auto i=ts->printed.rbegin();i!=ts->printed.rend();++i) {
-     if(i->screen!=ts->screenleft) continue;
+     if(i->screen!=ts->screentop) continue;
      if(i->text=="metadata") {visible_phase=library_preload::Phase::Metadata;break;}
      if(i->text=="cover") {visible_phase=library_preload::Phase::Cover;break;}
    }
@@ -155,8 +155,8 @@ int main() {
  app.ts->printed.clear();owner.DrawLibraryPreload();
  bool complete=false,stale=false,instructions=false;
  for(const auto &line:app.ts->printed) {
-   complete|=line.screen==app.ts->screenleft && line.text=="PRELOAD COMPLETE";
-   stale|=line.screen==app.ts->screenleft && line.text=="scanning library";
+   complete|=line.screen==app.ts->screentop && line.text=="PRELOAD COMPLETE";
+   stale|=line.screen==app.ts->screentop && line.text=="scanning library";
    instructions|=line.text=="A / B: return to settings";
  }
  assert(complete && instructions && !stale && "completed preload must visibly replace the active progress view");

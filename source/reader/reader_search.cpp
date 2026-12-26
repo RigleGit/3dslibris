@@ -162,7 +162,7 @@ void ReaderController::DrawSearch() {
   if (!s.active || app_.ShouldAbortWork()) return;
   if (s.editor) {
     app_.ApplyRenderOrientation(app_.portrait_orientation);
-    ts->SetScreen(ts->screenright);
+    ts->SetScreen(ts->screenbottom);
     app_.DrawBottomGradientBackground();
     const int old_style = ts->GetStyle();
     ts->SetStyle(TEXT_STYLE_BROWSER);
@@ -191,7 +191,7 @@ void ReaderController::DrawSearch() {
       ts->PrintString(s.message.substr(message_lines[i].start,
           message_lines[i].end - message_lines[i].start).c_str());
     }
-    ts->SetStyle(old_style); ts->MarkScreenDirty(ts->screenright);
+    ts->SetStyle(old_style); ts->MarkScreenDirty(ts->screenbottom);
   } else {
     app_.ApplyRenderOrientation(app_.reader_layout.orientation);
     Page *page = s.book->GetPage();
@@ -205,7 +205,7 @@ void ReaderController::DrawSearch() {
     page->Draw(ts, on_match ? &highlight : nullptr);
     s.book->TrimReflowPageCache();
     const bool landscape = orientation_utils::IsLandscape(s.book->GetOrientation());
-    ts->SetScreen(landscape ? ts->screenright : ts->screenleft);
+    ts->SetScreen(landscape ? ts->screenbottom : ts->screentop);
     const int height = ts->LogicalHeight();
     const ScopedTextState saved_state(ts, ScopedTextState::LeaveScreen);
     ts->margin.bottom = 0; ts->SetStyle(TEXT_STYLE_BROWSER); ts->SetPixelSize(10);

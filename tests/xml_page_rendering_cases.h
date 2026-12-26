@@ -18,7 +18,7 @@ void TestImageSelectionGeometry() {
   tc.text.capture_rendered_text = true;
   Text &text = tc.text;
   u16 left = 0, right = 0;
-  text.screenleft = &left; text.screenright = &right;
+  text.screentop = &left; text.screenbottom = &right;
   Book book(tc.ctx);
   Page &page = *book.AppendPage();
   InlineImageLayoutPlan plan{};
@@ -61,7 +61,7 @@ void TestDisabledImageLayout() {
     tc.paragraph_spacing=0;tc.text.SetPixelSize(14);
     tc.text.capture_rendered_text=true;
     u16 left=0,right=0;
-    tc.text.screenleft=&left;tc.text.screenright=&right;
+    tc.text.screentop=&left;tc.text.screenbottom=&right;
     Book book(tc.ctx);
     parsedata_t p=MakeParseData(tc,book);
     p.docpath="book.xhtml";
@@ -96,7 +96,7 @@ void TestSearchHighlightGeometry() {
   text.capture_rendered_text = true;
   text.display.width = 240;
   u16 left = 0, right = 0;
-  text.screenleft = &left; text.screenright = &right;
+  text.screentop = &left; text.screenbottom = &right;
   Book book(tc.ctx);
   Page &page = *book.AppendPage();
   const u32 content[] = {'x','a','b','\n','c','d','y'};
@@ -185,8 +185,8 @@ void TestXmlPageRenderingContinuity() {
           tc.text.landscape = orientation_utils::IsLandscape(orientation);
           tc.text.capture_rendered_text = true;
           u16 left = 0, right = 0;
-          tc.text.screenleft = &left;
-          tc.text.screenright = &right;
+          tc.text.screentop = &left;
+          tc.text.screenbottom = &right;
           Book book(tc.ctx);
 
           std::string expected;
@@ -266,8 +266,8 @@ void MeasureRendererScreenRows(unsigned char orientation, int pixel_size,
   tc.text.landscape = orientation_utils::IsLandscape(orientation);
   tc.text.capture_rendered_text = true;
   u16 left = 0, right = 0;
-  tc.text.screenleft = &left;
-  tc.text.screenright = &right;
+  tc.text.screentop = &left;
+  tc.text.screenbottom = &right;
   Book book(tc.ctx);
   Page &page = *book.AppendPage();
   std::vector<u32> buf;
@@ -304,7 +304,7 @@ int CountGeometryViolations(const Text &text, unsigned char orientation,
   for (const Text::RenderedGlyph &g : text.rendered_glyphs) {
     if (g.codepoint <= 32)
       continue;
-    const bool left = g.screen == text.screenleft;
+    const bool left = g.screen == text.screentop;
     if (g.x + g.width > text.LogicalWidthFor(left) - text.margin.right)
       bad++;
     if (g.y > text.LogicalHeightFor(left))
@@ -338,8 +338,8 @@ ScreenBreakCaseResult RunScreenBreakCase(unsigned char orientation,
   tc.text.landscape = orientation_utils::IsLandscape(orientation);
   tc.text.capture_rendered_text = true;
   u16 left = 0, right = 0;
-  tc.text.screenleft = &left;
-  tc.text.screenright = &right;
+  tc.text.screentop = &left;
+  tc.text.screenbottom = &right;
   Book book(tc.ctx);
   Page &page = *book.AppendPage();
 
@@ -503,8 +503,8 @@ bool ParseWithOneRowOverfill(unsigned char orientation, int pixel_size,
   tc.text.landscape = orientation_utils::IsLandscape(orientation);
   tc.text.capture_rendered_text = true;
   u16 left = 0, right = 0;
-  tc.text.screenleft = &left;
-  tc.text.screenright = &right;
+  tc.text.screentop = &left;
+  tc.text.screenbottom = &right;
   Book book(tc.ctx);
   parsedata_t p = MakeParseData(tc, book);
   p.base_font_size_px = (u8)pixel_size;
@@ -537,7 +537,7 @@ bool ParseWithOneRowOverfill(unsigned char orientation, int pixel_size,
   for (const Text::RenderedGlyph &g : tc.text.rendered_glyphs) {
     if (g.codepoint <= 32)
       continue;
-    const bool on_left = g.screen == tc.text.screenleft;
+    const bool on_left = g.screen == tc.text.screentop;
     if (g.x + g.width > tc.text.LogicalWidthFor(on_left) - tc.text.margin.right)
       (*geometry)++;
   }
@@ -598,8 +598,8 @@ void TestHrAtPageEdgeKeepsFollowingHeading() {
   tc.text.SetPixelSize(12);
   tc.text.capture_rendered_text = true;
   u16 left = 0, right = 0;
-  tc.text.screenleft = &left;
-  tc.text.screenright = &right;
+  tc.text.screentop = &left;
+  tc.text.screenbottom = &right;
   Book book(tc.ctx);
   parsedata_t p = MakeParseData(tc, book);
   p.pen.y = tc.text.margin.top + tc.text.GetHeight();
@@ -639,7 +639,7 @@ void ExpectAlignedGlyphLines(Text &text, int alignment) {
       end++;
     const int width = (int)(end - start) * text.GetAdvance('A');
     const int available = text.LogicalWidthFor(
-        glyphs[start].screen == text.screenleft) - text.margin.left -
+        glyphs[start].screen == text.screentop) - text.margin.left -
         text.margin.right;
     const int offset = alignment == 1 ? (available - width) / 2
                                      : available - width;
@@ -659,8 +659,8 @@ void TestEmbeddedCssParagraphSpacing() {
         tc.publisher_horizontal_margins = horizontal;
         tc.text.capture_rendered_text = true;
         u16 left = 0, right = 0;
-        tc.text.screenleft = &left;
-        tc.text.screenright = &right;
+        tc.text.screentop = &left;
+        tc.text.screenbottom = &right;
         Book book(tc.ctx);
         parsedata_t p = MakeParseData(tc, book);
         p.pen.y = tc.text.margin.top + tc.text.GetHeight();
@@ -695,8 +695,8 @@ void TestAdjacentDivsStartSeparateLines() {
   tc.publisher_block_margins = true;
   tc.text.capture_rendered_text = true;
   u16 left = 0, right = 0;
-  tc.text.screenleft = &left;
-  tc.text.screenright = &right;
+  tc.text.screentop = &left;
+  tc.text.screenbottom = &right;
   Book book(tc.ctx);
   parsedata_t p = MakeParseData(tc, book);
   p.pen.y = tc.text.margin.top + tc.text.GetHeight();
@@ -734,8 +734,8 @@ void TestAdjacentDivsAfterBandImageStartSeparateLines() {
     tc.paragraph_spacing = 0;
     tc.text.capture_rendered_text = true;
     u16 left = 0, right = 0;
-    tc.text.screenleft = &left;
-    tc.text.screenright = &right;
+    tc.text.screentop = &left;
+    tc.text.screenbottom = &right;
     Book book(tc.ctx);
     parsedata_t p = MakeParseData(tc, book);
     p.pen.y = tc.text.margin.top + tc.text.GetHeight();
@@ -788,8 +788,8 @@ void TestEmbeddedCssAlignedLines() {
     tc.paragraph_spacing = 0;
     tc.text.capture_rendered_text = true;
     u16 left = 0, right = 0;
-    tc.text.screenleft = &left;
-    tc.text.screenright = &right;
+    tc.text.screentop = &left;
+    tc.text.screenbottom = &right;
     Book book(tc.ctx);
     parsedata_t p = MakeParseData(tc, book);
     p.pen.y = tc.text.margin.top + tc.text.GetHeight();
@@ -825,8 +825,8 @@ void TestXmlAlignedLines() {
         tc.text.landscape = orientation_utils::IsLandscape(orientation);
         tc.text.capture_rendered_text = true;
         u16 left = 0, right = 0;
-        tc.text.screenleft = &left;
-        tc.text.screenright = &right;
+        tc.text.screentop = &left;
+        tc.text.screenbottom = &right;
         Book book(tc.ctx);
         parsedata_t p = MakeParseData(tc, book);
         p.pen.y = tc.text.margin.top + tc.text.GetHeight();

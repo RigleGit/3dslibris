@@ -52,7 +52,7 @@ struct Text {
   struct Cleared { u16 *screen; int x0, y0, x1, y1; };
   struct Margins { int left = 12, right = 12, bottom = 36; } margin;
   u16 left{}, right{};
-  u16 *screenleft = &left, *screenright = &right, *screen = screenleft;
+  u16 *screentop = &left, *screenbottom = &right, *screen = screentop;
   u8 orientation = orientation_utils::ORIENT_LANDSCAPE;
   int style = 7, x = 0, y = 0;
   std::vector<Printed> printed;
@@ -73,11 +73,11 @@ struct Text {
   void SetClipToContentEnabled(bool) {}
   int LogicalWidth() const {
     return orientation_utils::IsLandscape(orientation)
-        ? (screen == screenleft ? 400 : 320) : 240;
+        ? (screen == screentop ? 400 : 320) : 240;
   }
   int LogicalHeight() const {
     return orientation_utils::IsLandscape(orientation)
-        ? 240 : (screen == screenleft ? 400 : 320);
+        ? 240 : (screen == screentop ? 400 : 320);
   }
   int GetStringWidth(const char *value, int) const { return std::strlen(value) * 6; }
   u16 GetFgColor() const { return 0; }
@@ -135,7 +135,7 @@ static void CheckOpening(u8 orientation) {
   const bool landscape = orientation_utils::IsLandscape(orientation);
   const int width = landscape ? 320 : 240;
   const int height = landscape ? 240 : 400;
-  u16 *expected_screen = landscape ? text.screenright : text.screenleft;
+  u16 *expected_screen = landscape ? text.screenbottom : text.screentop;
   test::ExpectEq("opening draws one HUD strip", text.cleared.size(), 1);
   for (const auto &rect : text.cleared) {
     test::ExpectTrue("opening HUD uses the active screen", rect.screen == expected_screen);
@@ -152,7 +152,7 @@ static void CheckOpening(u8 orientation) {
     found_opening |= line.value == "opening";
   }
   test::ExpectTrue("opening state remains visible without current book", found_opening);
-  test::ExpectTrue("HUD restores screen", text.screen == text.screenleft);
+  test::ExpectTrue("HUD restores screen", text.screen == text.screentop);
   test::ExpectEq("HUD restores style", text.style, 7);
   test::ExpectEq("HUD restores margin", text.margin.bottom, 36);
 }

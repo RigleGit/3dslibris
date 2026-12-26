@@ -235,7 +235,7 @@ void Button::Draw(u16 *screen, bool highlight) {
   ts->SetScreen(screen);
   ts->SetStyle(text.style);
 
-  const int logicalWidth = ts->LogicalWidthFor(screen == ts->screenleft);
+  const int logicalWidth = ts->LogicalWidthFor(screen == ts->screentop);
   const int logicalHeight = ScreenHeightPx(screen, ts);
   const int stride = ts->BufferStride();
 

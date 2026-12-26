@@ -57,7 +57,7 @@ static void DrawMuPdfLoadFailure(Book *book, Text *ts, int page_index,
   ts->SetStyle(TEXT_STYLE_BROWSER);
   ts->margin.bottom = 0;
 
-  ts->SetScreen(ts->screenleft);
+  ts->SetScreen(ts->screentop);
   ts->ClearScreen();
   if (complex_page) {
     ts->SetPen(14, 28);
@@ -77,11 +77,11 @@ static void DrawMuPdfLoadFailure(Book *book, Text *ts, int page_index,
     ts->PrintString(page_msg);
   }
 
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   if (!book->DrawBottomGradientBackground())
     ts->ClearScreen();
   else
-    ts->MarkScreenDirty(ts->screenright);
+    ts->MarkScreenDirty(ts->screenbottom);
   if (complex_page) {
     ts->SetPen(12, 22);
     ts->PrintString("Page too complex.");
@@ -272,7 +272,7 @@ static void DrawMuPdfTopWithCpu(
     bool has_interactive_tile, const pdf_view_utils::NormalizedRect &viewport,
     const pdf_view_utils::PreviewLayout &top_layout) {
   const bool high_quality_viewport = !mupdf_state->viewport.interaction_active;
-  ts->SetScreen(ts->screenleft);
+  ts->SetScreen(ts->screentop);
   ts->ClearScreen();
   DBG_LOGF_CAT(mupdf_state->reporter, DBG_LEVEL_TRACE, DBG_CAT_RENDER,
                "MUPDF draw: left-screen-blit-begin page=%d "
@@ -282,14 +282,14 @@ static void DrawMuPdfTopWithCpu(
   bool ok = false;
   if (has_interactive_tile) {
     ok = BlitBitmapCacheViewport(
-        ts, ts->screenleft, mupdf_state->target_top_height,
+        ts, ts->screentop, mupdf_state->target_top_height,
         top_layout.width, top_layout.height,
         mupdf_state->current_interactive_tile, viewport,
         high_quality_viewport, top_layout.x, top_layout.y);
   }
   if (!ok && BitmapCacheValid(mupdf_state->current_preview, page_index)) {
     ok = BlitBitmapCacheViewport(
-        ts, ts->screenleft, mupdf_state->target_top_height,
+        ts, ts->screentop, mupdf_state->target_top_height,
         top_layout.width, top_layout.height, mupdf_state->current_preview,
         viewport, high_quality_viewport, top_layout.x, top_layout.y);
   }

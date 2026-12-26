@@ -80,7 +80,7 @@ void BlitRgb565BitmapScaledCrop(Text *text, u16 *screen, int, int, int, int w, i
                                 const u16 *, size_t, int, int, int, int, int,
                                 int, bool quality, int) {
   qualities.push_back(quality);
-  if (screen == text->screenright) bottom_blit_pixels += (size_t)w*h;
+  if (screen == text->screenbottom) bottom_blit_pixels += (size_t)w*h;
 }
 } // namespace fixed_layout_blit_utils
 struct Page {
@@ -235,7 +235,7 @@ struct Fixture {
       ry = 239 - x;
     }
     if(reader.image_viewer_ && reader.image_viewer_->preview_viewport_valid)
-      app.ts->screenright_cache_generation=reader.image_viewer_->preview_expected_generation;
+      app.ts->screenbottom_cache_generation=reader.image_viewer_->preview_expected_generation;
     reader.RunImageViewerFrame(
         FrameInput(down, held, (held & KEY_TOUCH) != 0, rx, ry, 0));
   }
@@ -285,7 +285,7 @@ void TestLayout() {
           assert(s.overview.y + s.overview.height < b.y);
       }
       for (const auto &p : f.app.ts->printed) {
-        assert(p.screen == f.app.ts->screenright);
+        assert(p.screen == f.app.ts->screenbottom);
         for (const auto &b : skins) {
           if (p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y <= b.y + b.h) {
             // Leave 6px below glyphs, including the 2px descenders/parens,
@@ -580,7 +580,7 @@ int main(int argc, char **argv) {
     s.preview.pixels.reset(new u16[(size_t)s.preview.width*s.preview.height]());
     s.preview_ready=true;
     f.Draw();
-    f.app.ts->screenright_cache_generation=s.preview_expected_generation;
+    f.app.ts->screenbottom_cache_generation=s.preview_expected_generation;
     bottom_blit_pixels=0;
     f.Input(KEY_DRIGHT,KEY_DRIGHT);
     assert(bottom_blit_pixels==0 && "resident pan must restore border strips, not blit the full preview");

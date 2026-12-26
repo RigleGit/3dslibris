@@ -374,14 +374,14 @@ void ReaderController::DrawImageViewer() {
       s.panel_orientation != app_.reader_layout.orientation ||
       s.panel_zoom != s.viewport.zoom_index || s.panel_enabled != enabled ||
       s.panel_status != status || s.panel_fg != ts->GetFgColor() ||
-      s.panel_bg != ts->GetBgColor() || ts->screenright_dirty ||
+      s.panel_bg != ts->GetBgColor() || ts->screenbottom_dirty ||
       (s.preview_viewport_valid &&
-       s.preview_expected_generation != ts->screenright_cache_generation);
+       s.preview_expected_generation != ts->screenbottom_cache_generation);
   if (!s.HasImage()) {
-    ts->SetScreen(ts->screenleft);
+    ts->SetScreen(ts->screentop);
     ts->ClearScreen();
   }
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   if (redraw_panel) {
     s.preview_viewport_valid = false;
     ts->ClearScreen();
@@ -429,14 +429,14 @@ void ReaderController::DrawImageViewer() {
       }
     }
     if (!gpu_drawn && s.image.pixels) {
-      ts->SetScreen(ts->screenleft);
+      ts->SetScreen(ts->screentop);
       ts->ClearScreen();
       const auto rotated=image_view::RotateLayout(placement,virtual_top.width,virtual_top.height,s.quarter_turns);
-      Blit(ts, ts->screenleft, top.height, rotated.x, rotated.y,
+      Blit(ts, ts->screentop, top.height, rotated.x, rotated.y,
            rotated.width, rotated.height, s.image, cx, cy, cw, ch,
            !s.viewport.interaction_active,s.quarter_turns);
     }
-    ts->SetScreen(ts->screenright);
+    ts->SetScreen(ts->screenbottom);
     s.overview = OverviewLayout(s, bottom.width, bottom.height);
     if(!s.preview.pixels && s.image.pixels) {
       const auto size=image_view::RequiredSize(s.image.original_width,s.image.original_height,320,320,2);
@@ -453,18 +453,18 @@ void ReaderController::DrawImageViewer() {
       if(s.preview_viewport_valid) {
         fixed_layout_preview_panel::ContentKey content{};
         content.pixels=s.preview.pixels.get();content.pixel_count=s.preview.PixelCount();
-        content.screen=ts->screenright;content.stride=ts->BufferStride();
+        content.screen=ts->screenbottom;content.stride=ts->BufferStride();
         content.bitmap_width=s.preview.width;content.bitmap_height=s.preview.height;
         content.screen_width=bottom.width;content.screen_height=bottom.height;
         content.quarter_turns=s.quarter_turns;
         content.layout={s.overview.x,s.overview.y,s.overview.width,s.overview.height};
         fixed_layout_preview_panel::RestoreBorder(ts,content,s.preview_viewport);
-      } else Blit(ts,ts->screenright,bottom.height,s.overview.x,s.overview.y,
+      } else Blit(ts,ts->screenbottom,bottom.height,s.overview.x,s.overview.y,
           s.overview.width,s.overview.height,s.preview,0,0,s.preview.width,s.preview.height,true,s.quarter_turns);
-    } else if(s.image.pixels) Blit(ts,ts->screenright,bottom.height,s.overview.x,s.overview.y,
+    } else if(s.image.pixels) Blit(ts,ts->screenbottom,bottom.height,s.overview.x,s.overview.y,
         s.overview.width,s.overview.height,s.image,0,0,s.image.width,s.image.height,true,s.quarter_turns);
     const auto preview_rect=image_view::RotateRect(rect,s.quarter_turns);
-    ts->SetScreen(ts->screenright);
+    ts->SetScreen(ts->screenbottom);
     ts->DrawRect(
         s.overview.x + (int)(preview_rect.left * s.overview.width),
         s.overview.y + (int)(preview_rect.top * s.overview.height),
@@ -479,11 +479,11 @@ void ReaderController::DrawImageViewer() {
         s.overview.y + (int)((preview_rect.top + preview_rect.height) * s.overview.height) -
             vy};
     s.preview_viewport_valid = s.preview.pixels && s.preview_ready;
-    s.preview_expected_generation = ts->screenright_cache_generation + 1;
+    s.preview_expected_generation = ts->screenbottom_cache_generation + 1;
     if (gpu_drawn && s.preview_ready && s.preview.pixels)
       s.image.pixels.reset();
   }
-  ts->SetScreen(ts->screenright);
+  ts->SetScreen(ts->screenbottom);
   if (redraw_panel) {
     DrawViewerStatus(ts, status, bottom.width, bottom.height);
     for (int i = 0; i < ReaderImageViewerSession::ControlCount; ++i)

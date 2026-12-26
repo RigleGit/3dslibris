@@ -24,13 +24,13 @@ public:
   u16 fgcolor;
   bool usefgcolor;
   bool usebgcolor;
-  u16 *screen, *screenleft, *screenright, *offscreen;
+  u16 *screen, *screentop, *screenbottom, *offscreen;
   struct { int left, right, top, bottom; } margin;
   struct { int width, height; } display;
   int linespacing;
   bool linebegan, bold, italic;
-  u64 screenright_cache_generation = 1;
-  bool screenleft_dirty, screenright_dirty;
+  u64 screenbottom_cache_generation = 1;
+  bool screentop_dirty, screenbottom_dirty;
 
   // Opt-in recording for tests that exercise the real Page::Draw loop.
   bool capture_rendered_text = false;
@@ -47,9 +47,9 @@ public:
 
   Text()
       : pixelsize(14), fgcolor(0), usefgcolor(false), usebgcolor(false),
-        screen(nullptr), screenleft(nullptr), screenright(nullptr),
+        screen(nullptr), screentop(nullptr), screenbottom(nullptr),
         offscreen(nullptr), linespacing(1), linebegan(false), bold(false),
-        italic(false), screenleft_dirty(true), screenright_dirty(true) {
+        italic(false), screentop_dirty(true), screenbottom_dirty(true) {
     bgcolor.r = 15; bgcolor.g = 15; bgcolor.b = 15;
     margin.left = 12; margin.right = 12; margin.top = 10; margin.bottom = 36;
     display.width = 400; display.height = 240;
@@ -132,9 +132,9 @@ public:
     if (capture_rendered_text && landscape) return 240;
     return is_left_buffer ? 400 : 320;
   }
-  int LogicalWidth() const { return LogicalWidthFor(screen == screenleft); }
+  int LogicalWidth() const { return LogicalWidthFor(screen == screentop); }
   int LogicalHeight() const {
-    return capture_rendered_text ? LogicalHeightFor(screen == screenleft)
+    return capture_rendered_text ? LogicalHeightFor(screen == screentop)
                                  : display.height;
   }
 

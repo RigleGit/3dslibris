@@ -51,8 +51,8 @@ struct Book {
 };
 static const int TEXT_STYLE_BROWSER=1;
 struct Text {
-  bool screenright_dirty=false;
-  struct { bool valid=false; int x0=0, y0=0, x1=0, y1=0; } screenright_dirty_rect;
+  bool screenbottom_dirty=false;
+  struct { bool valid=false; int x0=0, y0=0, x1=0, y1=0; } screenbottom_dirty_rect;
   int style=7;
   int GetStyle() const { return style; }
   void SetStyle(int value) { style=value; }
@@ -83,10 +83,10 @@ bool PumpDeferredFixedLayoutWork(Book *) { ++pumps; return true; }
 namespace book_nav {
 void DrawPage(Book *b, Text *t) {
   draw_interactions.push_back(b->interaction);
-  t->screenright_dirty=true; t->screenright_dirty_rect.valid=true;
-  t->screenright_dirty_rect.x0=20; t->screenright_dirty_rect.x1=160;
-  t->screenright_dirty_rect.y0=b->damage == 1 ? 60 : b->damage == 3 ? 280 : 0;
-  t->screenright_dirty_rect.y1=b->damage == 1 ? 160 : b->damage == 2 ? 15 : 320;
+  t->screenbottom_dirty=true; t->screenbottom_dirty_rect.valid=true;
+  t->screenbottom_dirty_rect.x0=20; t->screenbottom_dirty_rect.x1=160;
+  t->screenbottom_dirty_rect.y0=b->damage == 1 ? 60 : b->damage == 3 ? 280 : 0;
+  t->screenbottom_dirty_rect.y1=b->damage == 1 ? 160 : b->damage == 2 ? 15 : 320;
 }
 bool TurnPage(Book *, Text *, uint16_t *, uint16_t, int direction) {
   ++turn_calls; turn_direction=direction; return turn_succeeds;
@@ -97,8 +97,8 @@ namespace fixed_layout_input {
 #include "pad_handler.inc"
 }
 static bool Frame(App &app, Book &book, Text &text, uint32_t down=0, uint32_t held=0, int x=0, int y=0, const ReaderControls *controls=nullptr) {
-  text.screenright_dirty=false;
-  text.screenright_dirty_rect.valid=false;
+  text.screenbottom_dirty=false;
+  text.screenbottom_dirty_rect.valid=false;
   const FrameInput input(down, held, (held & KEY_TOUCH) != 0, x, y, now);
   const ReaderControls empty={};
   const ReaderControls &ctrl=controls ? *controls : empty; uint16_t page=0;
