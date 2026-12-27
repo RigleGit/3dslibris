@@ -2,8 +2,7 @@
     3dslibris - app_accessors.cpp
     Extracted from app.cpp to reduce the size of the App god-file.
     Contains trivial getters/setters and small forwarders for opening state,
-    deferred relayout state, session IDs, PDF touch tracking, inline-link
-    interaction, lifecycle queries, and page-repeat helpers.
+    session IDs, PDF touch tracking, inline-link interaction, lifecycle queries, and page-repeat helpers.
 
     No behavior change — pure code motion.
 */
@@ -206,61 +205,6 @@ void App::SetOpeningOldPosition(int old_position)
 std::list<int> &App::MutableOpeningOldBookmarks()
 {
   return reader_state_.opening.old_bookmarks;
-}
-
-bool App::IsDeferredRelayoutPending() const
-{
-  return reader_state_.deferred_relayout.pending;
-}
-
-void App::SetDeferredRelayoutPending(bool pending)
-{
-  reader_state_.deferred_relayout.pending = pending;
-}
-
-Book *App::GetDeferredRelayoutBook() const
-{
-  return reader_state_.deferred_relayout.book;
-}
-
-void App::SetDeferredRelayoutBook(Book *book)
-{
-  reader_state_.deferred_relayout.book = book;
-}
-
-int App::GetDeferredRelayoutOldPageCount() const
-{
-  return reader_state_.deferred_relayout.old_page_count;
-}
-
-void App::SetDeferredRelayoutOldPageCount(int old_page_count)
-{
-  reader_state_.deferred_relayout.old_page_count = old_page_count;
-}
-
-int App::GetDeferredRelayoutOldPosition() const
-{
-  return reader_state_.deferred_relayout.old_position;
-}
-
-void App::SetDeferredRelayoutOldPosition(int old_position)
-{
-  reader_state_.deferred_relayout.old_position = old_position;
-}
-
-std::list<int> &App::MutableDeferredRelayoutOldBookmarks()
-{
-  return reader_state_.deferred_relayout.old_bookmarks;
-}
-
-int App::GetDeferredRelayoutInitialPosition() const
-{
-  return reader_state_.deferred_relayout.initial_position;
-}
-
-void App::SetDeferredRelayoutInitialPosition(int initial_position)
-{
-  reader_state_.deferred_relayout.initial_position = initial_position;
 }
 
 unsigned int App::GetCurrentBookSessionId() const

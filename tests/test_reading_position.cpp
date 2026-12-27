@@ -174,13 +174,6 @@ struct App {
   void PauseBrowserJobs() {}
   bool IsNew3dsDevice() const { return true; }
   void ApplyRenderOrientation(unsigned char) {}
-  void SetDeferredRelayoutPending(bool) {}
-  Book *GetDeferredRelayoutBook() const { return nullptr; }
-  void SetDeferredRelayoutBook(Book *) {}
-  void SetDeferredRelayoutOldPageCount(int) {}
-  void SetDeferredRelayoutOldPosition(int) {}
-  std::list<int> &MutableDeferredRelayoutOldBookmarks() { static std::list<int> none; return none; }
-  void SetDeferredRelayoutInitialPosition(int) {}
   void SetOpeningPending(bool) {}
   void SetOpeningBook(Book *) {}
   void SetOpeningSessionId(unsigned value) { opening.session=value; }
@@ -245,7 +238,6 @@ struct ReaderController {
   bool AdvanceCachePreparation(const FrameInput &);
   void TryPersistProgress(Book *, bool);
   void ResetProgressAutosave(Book *);
-  void ClearDeferredRelayoutState() {}
   void InvalidateImageViewer() {}
   void InvalidateSearch(bool) {}
 };

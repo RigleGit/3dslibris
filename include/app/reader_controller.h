@@ -59,12 +59,10 @@ private:
   void CloseImageViewer();
   bool ImageViewerValid() const;
   std::unique_ptr<ReaderImageViewerSession> image_viewer_;
-  void ClearDeferredRelayoutState();
   void DrawSearch();
   void StartSearch(bool backwards, bool first);
   void EditSearchText();
   std::unique_ptr<ReaderSearchSession> search_;
-  bool MaybeFinalizeDeferredRelayout(Book *book, int page_count);
   void MarkProgressDirty(Book *book);
   void TryPersistProgress(Book *book, bool force);
   void ResetProgressAutosave(Book *book);

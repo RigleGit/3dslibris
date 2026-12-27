@@ -233,17 +233,6 @@ public:
   unsigned int GetCurrentBookSessionId() const;
   void SetCurrentBookSessionId(unsigned int session_id);
   unsigned int AllocateBookSessionId();
-  bool IsDeferredRelayoutPending() const;
-  void SetDeferredRelayoutPending(bool pending);
-  Book *GetDeferredRelayoutBook() const;
-  void SetDeferredRelayoutBook(Book *book);
-  int GetDeferredRelayoutOldPageCount() const;
-  void SetDeferredRelayoutOldPageCount(int old_page_count);
-  int GetDeferredRelayoutOldPosition() const;
-  void SetDeferredRelayoutOldPosition(int old_position);
-  std::list<int> &MutableDeferredRelayoutOldBookmarks();
-  int GetDeferredRelayoutInitialPosition() const;
-  void SetDeferredRelayoutInitialPosition(int initial_position);
   unsigned int GetLayoutRevision() const;
   void SetLayoutRevision(unsigned int layout_revision);
   bool IsPdfTouchDragActive() const;
@@ -334,20 +323,6 @@ private:
           old_page_count(0), old_position(0), old_bookmarks() {}
   };
 
-  struct DeferredRelayoutState
-  {
-    bool pending;
-    Book *book;
-    int old_page_count;
-    int old_position;
-    std::list<int> old_bookmarks;
-    int initial_position;
-
-    DeferredRelayoutState()
-        : pending(false), book(nullptr), old_page_count(0), old_position(0),
-          old_bookmarks(), initial_position(0) {}
-  };
-
   static bool IsFontMode(AppMode mode);
 
   struct NavigationState
@@ -366,7 +341,6 @@ private:
   struct ReaderRuntimeState
   {
     OpeningState opening;
-    DeferredRelayoutState deferred_relayout;
     Book *bookcurrent;
     unsigned int current_book_session_id;
     unsigned int next_book_session_id;
@@ -382,7 +356,7 @@ private:
     reader::PageRepeatState page_repeat;
 
     ReaderRuntimeState()
-        : opening(), deferred_relayout(), bookcurrent(nullptr),
+        : opening(), bookcurrent(nullptr),
           current_book_session_id(0), next_book_session_id(1),
           layout_revision(0),
           pdf_touch_drag_active(false), pdf_touch_last_x(-1),

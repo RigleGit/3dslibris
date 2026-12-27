@@ -45,7 +45,6 @@
 #include "reader/reflow_reader_input.h"
 #include "ui/button.h"
 #include "shared/debug_log.h"
-#include "book/layout_reflow.h"
 #include "formats/common/reflow_preparation.h"
 #include "formats/common/reflow_block_cache.h"
 #include "reader/search_session.h"
@@ -77,16 +76,6 @@ void DrawOpeningSplashWithProgress(unsigned done, unsigned total,
   // A stepped preparation draws its own progress (AdvanceCachePreparation).
   if (!app->IsOpeningPending())
     DrawOpeningSplashImpl(app, done, total);
-}
-
-void ReaderController::ClearDeferredRelayoutState()
-{
-  app_.SetDeferredRelayoutPending(false);
-  app_.SetDeferredRelayoutBook(NULL);
-  app_.SetDeferredRelayoutOldPageCount(0);
-  app_.SetDeferredRelayoutOldPosition(0);
-  app_.MutableDeferredRelayoutOldBookmarks().clear();
-  app_.SetDeferredRelayoutInitialPosition(0);
 }
 
 void ReaderController::OnAppletSuspendRequested()
@@ -172,39 +161,6 @@ void ReaderController::ResetProgressAutosave(Book *book)
   progress_autosave_book_ = book;
   progress_autosave_dirty_ = false;
   last_progress_persist_ms_ = osGetTime();
-}
-
-bool ReaderController::MaybeFinalizeDeferredRelayout(Book *book, int page_count)
-{
-  if (!book || !app_.IsDeferredRelayoutPending() ||
-      app_.GetDeferredRelayoutBook() != book)
-    return false;
-
-  if (deferred_relayout_utils::ShouldCancelFinalDeferredRelayout(
-          app_.IsDeferredRelayoutPending(), book->GetPosition(),
-          app_.GetDeferredRelayoutInitialPosition()))
-  {
-    ClearDeferredRelayoutState();
-    return false;
-  }
-
-  if (!deferred_relayout_utils::ShouldApplyFinalDeferredRelayout(
-          app_.IsDeferredRelayoutPending(), false,
-          book->GetPosition(), app_.GetDeferredRelayoutInitialPosition()))
-  {
-    return false;
-  }
-
-  book->SetPosition(layout_reflow::RemapPageIndexApprox(
-      app_.GetDeferredRelayoutOldPosition(),
-      app_.GetDeferredRelayoutOldPageCount(),
-      page_count));
-  ApplyRemappedBookmarks(
-      book, layout_reflow::RemapBookmarksApprox(
-                app_.MutableDeferredRelayoutOldBookmarks(),
-                app_.GetDeferredRelayoutOldPageCount(), page_count));
-  ClearDeferredRelayoutState();
-  return true;
 }
 
 bool ReaderController::AdvanceCachePreparation(const FrameInput &input) {
@@ -302,7 +258,7 @@ bool ReaderController::AdvanceCachePreparation(const FrameInput &input) {
   book->SetLayoutRevision(app_.GetLayoutRevision());
   if (app_.IsOpeningNeedsRelayout()) {
     const auto plan = deferred_relayout_utils::BuildOpenRelayoutPlan(
-        true, false, app_.GetOpeningOldPageCount(),
+        true, app_.GetOpeningOldPageCount(),
         app_.GetOpeningOldPosition(), book->GetPageCount(),
         app_.MutableOpeningOldBookmarks());
     if (plan.has_remap) {
@@ -533,11 +489,6 @@ void ReaderController::HandleEventInBook(const FrameInput &input)
       app_, bookcurrent_, ts, app_.prefs.get(), input,
       &pagecurrent, &pagecount, ctrl);
   if (app_.GetMode() == AppMode::ImageViewer) return;
-  if (MaybeFinalizeDeferredRelayout(bookcurrent_, (int)pagecount)) {
-    book_nav::DrawPage(bookcurrent_, ts);
-    status_dirty = true;
-    MarkProgressDirty(bookcurrent_);
-  }
   if (bookcurrent_->GetPosition() != position_before) {
 #ifdef DSLIBRIS_DEBUG
     DBG_LOGF(&app_,
@@ -619,7 +570,6 @@ void ReaderController::CloseBook(bool persist_progress)
   }
   ResetProgressAutosave(nullptr);
   ResetOpeningState(&app_);
-  ClearDeferredRelayoutState();
 }
 
 int ReaderController::GetBookIndex(Book *b)

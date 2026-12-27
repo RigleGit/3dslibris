@@ -118,7 +118,7 @@ struct Plan {
   int mapped_position;
   std::vector<unsigned> mapped_bookmarks;
 };
-static Plan BuildOpenRelayoutPlan(bool, bool, unsigned, unsigned, unsigned,
+static Plan BuildOpenRelayoutPlan(bool, unsigned, unsigned, unsigned,
                                   const std::vector<unsigned> &) {
   std::abort();
 }

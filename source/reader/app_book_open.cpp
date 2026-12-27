@@ -2,8 +2,8 @@
     3dslibris - app_book_open.cpp
     Extracted from app_book.cpp. Holds ReaderController::OpenBook, the
     central open/reopen pipeline: fast-path reuse, async reflow path,
-    synchronous parse path, deferred-relayout bookkeeping, and final
-    mode switch to the reader view.
+    synchronous parse path, relayout remap, and final mode switch to the reader
+    view.
 
     Shared helpers (SafeBookName, ReuseParsedBook, CaptureRelayoutState,
     DrawOpeningSplash*, ResetOpeningState, DetachCurrentBookForSwitch,
@@ -151,8 +151,6 @@ u8 ReaderController::OpenBook()
     DBG_LOGF(&app_, "recently-opened: recording t=%lu for \"%s\"",
              (unsigned long)selected_book->GetLastOpenedTime(),
              selected_book->GetFileName() ? selected_book->GetFileName() : "?");
-    if (app_.GetDeferredRelayoutBook() != app_.GetCurrentBook())
-      ClearDeferredRelayoutState();
     app_.RequestStatusRedraw();
     app_.SetPrefsLayoutNoticePending(false);
     CommitLayoutPageCount(selected_book);
@@ -165,7 +163,6 @@ u8 ReaderController::OpenBook()
 
   OpenBookRelayoutState relayout_state =
       CaptureRelayoutState(selected_book, needs_relayout);
-  ClearDeferredRelayoutState();
   ResetOpeningState(&app_);
 
   // While parsing a new book, avoid displaying stale browser highlight state.
@@ -249,26 +246,12 @@ u8 ReaderController::OpenBook()
   // Keep the reader roughly in the same part of the book after repagination.
   deferred_relayout_utils::OpenRelayoutPlan open_plan =
       deferred_relayout_utils::BuildOpenRelayoutPlan(
-          relayout_state.needs_relayout, false,
-          relayout_state.old_page_count, relayout_state.old_position, pageCount,
-          relayout_state.old_bookmarks);
+          relayout_state.needs_relayout, relayout_state.old_page_count,
+          relayout_state.old_position, pageCount, relayout_state.old_bookmarks);
   if (open_plan.has_remap)
   {
     bookcurrent_->SetPosition(open_plan.mapped_position);
     ApplyRemappedBookmarks(bookcurrent_, open_plan.mapped_bookmarks);
-  }
-  if (open_plan.defer_final_remap)
-  {
-    app_.SetDeferredRelayoutPending(true);
-    app_.SetDeferredRelayoutBook(bookcurrent_);
-    app_.SetDeferredRelayoutOldPageCount(relayout_state.old_page_count);
-    app_.SetDeferredRelayoutOldPosition(relayout_state.old_position);
-    app_.MutableDeferredRelayoutOldBookmarks() = relayout_state.old_bookmarks;
-    app_.SetDeferredRelayoutInitialPosition(open_plan.mapped_position);
-  }
-  else
-  {
-    ClearDeferredRelayoutState();
   }
 
   EnsureBookMode(&app_, "OpenBook: switched mode to APP_MODE_BOOK");

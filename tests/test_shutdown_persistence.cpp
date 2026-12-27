@@ -87,7 +87,6 @@ public:
   void CloseBook(bool persist_progress = true);
   void InvalidateImageViewer() {}
   void InvalidateSearch(bool) {}
-  void ClearDeferredRelayoutState() {}
 };
 void App::CloseBook() { reader_controller_->CloseBook(); }
 static void ResetOpeningState(App *) {}

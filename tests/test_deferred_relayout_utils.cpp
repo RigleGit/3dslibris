@@ -37,63 +37,26 @@ void ExpectListEq(const char *label, const std::list<int> &actual,
   }
 }
 
-void TestPlanWithoutDeferredFinalRemap() {
+void TestPlanRemapsAtOnce() {
   deferred_relayout_utils::OpenRelayoutPlan plan =
-      deferred_relayout_utils::BuildOpenRelayoutPlan(true, false, 100, 50, 25,
+      deferred_relayout_utils::BuildOpenRelayoutPlan(true, 100, 50, 25,
                                                      std::list<int>{10, 50});
-  ExpectFalse("no deferred remap when parse complete", plan.defer_final_remap);
-  ExpectEqualInt("initial remap still applied", plan.mapped_position, 12);
-  ExpectListEq("bookmarks remapped immediately", plan.mapped_bookmarks,
-               {2, 12});
-}
-
-void TestPlanWithDeferredFinalRemap() {
-  deferred_relayout_utils::OpenRelayoutPlan plan =
-      deferred_relayout_utils::BuildOpenRelayoutPlan(true, true, 100, 50, 25,
-                                                     std::list<int>{10, 50});
-  ExpectTrue("deferred remap enabled", plan.defer_final_remap);
-  ExpectEqualInt("initial remap uses partial page count", plan.mapped_position,
-                 12);
-  ExpectListEq("initial bookmarks use partial page count", plan.mapped_bookmarks,
-               {2, 12});
+  ExpectTrue("remap planned", plan.has_remap);
+  ExpectEqualInt("position remapped", plan.mapped_position, 12);
+  ExpectListEq("bookmarks remapped", plan.mapped_bookmarks, {2, 12});
 }
 
 void TestNoPlanWhenRelayoutNotNeeded() {
   deferred_relayout_utils::OpenRelayoutPlan plan =
-      deferred_relayout_utils::BuildOpenRelayoutPlan(false, true, 100, 50, 25,
+      deferred_relayout_utils::BuildOpenRelayoutPlan(false, 100, 50, 25,
                                                      std::list<int>{10, 50});
   ExpectFalse("no remap pending", plan.has_remap);
-  ExpectFalse("no final deferred remap", plan.defer_final_remap);
-}
-
-void TestFinalRemapAppliesOnlyIfUserStayedPut() {
-  ExpectTrue("apply when parse done and position unchanged",
-             deferred_relayout_utils::ShouldApplyFinalDeferredRelayout(
-                 true, false, 12, 12));
-  ExpectFalse("do not apply while parse still running",
-              deferred_relayout_utils::ShouldApplyFinalDeferredRelayout(
-                  true, true, 12, 12));
-  ExpectFalse("do not apply after user moved",
-              deferred_relayout_utils::ShouldApplyFinalDeferredRelayout(
-                  true, false, 13, 12));
-}
-
-void TestFinalRemapCancellation() {
-  ExpectTrue("cancel after user moved",
-             deferred_relayout_utils::ShouldCancelFinalDeferredRelayout(
-                 true, 13, 12));
-  ExpectFalse("keep pending while user stays put",
-              deferred_relayout_utils::ShouldCancelFinalDeferredRelayout(
-                  true, 12, 12));
 }
 
 } // namespace
 
 int main() {
-  TestPlanWithoutDeferredFinalRemap();
-  TestPlanWithDeferredFinalRemap();
+  TestPlanRemapsAtOnce();
   TestNoPlanWhenRelayoutNotNeeded();
-  TestFinalRemapAppliesOnlyIfUserStayedPut();
-  TestFinalRemapCancellation();
   return 0;
 }
