@@ -10,7 +10,6 @@
 #include "formats/common/book_meta_cache.h"
 #include "formats/common/library_metadata.h"
 #include "formats/common/xml_book_parser.h"
-#include "formats/fb2/fb2_parser.h"
 #include "formats/markdown/markdown_parser.h"
 #include "formats/mobi/mobi_parser.h"
 #include "formats/odt/odt_parser.h"
@@ -116,15 +115,6 @@ uint8_t ParseDjvu(Book *book, const char *path, bool) {
   return djvu_parser::Parse(book, path);
 }
 
-bool CanParseFb2(Book *book, bool fulltext) {
-  return fulltext && book_ext_utils::IsFb2Family(book->GetFileName());
-}
-
-uint8_t ParseFb2(Book *book, const char *path, bool fulltext) {
-  const BookParseDeps deps = BuildBookParseDeps(book);
-  return fb2_parser::Parse(book, path, fulltext, deps);
-}
-
 static const BookParserEntry kBookParsers[] = {
     {"txt", CanParseTxt, ParseTxt},
     {"rtf", CanParseRtf, ParseRtf},
@@ -135,7 +125,6 @@ static const BookParserEntry kBookParsers[] = {
     {"pdf", CanParsePdf, ParsePdf},
     {"cbz", CanParseCbz, ParseCbz},
     {"djvu", CanParseDjvu, ParseDjvu},
-    {"fb2", CanParseFb2, ParseFb2},
 };
 
 std::string BuildPath(Book *book) {
