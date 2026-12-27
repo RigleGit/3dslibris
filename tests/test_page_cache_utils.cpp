@@ -126,8 +126,11 @@ void TestReadLengthPrefixedString() {
   ExpectFalse("longer than the limit fails",
               page_cache_utils::ReadLengthPrefixedString16(fp, 12, true,
                                                            &value));
-  ExpectTrue("truncate", ftruncate(fileno(fp), 7) == 0);
-  ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
+  // Reopen it: glibc may still serve the bytes it buffered before the cut.
+  fclose(fp);
+  ExpectTrue("truncate", truncate(tmp_name, 7) == 0);
+  fp = fopen(tmp_name, "rb");
+  ExpectTrue("reopen", fp != NULL);
   ExpectFalse("truncated string fails",
               page_cache_utils::ReadLengthPrefixedString16(fp, 2048, true,
                                                            &value));
