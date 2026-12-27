@@ -17,7 +17,13 @@ namespace touch {
 void BuildCandidates(touchPosition,TouchCandidates*) {}
 bool HitsButton(const TouchCandidates&,Button*,int) { return false; }
 }
+struct NavStack {
+  unsigned pushes = 0;
+  void Push(u16) { ++pushes; }
+};
 struct Book {
+  NavStack back;
+  NavStack &GetNavBackStack() { return back; }
   std::vector<std::vector<uint32_t>> pages{{'h','i','t'}, {'h','i','t'}, {'n','o'}, {'n','o'}, {'h','i','t'}};
   std::vector<page_search::Events> events{5};
   bool delayed_pages = false;
@@ -145,6 +151,7 @@ void TestExistingSearchState() {
   input.keys_down=KEY_R;reader.RunSearchFrame(input);
   while(s.engine.GetStatus()==text_search::Searching) reader.RunSearchFrame({});
   assert(app.book.position==4 && !s.engine.Wrapped());
+  assert(app.book.back.pushes==0); // a search result leaves X as it was
   // Inspecting the continuation of a cross-page match keeps its original anchor.
   app.book.pages={{'a','b'},{'c','d'},{'x'}};s.query="abcd";s.pages=3;
   app.book.position=0;reader.StartSearch(false,true);

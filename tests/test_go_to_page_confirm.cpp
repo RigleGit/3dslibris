@@ -1,11 +1,18 @@
 #include <cassert>
 #include <memory>
+#include <vector>
 #include "settings/go_to_page_slider_utils.h"
 static unsigned long long osGetTime() { return 1000; }
+struct NavStack {
+  std::vector<unsigned short> pages;
+  void Push(unsigned short page) { pages.push_back(page); }
+};
 struct Book {
   int position = 5, target = -1, advances = 0;
   bool fail = false, fixed = false;
   int resets = 0, draws = 0;
+  NavStack back;
+  NavStack &GetNavBackStack() { return back; }
   int GetPageCount() const { return 80; }
   int GetPosition() const { return position; }
   bool IsFixedLayout() const { return fixed; }
@@ -52,6 +59,7 @@ int main() {
   GoToPageDialog dialog(success);
   assert(dialog.Confirm());
   assert(success.returned && success.captured_position == 70 && !dialog.open_);
+  assert(success.book.back.pages.empty()); // go-to-page leaves X as it was
   App failed;
   failed.book.fail = true;
   GoToPageDialog failed_dialog(failed);
@@ -70,5 +78,6 @@ int main() {
     assert(fixed_dialog.Confirm() && !fixed_dialog.open_);
     assert(fixed.book.position == target && fixed.book.draws == 1);
     assert(fixed.book.resets == (target == 5 ? 0 : 1));
+    assert(fixed.book.back.pages.empty());
   }
 }

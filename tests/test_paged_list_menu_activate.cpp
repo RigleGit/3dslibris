@@ -9,7 +9,10 @@ typedef unsigned short u16;
 #define DBG_LOGF(...) ((void)0)
 
 struct Text {};
-struct NavStack { void Push(u16) {} };
+struct NavStack {
+  std::vector<u16> pages;
+  void Push(u16 page) { pages.push_back(page); }
+};
 struct Book {
   bool fixed = true;
   int position = 3, resets = 0, draws = 0;
@@ -60,6 +63,10 @@ static void Check(const char *label, bool fixed, u16 target, int resets) {
     assert(false);
   }
   assert(book.draws == 1);
+  // Only a reflowable jump that moves can be undone with X.
+  const bool undo = !fixed && book.position != 3;
+  assert(book.back.pages.size() == (undo ? 1u : 0u));
+  assert(!undo || book.back.pages[0] == 3);
 }
 
 int main() {
