@@ -14,7 +14,7 @@ enum TextStyleId {
   kTextStyleMonoBoldItalic = 8,
 };
 
-int MeasureGlyph(uint32_t, unsigned char style, void *) {
+int MeasureGlyph(uint32_t, unsigned char style, unsigned char, void *) {
   switch (style) {
   case kTextStyleBold:
   case kTextStyleBoldItalic:
@@ -53,9 +53,49 @@ void TestStopsAtBlockTokens() {
                  2);
 }
 
-void TestIgnoresFontSizeTokenAndPayload() {
+// A glyph is as wide as its size; 0 is the size in force at the line's start.
+int MeasureSized(uint32_t, unsigned char, unsigned char size, void *) {
+  return size ? size : 10;
+}
+
+void TestWalksShareTheLetterSize() {
+  const uint32_t buf[] = {'a',  ' ', TEXT_FONT_SIZE, 24, 'b', TEXT_FONT_SIZE,
+                          10,   ' ', 'c',            TEXT_SOFT_WRAP, '\n'};
+  const size_t n = sizeof(buf) / sizeof(buf[0]);
+  test::ExpectEq("aligned width follows the size",
+                 page_alignment_utils::MeasureAlignedLineWidth(
+                     buf, n, 0, false, false, false, MeasureSized, NULL),
+                 64);
+  test::ExpectEq("first visual line follows the size",
+                 page_alignment_utils::MeasureFirstVisualLineWidth(
+                     buf, n, 0, false, false, false, 50, MeasureSized, NULL),
+                 44);
+  const page_alignment_utils::JustifyLineScan scan =
+      page_alignment_utils::ScanJustifyLine(buf, n, 0, false, false, false,
+                                            MeasureSized, NULL);
+  test::ExpectEq("justify width follows the size", scan.width, 64);
+  test::ExpectEq("a size change does not stop justifying", scan.justifiable,
+                 true);
+}
+
+// The end of a script or of a link does not end the line it is on.
+void TestClosingTokensDoNotEndTheLine() {
+  const uint32_t closers[] = {TEXT_SUPERSCRIPT_OFF, TEXT_SUBSCRIPT_OFF,
+                              TEXT_UNDERLINE_OFF,   TEXT_STRIKETHROUGH_OFF,
+                              TEXT_OVERLINE_OFF,    TEXT_PRE_OFF,
+                              TEXT_LINK_END,        TEXT_SOFT_WRAP};
+  for (const uint32_t closer : closers) {
+    const uint32_t buf[] = {'a', closer, 'b', '\n'};
+    test::ExpectEq("width runs past a closing token",
+                   page_alignment_utils::MeasureAlignedLineWidth(
+                       buf, 4, 0, false, false, false, MeasureGlyph, NULL),
+                   2);
+  }
+}
+
+void TestFontSizeTokenIsNotAGlyph() {
   const uint32_t buf[] = {'A', TEXT_FONT_SIZE, 24, ' ', 'B', '\n'};
-  test::ExpectEq("font-size token ignored",
+  test::ExpectEq("font-size token not measured",
                  page_alignment_utils::MeasureAlignedLineWidth(
                      buf, sizeof(buf) / sizeof(buf[0]), 0, false, false, false,
                      MeasureGlyph, NULL),
@@ -237,9 +277,6 @@ void TestJustifyScanRejectsUnsafeLines() {
   const uint32_t image[] = {'a', ' ', TEXT_IMAGE, 7, ' ', 'b', TEXT_SOFT_WRAP, '\n'};
   test::ExpectFalse("inline image disables justification",
                     Scan(image, sizeof(image) / sizeof(image[0])).justifiable);
-  const uint32_t font[] = {'a', ' ', TEXT_FONT_SIZE, 20, 'b', TEXT_SOFT_WRAP, '\n'};
-  test::ExpectFalse("font size change disables justification",
-                    Scan(font, sizeof(font) / sizeof(font[0])).justifiable);
   const uint32_t pre[] = {'a', ' ', TEXT_PRE_ON, 'b', TEXT_SOFT_WRAP, '\n'};
   test::ExpectFalse("preformatted text disables justification",
                     Scan(pre, sizeof(pre) / sizeof(pre[0])).justifiable);
@@ -341,8 +378,8 @@ void TestLineWidthCountsInlinePictures() {
     return page_alignment_utils::MeasureAlignedLineWidth(
         buf.data(), buf.size(), 0, false, false, false, MeasureGlyph, NULL);
   };
-  const int letter = MeasureGlyph('A', 0, NULL);
-  const int gap = MeasureGlyph(' ', 0, NULL);
+  const int letter = MeasureGlyph('A', 0, 0, NULL);
+  const int gap = MeasureGlyph(' ', 0, 0, NULL);
   test::ExpectEq("text then picture", measure(), letter + 40);
   buf.insert(buf.end(), picture, picture + INLINE_IMAGE_TOKEN_WORDS);
   buf.push_back('B');
@@ -385,7 +422,9 @@ int main() {
   TestIgnoresControlTokensAndPayloads();
   TestTracksStyleChangesWhileMeasuring();
   TestStopsAtBlockTokens();
-  TestIgnoresFontSizeTokenAndPayload();
+  TestFontSizeTokenIsNotAGlyph();
+  TestWalksShareTheLetterSize();
+  TestClosingTokensDoNotEndTheLine();
   TestIgnoresLineStartXTokenAndPayload();
   TestVisualLineWidthFitsCompletely();
   TestVisualLineWidthBreaksAtWordBoundary();

@@ -40,6 +40,7 @@
 #include "shared/publisher_color_utils.h"
 #include "shared/text_render_layout_utils.h"
 #include "shared/text_token_utils.h"
+#include "ui/scoped_text_state.h"
 #include <algorithm>
 #include <list>
 #include <string>
@@ -193,6 +194,14 @@ u8 ResolveGlyphStyle(const Text *ts, bool mono) {
       {{TEXT_STYLE_MONO, TEXT_STYLE_MONO_ITALIC},
        {TEXT_STYLE_MONO_BOLD, TEXT_STYLE_MONO_BOLDITALIC}}};
   return styles[mono][ts->bold][ts->italic];
+}
+
+int MeasureLineGlyph(u32 codepoint, unsigned char glyph_style,
+                     unsigned char pixel_size, void *ctx) {
+  Text *ts = (Text *)ctx;
+  if (pixel_size)
+    ts->SetPixelSize(pixel_size);
+  return ts->GetAdvance(codepoint, glyph_style);
 }
 
 void PrintStyledGlyph(Text *ts, u32 c, bool mono) {
@@ -935,12 +944,12 @@ int Page::DrawState::MeasureAlignedWidth(size_t offset) {
         cached.style == style)
       return cached.width;
   }
-  auto measure_fn = [](u32 codepoint, unsigned char glyph_style,
-                       void *ctx) -> int {
-    return ((Text *)ctx)->GetAdvance(codepoint, glyph_style);
-  };
-  const int width = page_alignment_utils::MeasureAlignedLineWidth(
-      buf, length, offset, ts->bold, ts->italic, mono, measure_fn, ts);
+  int width;
+  {
+    ScopedTextState restore_size(ts); // measuring follows the line's sizes
+    width = page_alignment_utils::MeasureAlignedLineWidth(
+        buf, length, offset, ts->bold, ts->italic, mono, MeasureLineGlyph, ts);
+  }
   // Measuring can lazily load a face and change the font revision.
   cache.Prepare(page_owner, ts, revision);
   if (cache.count < AlignedLineWidthCache::kMaxEntries) {
@@ -951,14 +960,13 @@ int Page::DrawState::MeasureAlignedWidth(size_t offset) {
 }
 
 void Page::DrawState::PrepareJustifiedLine() {
-  auto measure_fn = [](u32 codepoint, unsigned char glyph_style,
-                       void *ctx) -> int {
-    return ((Text *)ctx)->GetAdvance(codepoint, glyph_style);
-  };
-  const page_alignment_utils::JustifyLineScan scan =
-      page_alignment_utils::ScanJustifyLine(buf, length, (size_t)(i - 1),
-                                            ts->bold, ts->italic, mono,
-                                            measure_fn, ts);
+  page_alignment_utils::JustifyLineScan scan;
+  {
+    ScopedTextState restore_size(ts);
+    scan = page_alignment_utils::ScanJustifyLine(
+        buf, length, (size_t)(i - 1), ts->bold, ts->italic, mono,
+        MeasureLineGlyph, ts);
+  }
   if (!scan.justifiable)
     return;
   // Same right edge the parser wraps at (2px guard), measured from the pen so

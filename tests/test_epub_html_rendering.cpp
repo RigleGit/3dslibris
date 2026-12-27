@@ -2051,6 +2051,51 @@ void TestPublisherFontSizeDoesNotShrinkScriptsTwice() {
                  RawTokens("", "<p>a<span>b</span></p>"));
 }
 
+// A line that changes size is placed by the width it is drawn with.
+void TestAlignedLinesMeasureEachLetterSize() {
+  struct Case { const char *name; u32 align; int glyphs; };
+  const Case cases[] = {{"centred", TEXT_PARAGRAPH_CENTER, 6},
+                        {"right", TEXT_PARAGRAPH_RIGHT, 6},
+                        {"justified", TEXT_PARAGRAPH_JUSTIFY, 7}};
+  for (const Case &c : cases) {
+    TestCtx tc;
+    tc.text.capture_rendered_text = true;
+    std::vector<u16> left(400 * 400), right(400 * 400);
+    tc.text.screentop = left.data();
+    tc.text.screenbottom = right.data();
+    tc.text.SetPixelSize(14);
+    Book book(tc.ctx);
+    Page page(&book);
+    std::vector<u32> tokens = {c.align, 'a', 'b', TEXT_FONT_SIZE, 28, ' ',
+                               'c', 'd', TEXT_FONT_SIZE, 14, 'e'};
+    if (c.align == TEXT_PARAGRAPH_JUSTIFY) {
+      tokens.push_back(TEXT_SOFT_WRAP);
+      tokens.push_back('\n');
+      tokens.push_back('f');
+    }
+    tokens.push_back('\n');
+    page.SetBuffer(tokens.data(), (int)tokens.size());
+    page.Draw(&tc.text);
+    const std::string label = std::string("mixed sizes ") + c.name;
+    const auto &g = tc.text.rendered_glyphs;
+    ExpectTrue((label + " glyphs").c_str(), (int)g.size() >= c.glyphs);
+    if ((int)g.size() < c.glyphs) continue;
+    // a b are 8 wide, the space and c d 16, e 8: the line is 72 wide.
+    const int begin = tc.text.margin.left;
+    const int end = tc.text.LogicalWidth() - tc.text.margin.right;
+    const int first = g[0].x, last = g[5].x + g[5].width;
+    if (c.align == TEXT_PARAGRAPH_CENTER)
+      ExpectIntEq((label + " start").c_str(), first,
+                  begin + (end - begin - 72) / 2);
+    else if (c.align == TEXT_PARAGRAPH_RIGHT)
+      ExpectIntEq((label + " end").c_str(), last, end);
+    else {
+      ExpectIntEq((label + " start").c_str(), first, begin);
+      ExpectIntEq((label + " end").c_str(), last, end - 2);
+    }
+  }
+}
+
 // Regression (#195): in a narrow column a soft-wrapped justified line can
 // have far more slack than a normal space. It must still reach the right edge
 // instead of dropping back to left alignment in the middle of the paragraph.
@@ -2835,6 +2880,7 @@ int main() {
   TestHrOnLastLineOfFirstScreen();
   TestNestedPublisherMarginsAreCapped();
   TestJustifiedLineWithLargeSlackReachesRightEdge();
+  TestAlignedLinesMeasureEachLetterSize();
   TestCompleteJustifiedParagraphBalancesWordGaps();
   TestFootnoteReferenceMarkedAndExtracted();
   TestParagraphsNeverLeaveWidowsOrOrphans();

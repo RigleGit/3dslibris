@@ -5,8 +5,10 @@
 
 namespace page_alignment_utils {
 
+// Advance of a glyph at `pixel_size`, or at the size in force at the start of
+// the line when it is 0.
 typedef int (*MeasureGlyphFn)(uint32_t codepoint, unsigned char style,
-                              void *ctx);
+                              unsigned char pixel_size, void *ctx);
 
 int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
                             bool bold, bool italic, bool mono,
@@ -25,8 +27,8 @@ struct JustifyLineScan {
 };
 
 // Scans the line that starts at `start`. A line is justifiable only when it
-// ends in TEXT_SOFT_WRAP + '\n' and holds no image, rule, preformatted text,
-// font change or RTL content; the last line of a paragraph and lines before a
+// ends in TEXT_SOFT_WRAP + '\n' and holds no image, rule, preformatted text
+// or RTL paragraph marker; the last line of a paragraph and lines before a
 // <br> end in a hard '\n' and are never stretched.
 JustifyLineScan ScanJustifyLine(const uint32_t *buf, size_t length,
                                 size_t start, bool bold, bool italic,
