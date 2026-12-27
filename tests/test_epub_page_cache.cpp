@@ -64,10 +64,6 @@ long long dslibris_test_clock = 0;
 long long dslibris_test_clock_step = 1;
 #endif
 
-namespace mobi_page_cache {
-void SavePending(Book *) {}
-}
-
 namespace {
 
 int failures = 0;
