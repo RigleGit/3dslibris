@@ -3,6 +3,7 @@
 #include "shared/text_token_constants.h"
 
 #include <cstddef>
+#include <stdint.h>
 #include <string>
 
 namespace book_xml_css_style_utils {
@@ -74,6 +75,25 @@ unsigned int ParseCssTextColor(const char *style);
 unsigned int ParseCssBackgroundColor(const char *style);
 
 enum class TextAlign { Left, Center, Right, Justify };
+
+// The page token that sets `align` for the paragraph that follows.
+inline uint32_t ParagraphAlignToken(TextAlign align) {
+  switch (align) {
+  case TextAlign::Center:
+    return TEXT_PARAGRAPH_CENTER;
+  case TextAlign::Right:
+    return TEXT_PARAGRAPH_RIGHT;
+  case TextAlign::Justify:
+    return TEXT_PARAGRAPH_JUSTIFY;
+  default:
+    return TEXT_PARAGRAPH_LEFT;
+  }
+}
+
+// Headings are never justified.
+inline TextAlign HeadingTextAlign(TextAlign align) {
+  return align == TextAlign::Justify ? TextAlign::Left : align;
+}
 
 TextAlign ParseTextAlign(const char *style);
 bool TryParseTextAlign(const char *style, TextAlign *out);

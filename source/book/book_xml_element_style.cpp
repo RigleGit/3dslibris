@@ -5,6 +5,7 @@
     Extracted from book_xml_parser.cpp.
 */
 
+#include "book/book_xml_parser_support.h"
 #include "shared/string_utils.h"
 #include "book/book_xml_element_style.h"
 
@@ -27,21 +28,6 @@
 #endif
 
 namespace {
-
-static void AppendParagraphAlignMarker(
-    parsedata_t *p, book_xml_css_style_utils::TextAlign align) {
-  if (!p)
-    return;
-  if (align == book_xml_css_style_utils::TextAlign::Center) {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_CENTER);
-  } else if (align == book_xml_css_style_utils::TextAlign::Right) {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_RIGHT);
-  } else if (align == book_xml_css_style_utils::TextAlign::Justify) {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_JUSTIFY);
-  } else {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_LEFT);
-  }
-}
 
 } // namespace
 
@@ -230,7 +216,7 @@ void ConfigureBlockTextAlign(
   const u8 current = (u8)(p->stacksize - 1);
   p->elements[current].has_block_text_align = true;
   p->elements[current].block_text_align = align;
-  AppendParagraphAlignMarker(p, align);
+  book_xml_parser_support::AppendParagraphAlignMarker(p, align);
 }
 
 void EnsureBlockBoundaryBeforeBlockStart(parsedata_t *p, const char *tag,

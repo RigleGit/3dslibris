@@ -151,17 +151,9 @@ inline void RestoreParsedParagraphAlignmentMarker(parsedata_t *p) {
 
   // Restoring layout state on a fresh page does not start a paragraph.
   page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
-  if (!have_align || align == book_xml_css_style_utils::TextAlign::Left) {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_LEFT);
-  } else if (align == book_xml_css_style_utils::TextAlign::Center) {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_CENTER);
-  } else if (align == book_xml_css_style_utils::TextAlign::Right) {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_RIGHT);
-  } else if (align == book_xml_css_style_utils::TextAlign::Justify) {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_JUSTIFY);
-  } else {
-    parse_append_page_byte(p, TEXT_PARAGRAPH_LEFT);
-  }
+  parse_append_page_byte(
+      p, book_xml_css_style_utils::ParagraphAlignToken(
+             have_align ? align : book_xml_css_style_utils::TextAlign::Left));
 }
 
 inline int FindActiveHeadingStackIndex(const parsedata_t *p, int *heading_level) {

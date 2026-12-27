@@ -5,6 +5,7 @@
     Extracted from book_xml_parser.cpp.
 */
 
+#include "book/book_xml_parser_support.h"
 #include "book/book_xml_block_handler.h"
 
 #include "book/book.h"
@@ -49,32 +50,6 @@ static book_xml_css_style_utils::TextAlign ApplyTextAlignMode(
   if (mode == 2 && align == TA::Left)
     return TA::Justify;
   return align;
-}
-
-static void AppendParagraphAlignMarker(
-    parsedata_t *p, book_xml_css_style_utils::TextAlign align,
-    bool allow_justify = true) {
-  if (!p)
-    return;
-  if (!allow_justify && align == book_xml_css_style_utils::TextAlign::Justify)
-    align = book_xml_css_style_utils::TextAlign::Left;
-  if (align == book_xml_css_style_utils::TextAlign::Center)
-    parse_append_page_byte(p, TEXT_PARAGRAPH_CENTER);
-  else if (align == book_xml_css_style_utils::TextAlign::Right)
-    parse_append_page_byte(p, TEXT_PARAGRAPH_RIGHT);
-  else if (align == book_xml_css_style_utils::TextAlign::Justify)
-    parse_append_page_byte(p, TEXT_PARAGRAPH_JUSTIFY);
-  else
-    parse_append_page_byte(p, TEXT_PARAGRAPH_LEFT);
-}
-
-static void RestoreActiveBlockTextAlignMarker(parsedata_t *p) {
-  if (!p)
-    return;
-  const book_xml_css_style_utils::TextAlign *align =
-      book_xml_inline_state::ActiveBlockTextAlign(p);
-  AppendParagraphAlignMarker(
-      p, align ? *align : book_xml_css_style_utils::TextAlign::Left);
 }
 
 static void AlignFreshLineToBlockMargin(parsedata_t *p, Text *ts) {
@@ -250,11 +225,11 @@ static void StartMinorHeading(
   p->last_h.style = book_xml_css_resolver::ExtractStyleAttr(attr);
   p->last_h.klass = book_xml_css_resolver::ExtractClassAttr(attr);
   ApplyHeadingFontSize(p, ts, level, p->last_h.style, p->last_h.klass);
-  AppendParagraphAlignMarker(
-      p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
+  book_xml_parser_support::AppendParagraphAlignMarker(
+      p, book_xml_css_style_utils::HeadingTextAlign(
+             book_xml_css_resolver::ResolveElementTextAlignWithClass(
              p->last_h.style, p->last_h.klass,
-             book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, tag),
-      false);
+             book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, tag)));
   parse_append_page_byte(p, TEXT_BOLD_ON);
   p->pos++;
   p->bold = true;
@@ -518,7 +493,8 @@ bool HandleBlockElementStart(
         book_xml_css_resolver::ResolveElementTextAlignWithClass(
             p->last_p.style, p->last_p.klass,
             book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, "p");
-    AppendParagraphAlignMarker(p, ApplyTextAlignMode(p, align));
+    book_xml_parser_support::AppendParagraphAlignMarker(
+        p, ApplyTextAlignMode(p, align));
     const bool tight_list_paragraph =
         book_xml_list_utils::HasPendingListItemContent(p);
     const bool tight_block_paragraph = ParseInAnyEasyParagraphTightBlock(p);
@@ -702,7 +678,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
           p, "p", "image-paragraph-bottom", mbr, line_h, 0);
     }
-    RestoreActiveBlockTextAlignMarker(p);
+    book_xml_parser_support::RestoreActiveBlockTextAlignMarker(p);
     p->last_block_was_standalone_band_image =
         !p->paragraph_has_content && p->paragraph_has_standalone_band_image;
     p->in_paragraph = false;
@@ -741,7 +717,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
           p, "h1", "heading-bottom", mbr, line_h, default_lf);
     }
     RestoreHeadingFontSize(p, ts);
-    RestoreActiveBlockTextAlignMarker(p);
+    book_xml_parser_support::RestoreActiveBlockTextAlignMarker(p);
     if (!Trim(p->doc_heading).empty())
       p->doc_heading_complete = true;
     p->block_margin_left = 0;
@@ -764,7 +740,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
           p, "h2", "heading-bottom", mbr, line_h, default_lf);
     }
     RestoreHeadingFontSize(p, ts);
-    RestoreActiveBlockTextAlignMarker(p);
+    book_xml_parser_support::RestoreActiveBlockTextAlignMarker(p);
     if (!Trim(p->doc_heading).empty())
       p->doc_heading_complete = true;
     p->block_margin_left = 0;
@@ -806,7 +782,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
       RestoreHeadingFontSize(p, ts);
     }
     if (strcmp(el, "hr"))
-      RestoreActiveBlockTextAlignMarker(p);
+      book_xml_parser_support::RestoreActiveBlockTextAlignMarker(p);
     if (!strcmp(el, "h3") && !Trim(p->doc_heading).empty())
       p->doc_heading_complete = true;
     p->block_margin_left = 0;

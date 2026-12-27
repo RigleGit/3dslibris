@@ -87,15 +87,7 @@ void AppendParagraphAlignMarker(parsedata_t *p,
                                 book_xml_css_style_utils::TextAlign align) {
   if (!p)
     return;
-  if (align == book_xml_css_style_utils::TextAlign::Center) {
-    AppendParsedByte(p, TEXT_PARAGRAPH_CENTER);
-  } else if (align == book_xml_css_style_utils::TextAlign::Right) {
-    AppendParsedByte(p, TEXT_PARAGRAPH_RIGHT);
-  } else if (align == book_xml_css_style_utils::TextAlign::Justify) {
-    AppendParsedByte(p, TEXT_PARAGRAPH_JUSTIFY);
-  } else {
-    AppendParsedByte(p, TEXT_PARAGRAPH_LEFT);
-  }
+  AppendParsedByte(p, book_xml_css_style_utils::ParagraphAlignToken(align));
 }
 
 void RestoreActiveBlockTextAlignMarker(parsedata_t *p) {

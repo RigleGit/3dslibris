@@ -9,6 +9,7 @@
     ShouldRenderHrRule is called from the hr start/end handlers.
 */
 
+#include "book/book_xml_parser_support.h"
 #include "book/book_xml_heading_handler.h"
 #include "book/book.h"
 #include "book/book_xml_block_handler.h"
@@ -41,19 +42,6 @@ static bool ContainsAsciiNoCase(const std::string &haystack,
   if (!needle || !needle[0])
     return false;
   return ToLowerLocal(haystack).find(ToLowerLocal(needle)) != std::string::npos;
-}
-
-static void AppendAlignMarker(parsedata_t *p,
-                              book_xml_css_style_utils::TextAlign align) {
-  using TA = book_xml_css_style_utils::TextAlign;
-  if (!p)
-    return;
-  if (align == TA::Center)
-    parse_append_page_byte(p, TEXT_PARAGRAPH_CENTER);
-  else if (align == TA::Right)
-    parse_append_page_byte(p, TEXT_PARAGRAPH_RIGHT);
-  else
-    parse_append_page_byte(p, TEXT_PARAGRAPH_LEFT);
 }
 
 static int ResolveHeadingFontSizePx(parsedata_t *p, Text *ts, int heading_level,
@@ -172,30 +160,36 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     p->last_h1.style = heading_style;
     p->last_h1.klass = heading_class;
     ApplyHeadingFontSize(p, ts, 1, p->last_h1.style, p->last_h1.klass);
-    AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
+    book_xml_parser_support::AppendParagraphAlignMarker(
+        p, book_xml_css_style_utils::HeadingTextAlign(
+               book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h1.style, p->last_h1.klass,
                              book_xml_inline_state::ActiveBlockTextAlign(p),
-                             p->css_class_map, "h1"));
+                             p->css_class_map, "h1")));
     tag_name = "h1";
   } else if (heading_level == 2) {
     parse_push(p, TAG_H2);
     p->last_h2.style = heading_style;
     p->last_h2.klass = heading_class;
     ApplyHeadingFontSize(p, ts, 2, p->last_h2.style, p->last_h2.klass);
-    AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
+    book_xml_parser_support::AppendParagraphAlignMarker(
+        p, book_xml_css_style_utils::HeadingTextAlign(
+               book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h2.style, p->last_h2.klass,
                              book_xml_inline_state::ActiveBlockTextAlign(p),
-                             p->css_class_map, "h2"));
+                             p->css_class_map, "h2")));
     tag_name = "h2";
   } else {
     parse_push(p, TAG_H3);
     p->last_h.style = heading_style;
     p->last_h.klass = heading_class;
     ApplyHeadingFontSize(p, ts, 3, p->last_h.style, p->last_h.klass);
-    AppendAlignMarker(p, book_xml_css_resolver::ResolveElementTextAlignWithClass(
+    book_xml_parser_support::AppendParagraphAlignMarker(
+        p, book_xml_css_style_utils::HeadingTextAlign(
+               book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h.style, p->last_h.klass,
                              book_xml_inline_state::ActiveBlockTextAlign(p),
-                             p->css_class_map, "h3"));
+                             p->css_class_map, "h3")));
     tag_name = "h3";
   }
 
