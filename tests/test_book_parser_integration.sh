@@ -175,6 +175,20 @@ odt(odt_folder / 'titles.odt', ''.join(
               '  Spaced   <text:span> out </text:span> title ',
               'Note<text:note><text:note-citation>1</text:note-citation>'
               '<text:note-body><text:p>body</text:p></text:note-body></text:note> end')))
+# Comments and tracked deletions, none of which is book text ("HIDDEN").
+note = ('<office:annotation office:name="c"><dc:creator>HIDDENauthor</dc:creator>'
+        '<text:p>HIDDENcomment <text:span>HIDDENspan</text:span></text:p>'
+        '<text:list><text:list-item><text:p>HIDDENitem</text:p></text:list-item></text:list>'
+        '</office:annotation>')
+odt(odt_folder / 'hidden.odt',
+    '<text:tracked-changes><text:changed-region><text:deletion>'
+    '<office:change-info><dc:creator>HIDDENeditor</dc:creator></office:change-info>'
+    '<text:h text:outline-level="1">HIDDENheading</text:h><text:p>HIDDENdeleted</text:p>'
+    '</text:deletion></text:changed-region></text:tracked-changes>'
+    '<text:h text:outline-level="1">Tit' + note + 'le</text:h>'
+    '<text:p>Uno' + note + ' dos ' + note + 'tres<office:annotation-end office:name="c">'
+    'HIDDENend</office:annotation-end> fin.</text:p>'
+    '<text:p>' + note + 'Otro.</text:p>')
 with zipfile.ZipFile(odt_folder / 'nocontent.odt', 'w') as z:
     z.writestr('mimetype', 'application/vnd.oasis.opendocument.text')
 odt(odt_folder / 'badxml.odt', '<text:p>never closed')

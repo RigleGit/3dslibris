@@ -2165,6 +2165,31 @@ void TestOdtChapterTitles() {
                       titles[i]);
 }
 
+// ODT comments and tracked deletions stay out, without cutting the sentence.
+void TestOdtHiddenText() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  book.SetFolderName(getenv("TEST_ODT_READING_DIR"));
+  book.SetFileName("hidden.odt");
+  test::ExpectEq("hidden ODT opens", book_parser::Open(&book), 0);
+  std::string all;
+  for (int p = 0; p < book.GetPageCount(); ++p)
+    for (const std::string &line :
+         page_text_extract_utils::ExtractTextLinesFromPage(book.GetPage(p)))
+      all += line + '\n';
+  test::ExpectTrue("no comment or deleted text",
+                   all.find("HIDDEN") == std::string::npos);
+  test::ExpectStrContains("commented sentence in one piece", all.c_str(),
+                          "Uno dos tres fin.\n");
+  test::ExpectStrContains("text after a leading comment", all.c_str(), "Otro.");
+  test::ExpectEq("only the real heading is listed",
+                 (int)book.GetChapters().size(), 1);
+  test::ExpectStrEq("heading title", book.GetChapters()[0].title.c_str(),
+                    "Title");
+}
+
 // A damaged ODT reports what a damaged DOCX does.
 void TestDamagedOdtError() {
   const std::string root = getenv("TEST_ODT_READING_DIR");
@@ -5563,6 +5588,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="odt-titles") TestOdtChapterTitles();
     else if(std::string(argv[1])=="markdown-chapters") TestMarkdownChapters();
     else if(std::string(argv[1])=="odt-damaged") TestDamagedOdtError();
+    else if(std::string(argv[1])=="odt-hidden") TestOdtHiddenText();
     else if(std::string(argv[1])=="image-overlap") TestImagePagesDoNotCoverText();
     else if(std::string(argv[1])=="opening-metadata") TestOpeningKeepsLibraryMetadata();
     else if(std::string(argv[1])=="fb2-notes") TestFb2NoteLinks();
@@ -5625,6 +5651,7 @@ int main(int argc, char **argv) {
   TestMarkdownChapters();
   TestMarkdownKeepWithNext();
   TestDamagedOdtError();
+  TestOdtHiddenText();
   TestDocxReading();
   TestDocxPreparation();
   TestDocxWrapsAfterStyleChange();

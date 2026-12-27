@@ -259,6 +259,8 @@ struct OdtParseState {
   bool heading_aligned; // a centred or right-aligned heading
   Book *book;
   int depth;
+  // Depth of the comment or tracked-changes element being skipped, else 0.
+  int skip_depth;
   int office_text_depth;
   int heading_depth;
   int heading_level;
@@ -350,6 +352,8 @@ static void odt_start(void *userdata, const char *el, const char **attr) {
   if (!s)
     return;
   s->depth++;
+  if (s->skip_depth > 0)
+    return;
 
   if (s->office_text_depth <= 0)
     OdtStyleStart(&s->styles, el, attr);
@@ -362,6 +366,15 @@ static void odt_start(void *userdata, const char *el, const char **attr) {
 
   if (s->office_text_depth <= 0)
     return;
+
+  // Comments and deleted text are not part of the book. Skipped whole, so the
+  // paragraph around a comment is not interrupted.
+  if (!strcmp(el, "office:annotation") ||
+      !strcmp(el, "office:annotation-end") ||
+      !strcmp(el, "text:tracked-changes")) {
+    s->skip_depth = s->depth;
+    return;
+  }
 
   const char *local = XmlLocalName(el);
   if (!strcmp(local, "p") || !strcmp(local, "line-break") ||
@@ -441,7 +454,8 @@ static void odt_start(void *userdata, const char *el, const char **attr) {
 
 static void odt_chardata(void *userdata, const char *txt, int txtlen) {
   OdtParseState *s = (OdtParseState *)userdata;
-  if (!s || s->office_text_depth <= 0 || !txt || txtlen <= 0)
+  if (!s || s->office_text_depth <= 0 || s->skip_depth > 0 || !txt ||
+      txtlen <= 0)
     return;
 
   static std::string out;
@@ -478,6 +492,12 @@ static void odt_end(void *userdata, const char *el) {
   OdtParseState *s = (OdtParseState *)userdata;
   if (!s)
     return;
+  if (s->skip_depth > 0) {
+    if (s->depth == s->skip_depth)
+      s->skip_depth = 0;
+    s->depth--;
+    return;
+  }
 
   const char *local = XmlLocalName(el);
   if (s->office_text_depth > 0 && !strcmp(local, "p"))
@@ -590,6 +610,7 @@ u8 ParseOdtFile(Book *book, const char *path) {
   odt_state.parsedata = &parsedata;
   odt_state.book = book;
   odt_state.depth = 0;
+  odt_state.skip_depth = 0;
   odt_state.office_text_depth = 0;
   odt_state.heading_depth = 0;
   odt_state.heading_level = 0;
