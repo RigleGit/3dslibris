@@ -169,5 +169,12 @@ int main() {
   const std::string outside=root+"/outside";mkdir(outside.c_str(),0700);
   owner.LoadFolderPath(outside,"outside");assert(owner.inside_folder_);
   owner.LeaveFolder();assert(!owner.inside_folder_);
+  // A folder the listing does not type as one (here a link) is still a folder,
+  // whatever its name, at the root and inside a folder.
+  const std::string linked=root+"/linked-books";mkdir(linked.c_str(),0700);
+  assert(!symlink(outside.c_str(),(linked+"/Linked").c_str()));
+  app.Clear();app.bookdir=linked;assert(owner.FindBooks()==0 && app.books.size()==1 && app.books[0]->directory);
+  app.Clear();assert(AppendBooksFromPosixDirectory(&app,nullptr,linked,nullptr)==0);
+  assert(app.books.size()==1 && app.books[0]->directory && "folder listing drops an untyped folder");
   puts("PASS: actual root scan respects SD deletions/empty directories; ROMFS fallback and saved-folder restoration");
 }

@@ -532,19 +532,11 @@ static int AppendBooksFromPosixDirectory(App *app,
   while ((ent = readdir(dp))) {
     if (ent->d_name[0] == '.')
       continue;
-    if (ent->d_type == DT_DIR) {
+    if (ent->d_type == DT_DIR ||
+        (ent->d_type != DT_REG && PathIsDirectory(dir + "/" + ent->d_name)))
       AppendFolderEntry(app, dir, ent->d_name, gradient_ctx, seen_keys);
-      continue;
-    }
-    if (!app_flow_utils::ShouldIndexBookFilename(ent->d_name) ||
-        app_flow_utils::DetectBookFormat(ent->d_name) == FORMAT_UNDEF)
-      continue;
-    if (ent->d_type != DT_REG &&
-        PathIsDirectory(dir + "/" + ent->d_name)) {
-      AppendFolderEntry(app, dir, ent->d_name, gradient_ctx, seen_keys);
-      continue;
-    }
-    AppendBookFromFilename(app, gradient_ctx, dir, ent->d_name, seen_keys);
+    else
+      AppendBookFromFilename(app, gradient_ctx, dir, ent->d_name, seen_keys);
   }
   closedir(dp);
 #ifdef DSLIBRIS_DEBUG
