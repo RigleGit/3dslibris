@@ -374,6 +374,9 @@ static void SetBandSize(const InlineImageLayoutRequest &req, int width,
   plan->vertical_space_after_draw = height + req.linespacing;
 }
 
+static InlineImageLayoutPlan PlanWithoutGap(const InlineImageLayoutRequest &req,
+                                            const InlineImageMetadata &meta);
+
 // Reuse the complete fresh-screen plan, including PAGE classification and
 // small-block limits. Pagination and later drawing must consume the same space.
 // This can recurse once: the destination is at screen start.
@@ -394,7 +397,8 @@ static InlineImageLayoutPlan PlanOnNextScreen(
   next.pen_y = space.fresh_baseline;
   next.line_began = false;
   next.screen_shows_content = false;
-  InlineImageLayoutPlan plan = PlanInlineImageLayout(next, meta);
+  next.top_gap = 0;
+  InlineImageLayoutPlan plan = PlanWithoutGap(next, meta);
   plan.advance_before = true;
   plan.page_breaks += req.current_screen == 1 ? 1 : 0;
   return plan;
@@ -459,9 +463,7 @@ static InlineImageLayoutPlan PlanBand(const InlineImageLayoutRequest &req,
   return PlanPage(req);
 }
 
-} // namespace
-
-InlineImageLayoutPlan PlanInlineImageLayout(const InlineImageLayoutRequest &req,
+static InlineImageLayoutPlan PlanWithoutGap(const InlineImageLayoutRequest &req,
                                             const InlineImageMetadata &meta) {
   if (!meta.ok || meta.width <= 0 || meta.height <= 0)
     return PlanPage(req);
@@ -476,6 +478,33 @@ InlineImageLayoutPlan PlanInlineImageLayout(const InlineImageLayoutRequest &req,
   const BandChoice band = ChooseBand(req, space, image);
   return band.kind == BAND_NONE ? PlanPage(req)
                                 : PlanBand(req, space, image, meta, band);
+}
+
+} // namespace
+
+// Every choice is made without the gap, so it can never move a picture to
+// another screen; the picture gives up rows only when both do not fit.
+InlineImageLayoutPlan PlanInlineImageLayout(const InlineImageLayoutRequest &req,
+                                            const InlineImageMetadata &meta) {
+  InlineImageLayoutPlan plan = PlanWithoutGap(req, meta);
+  if (req.top_gap <= 0 || plan.mode != INLINE_IMAGE_LAYOUT_BAND ||
+      plan.advance_before)
+    return plan;
+  const ImageSpace space = MeasureSpace(req);
+  const int over = space.baseline + req.top_gap + plan.draw_height +
+                   req.linespacing - space.limit_y;
+  if (over > 0) {
+    const int height =
+        std::max(1, plan.draw_height - std::min(over, req.top_gap));
+    plan.draw_width =
+        std::max(1, DivRoundNearest(plan.draw_width * height,
+                                    plan.draw_height));
+    plan.draw_height = height;
+  }
+  plan.top_gap = req.top_gap;
+  plan.vertical_space_after_draw =
+      req.top_gap + plan.draw_height + req.linespacing;
+  return plan;
 }
 
 void ApplyFloatImageLayoutOverride(InlineImageLayoutPlan *plan, bool line_began,

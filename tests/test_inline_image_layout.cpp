@@ -686,5 +686,48 @@ int main() {
                INLINE_IMAGE_LAYOUT_PAGE);
   }
 
+  {
+    // Room left empty above a band never changes where or how it is placed;
+    // the picture only gives up rows when both do not fit.
+    const InlineImageMetadata pictures[] = {
+        Metadata(100, 80), Metadata(200, 150), Metadata(600, 900),
+        Metadata(400, 100)};
+    for (const InlineImageMetadata &picture : pictures) {
+      for (int pen_y = 20; pen_y < 390; pen_y++) {
+        for (const InlineImageContext context :
+             {INLINE_IMAGE_CONTEXT_DEFAULT,
+              INLINE_IMAGE_CONTEXT_LEADING_PARAGRAPH,
+              INLINE_IMAGE_CONTEXT_FIGURE_WITH_CAPTION}) {
+          auto req = BaseRequest();
+          req.pen_y = pen_y;
+          req.line_began = false;
+          req.image_context = context;
+          const auto plain = PlanInlineImageLayout(req, picture);
+          req.top_gap = 4;
+          const auto spaced = PlanInlineImageLayout(req, picture);
+          ExpectMode("gap keeps the mode", spaced, plain.mode);
+          ExpectEq("gap keeps the screen", spaced.advance_before,
+                   plain.advance_before);
+          ExpectEq("gap keeps the page breaks", spaced.page_breaks,
+                   plain.page_breaks);
+          const bool below = plain.mode == INLINE_IMAGE_LAYOUT_BAND &&
+                             !plain.advance_before;
+          ExpectEq("gap reserved under text", spaced.top_gap, below ? 4 : 0);
+          const int lost = plain.draw_height - spaced.draw_height;
+          ExpectEq("picture gives up at most the gap", lost >= 0 && lost <= 4,
+                   true);
+          if (below) {
+            const int room = req.screen_height - req.margin_bottom -
+                             req.pen_y - req.linespacing;
+            ExpectEq("gap and picture fit", 4 + spaced.draw_height <= room,
+                     true);
+            ExpectEq("full height unless it does not fit",
+                     lost == 0 || 4 + plain.draw_height > room, true);
+          }
+        }
+      }
+    }
+  }
+
   return 0;
 }

@@ -271,10 +271,11 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
     const auto plan_here = [&]() {
       const int gap = book_xml_screen_advance::PictureTopGap(p);
       p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
-                                     p->pen.y + gap, p->linebegan,
+                                     p->pen.y, p->linebegan,
                                      image_context, &image_plan, author_max_w,
                                      text_token_utils::ScreenShowsContent(
-                                         p->buf, p->buflen));
+                                         p->buf, p->buflen),
+                                     gap);
       if (float_mode != book_xml_css_style_utils::FloatMode::None)
         ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
                                       ts->linespacing);

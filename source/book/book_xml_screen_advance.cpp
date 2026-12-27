@@ -115,7 +115,9 @@ u8 BookPixelSize(const parsedata_t *p) {
 }
 
 void SetPictureTopGap(InlineImageLayoutPlan *plan, int gap) {
-  if (plan->mode != INLINE_IMAGE_LAYOUT_BAND || plan->advance_before)
+  // Planned bands have it already; a floated picture became one afterwards.
+  if (plan->mode != INLINE_IMAGE_LAYOUT_BAND || plan->advance_before ||
+      plan->top_gap)
     return;
   plan->top_gap = gap;
   plan->vertical_space_after_draw += gap;
@@ -126,12 +128,11 @@ int PictureTopGap(const parsedata_t *p) {
     return 0;
   // The line right above: the open one, or the one a single newline ended.
   const BufferTail &tail = parse_buffer_tail(p);
-  if (tail.line_breaks != (p->linebegan ? 0 : 1) ||
-      tail.line_size <= BookPixelSize(p))
+  if (tail.line_breaks != (p->linebegan ? 0 : 1) || !tail.line_text)
     return 0;
   Text *ts = p->ts;
   const u8 size = ts->GetPixelSize();
-  ts->SetPixelSize((u8)tail.line_size);
+  ts->SetPixelSize(tail.line_size ? (u8)tail.line_size : BookPixelSize(p));
   const int gap = (int)ts->GetDescent() - ts->linespacing;
   ts->SetPixelSize(size);
   return gap > 0 ? gap : 0;

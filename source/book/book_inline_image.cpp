@@ -734,7 +734,7 @@ bool Book::PlanInlineImageLayout(Text *ts, u16 image_id, int current_screen,
                                  InlineImageContext image_context,
                                  InlineImageLayoutPlan *out,
                                  int author_max_width_override,
-                                 bool screen_shows_content) {
+                                 bool screen_shows_content, int top_gap) {
   if (!ts || !out)
     return false;
 
@@ -765,6 +765,7 @@ bool Book::PlanInlineImageLayout(Text *ts, u16 image_id, int current_screen,
   req.current_screen = current_screen;
   req.follow_text_lines = GetInlineImageFollowTextLines(image_id);
   req.author_max_width_px = std::max(0, author_max_width_override);
+  req.top_gap = top_gap;
 
   *out = ::PlanInlineImageLayout(req, meta);
   return true;

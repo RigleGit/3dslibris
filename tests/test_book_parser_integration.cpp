@@ -909,8 +909,7 @@ void TestSizeChangeKeepsTheBlankLine() {
   test::ExpectEq("screen breaks after a size change", screens("small"), 0);
 }
 
-// A picture starts below the tails of a line in larger letters. After a line in
-// the letters of the book it stays where it was.
+// A picture starts below the tails of the line above, whatever its size.
 void TestPictureClearsLargerLettersAbove() {
   // 100x80: too tall to sit inside a line, even a heading's.
   const char *block =
@@ -996,12 +995,9 @@ void TestPictureClearsLargerLettersAbove() {
         if (entry.kind == Page::IMAGE)
           image_top = entry.bounds.y0;
       const std::string label = kind + " o" + std::to_string(orientation);
-      if (kind == "body")
-        test::ExpectEq((label + " picture top").c_str(), image_top,
-                       baseline + text.linespacing);
-      else
-        test::ExpectEq((label + " picture top").c_str(), image_top,
-                       baseline + line_size / 4);
+      // Its tails reach a quarter of the size, in the stub's letters.
+      test::ExpectEq((label + " picture top").c_str(), image_top,
+                     baseline + (line_size ? line_size : 14) / 4);
       test::ExpectEq((label + " text after it").c_str(), after, paginated);
     }
   // The plain-text path, under a line of 21 pixel letters.

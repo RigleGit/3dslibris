@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 */
 
 #include "parse.h"
+#include "book/inline_image_layout.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -80,14 +81,19 @@ const BufferTail &parse_buffer_tail(const parsedata_t *data) {
       tail.size = data->buf[tail.scanned + 1];
     } else if (token == '\n') {
       tail.line_breaks++;
-    } else if (token == TEXT_SCREEN_BREAK || token == TEXT_IMAGE ||
-               token == TEXT_HR || token == TEXT_HR_BOUNDS) {
+    } else if (token == TEXT_SCREEN_BREAK || token == TEXT_HR ||
+               token == TEXT_HR_BOUNDS ||
+               (token == TEXT_IMAGE_PLAN &&
+                (data->buf[tail.scanned + 1] & 3) !=
+                    INLINE_IMAGE_LAYOUT_INLINE)) {
       tail.line_size = 0;
       tail.line_breaks = 0;
+      tail.line_text = false;
     } else if (token > ' ' && !text_token_utils::IsLayoutToken(token)) {
       if (tail.line_breaks > 0)
         tail.line_size = 0;
       tail.line_breaks = 0;
+      tail.line_text = true;
       if (tail.size > tail.line_size)
         tail.line_size = tail.size;
     }

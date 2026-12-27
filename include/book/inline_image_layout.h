@@ -47,6 +47,8 @@ struct InlineImageLayoutRequest {
   int current_screen;
   int follow_text_lines;
   int author_max_width_px; // 0 = no constraint; from width="X%" on img tag
+  // Rows the tails of the line above need below the line spacing.
+  int top_gap;
 };
 
 struct InlineImageLayoutPlan {
@@ -59,7 +61,7 @@ struct InlineImageLayoutPlan {
   int vertical_space_after_draw;
   int next_text_screen;
   int page_breaks;
-  // Rows left empty above a band, for the tails of larger letters over it.
+  // Rows left empty above a band, for the tails of the letters over it.
   int top_gap;
 };
 

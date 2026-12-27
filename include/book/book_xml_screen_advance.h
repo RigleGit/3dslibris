@@ -37,9 +37,8 @@ void AppendScreenBreakIfNeeded(parsedata_t *p);
 // The size the book is set in, under any element that changed it.
 unsigned char BookPixelSize(const parsedata_t *p);
 
-// Rows a picture must leave empty under the line above it, when that line is in
-// letters larger than the book's: their tails reach further down than the line
-// spacing.
+// Rows a picture must leave empty under the line above it: the part of its
+// tails that reaches further down than the line spacing.
 int PictureTopGap(const parsedata_t *p);
 // Adds them to a plan that puts the picture on rows of its own on this screen.
 void SetPictureTopGap(InlineImageLayoutPlan *plan, int gap);

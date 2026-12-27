@@ -353,7 +353,7 @@ public:
                              InlineImageContext image_context,
                              InlineImageLayoutPlan *out,
                              int author_max_width_override = 0,
-                             bool screen_shows_content = false);
+                             bool screen_shows_content = false, int top_gap = 0);
   bool DrawInlineImage(Text *ts, u16 image_id,
                        const InlineImageLayoutPlan *plan = NULL,
                        int current_screen = -1,

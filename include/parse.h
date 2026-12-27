@@ -198,6 +198,7 @@ struct BufferTail {
 	int content_at = -1;
 	u32 size = 0;          //!< last size written; 0 = none, the book's
 	u32 line_size = 0;     //!< largest one in the last line with text
+	bool line_text = false; //!< there is such a line right above or open
 	int line_breaks = 0;   //!< newlines written after that line
 };
 

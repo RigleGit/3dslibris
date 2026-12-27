@@ -80,7 +80,7 @@ bool Book::GetInlineImageMetadata(u16, InlineImageMetadata *out) {
 bool Book::PlanInlineImageLayout(Text *, u16, int, int pen_x, int pen_y,
                                  bool line_began, InlineImageContext,
                                  InlineImageLayoutPlan *plan,
-                                 int, bool) {
+                                 int, bool, int) {
   if (plan) {
     *plan = g_stub_plan;
     if (g_stub_advance_unless_top)
