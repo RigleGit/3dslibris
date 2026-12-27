@@ -96,7 +96,21 @@ void TestTrailingEntryHelpers() {
            "abc");
 }
 
-void TestBuildMergedTextWithTrailingFlags() {
+// Runs the merge to the end, one record per step, as MOBI preparation does.
+bool MergeAll(const std::string &raw, const std::vector<uint32_t> &offsets,
+              const mobi_record_decode::MobiRecord0Header &header,
+              std::string *merged) {
+  mobi_record_decode::MergeSession session;
+  if (!session.Begin(&raw, &offsets, header, merged))
+    return false;
+  int result;
+  do {
+    result = session.Step();
+  } while (result > 0);
+  return result == 0;
+}
+
+void TestMergedTextWithTrailingFlags() {
   std::string raw = "HEADER";
   raw += "abcXY";
   raw.push_back((char)0x83);
@@ -112,12 +126,12 @@ void TestBuildMergedTextWithTrailingFlags() {
   header.trailing_flags = 2;
 
   std::string merged;
-  Expect(mobi_record_decode::BuildMergedText(raw, offsets, header, &merged),
-         "BuildMergedText raw should succeed");
+  Expect(MergeAll(raw, offsets, header, &merged),
+         "MergeSession raw should succeed");
   ExpectEq("build merged text strips trailing entry", merged, "abc");
 }
 
-void TestBuildMergedTextWithPalmDoc() {
+void TestMergedTextWithPalmDoc() {
   std::string raw = "HEADER";
   raw.push_back((char)0xC1);
   raw.push_back('B');
@@ -133,12 +147,12 @@ void TestBuildMergedTextWithPalmDoc() {
   header.text_rec_count = 1;
 
   std::string merged;
-  Expect(mobi_record_decode::BuildMergedText(raw, offsets, header, &merged),
-         "BuildMergedText PalmDOC should succeed");
+  Expect(MergeAll(raw, offsets, header, &merged),
+         "MergeSession PalmDOC should succeed");
   ExpectEq("PalmDOC decode", merged, " ABC");
 }
 
-void TestBuildMergedTextWithHuffCdic() {
+void TestMergedTextWithHuffCdic() {
   const uint32_t off1 = 16;
   const uint32_t off2 = off1 + 256 * 4;
 
@@ -180,8 +194,8 @@ void TestBuildMergedTextWithHuffCdic() {
   header.num_huffcdic_records = 2;
 
   std::string merged;
-  Expect(mobi_record_decode::BuildMergedText(raw, offsets, header, &merged),
-         "BuildMergedText HUFF/CDIC should succeed");
+  Expect(MergeAll(raw, offsets, header, &merged),
+         "MergeSession HUFF/CDIC should succeed");
   ExpectEq("HUFF/CDIC decode", merged, "AAAAAAAA");
 }
 
@@ -293,8 +307,8 @@ int main() {
   TestParseRecord0HeaderStopsAtDeclaredHeader();
   TestParseRecord0HeaderKf8IndicesNeedDeclaredHeader();
   TestTrailingEntryHelpers();
-  TestBuildMergedTextWithTrailingFlags();
-  TestBuildMergedTextWithPalmDoc();
-  TestBuildMergedTextWithHuffCdic();
+  TestMergedTextWithTrailingFlags();
+  TestMergedTextWithPalmDoc();
+  TestMergedTextWithHuffCdic();
   return 0;
 }

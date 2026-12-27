@@ -433,13 +433,4 @@ bool TextRecordDecoder::Decode(const uint8_t *data, size_t len,
                           out);
 }
 
-bool BuildMergedText(const std::string &raw, const std::vector<uint32_t> &offsets,
-                     const MobiRecord0Header &header, std::string *merged) {
-  MergeSession session;
-  if (!session.Begin(&raw, &offsets, header, merged)) return false;
-  int result;
-  do { result = session.Step(); } while (result > 0);
-  return result == 0;
-}
-
 } // namespace mobi_record_decode

@@ -5,12 +5,9 @@
 #include "formats/mobi/mobi_parser_core.h"
 
 #include "formats/common/book_error.h"
-#include "formats/common/file_read_utils.h"
 #include "formats/mobi/mobi_record_decode.h"
 #include "formats/mobi/mobi_record_scan.h"
 #include "formats/mobi/mobi_structured_toc_parser.h"
-
-#include <3ds.h>
 
 namespace mobi_parser_core {
 
@@ -22,20 +19,6 @@ MobiHeaderInfo::MobiHeaderInfo()
       kf8_skel_index(mobi_record_decode::kNullIndex),
       kf8_frag_index(mobi_record_decode::kNullIndex),
       kf8_fdst_index(mobi_record_decode::kNullIndex), kf8_fdst_count(0) {}
-
-u8 LoadMobiSource(const char *path, std::string *raw, u64 *t_after_read,
-                  size_t max_bytes) {
-  if (!path || !raw)
-    return BOOK_ERR_CORRUPT;
-  raw->clear();
-  if (!file_read_utils::ReadPathToStringLimited(path, raw, max_bytes))
-    return 252;
-  if (raw->empty())
-    return BOOK_ERR_CORRUPT;
-  if (t_after_read)
-    *t_after_read = osGetTime();
-  return 0;
-}
 
 u8 ParseMobiHeader(const std::string &raw, MobiHeaderInfo *header) {
   if (!header)
@@ -106,25 +89,6 @@ u8 ParseMobiHeaderRecord0(const u8 *rec0, size_t rec0_len,
     return 255;
 
   return 0;
-}
-
-bool BuildMobiMergedText(const std::string &raw, const MobiHeaderInfo &header,
-                         std::string *merged) {
-  if (!merged)
-    return false;
-  mobi_record_decode::MobiRecord0Header rec0;
-  rec0.compression = header.compression;
-  rec0.text_len = header.text_len;
-  rec0.text_rec_count = header.text_rec_count;
-  rec0.encoding = header.encoding;
-  rec0.resource_start = header.first_non_book_index;
-  rec0.title_offset = header.mobi_full_name_off;
-  rec0.title_length = header.mobi_full_name_len;
-  rec0.huffcdic_record_index = header.huffcdic_record_index;
-  rec0.num_huffcdic_records = header.num_huffcdic_records;
-  rec0.trailing_flags = header.trailing_flags;
-  rec0.indx_index = header.ncx_index;
-  return mobi_record_decode::BuildMergedText(raw, header.offsets, rec0, merged);
 }
 
 bool IsSupportedCompression(u16 compression) {

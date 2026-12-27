@@ -76,7 +76,4 @@ private:
   TextRecordDecoder &operator=(const TextRecordDecoder &);
 };
 
-bool BuildMergedText(const std::string &raw, const std::vector<uint32_t> &offsets,
-                     const MobiRecord0Header &header, std::string *merged);
-
 } // namespace mobi_record_decode
