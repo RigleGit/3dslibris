@@ -28,6 +28,7 @@
 #include "settings/font_config_utils.h"
 #include "settings/prefs_button_ids.h"
 #include "shared/bugfix_utils.h"
+#include "shared/menu_direction_utils.h"
 #include "shared/orientation_utils.h"
 #include "shared/string_utils.h"
 #include "shared/text_unicode_utils.h"
@@ -345,12 +346,7 @@ void FontMenu::handleTargetInput(const FrameInput &input) {
   const u32 keys = input.keys_down;
   const KeyMap &key = context_.keys;
   const bool turned_right = orientation_utils::IsTurnedRight(ts->GetOrientation());
-  const u32 list_next_keys = turned_right
-      ? key.dup | key.dright | key.up | key.right
-      : key.ddown | key.dleft | key.down | key.left;
-  const u32 list_prev_keys = turned_right
-      ? key.ddown | key.dleft | key.down | key.left
-      : key.dup | key.dright | key.up | key.right;
+  const auto dir = menu_direction::Read(keys, key, ts->GetOrientation());
   const u32 next_page_key = turned_right ? key.l : key.r;
   const u32 previous_page_key = turned_right ? key.r : key.l;
   if (keys & key.b) {
@@ -361,9 +357,9 @@ void FontMenu::handleTargetInput(const FrameInput &input) {
     nextTargetPage();
   } else if (keys & previous_page_key) {
     previousTargetPage();
-  } else if (keys & list_next_keys) {
+  } else if (dir.down || dir.right) {
     selectNextTarget();
-  } else if (keys & list_prev_keys) {
+  } else if (dir.up || dir.left) {
     selectPreviousTarget();
   } else if (keys & KEY_TOUCH) {
     handleTargetTouchInput(input);
@@ -374,21 +370,16 @@ void FontMenu::handleFileInput(const FrameInput &input) {
   const u32 keys = input.keys_down;
   const KeyMap &key = context_.keys;
   const bool turned_right = orientation_utils::IsTurnedRight(ts->GetOrientation());
-  const u32 list_next_keys = turned_right
-      ? key.dup | key.dright | key.up | key.right
-      : key.ddown | key.dleft | key.down | key.left;
-  const u32 list_prev_keys = turned_right
-      ? key.ddown | key.dleft | key.down | key.left
-      : key.dup | key.dright | key.up | key.right;
+  const auto dir = menu_direction::Read(keys, key, ts->GetOrientation());
   const u32 next_page_key = turned_right ? key.l : key.r;
   const u32 previous_page_key = turned_right ? key.r : key.l;
   if (keys & key.b) {
     enterTargetView(targetSelected);
   } else if (keys & key.a) {
     handleButtonPress();
-  } else if (keys & list_next_keys) {
+  } else if (dir.down || dir.right) {
     selectNext();
-  } else if (keys & list_prev_keys) {
+  } else if (dir.up || dir.left) {
     selectPrevious();
   } else if (keys & next_page_key) {
     nextPage();
