@@ -6,6 +6,7 @@
 #include "formats/epub/epub_page_cache.h"
 #include "formats/common/reflow_block_cache.h"
 #include "file_write_failure_utils.h"
+#include "legacy_page_cache_writers.h"
 #include "shared/status_reporter.h"
 
 #include <cstdio>
@@ -31,26 +32,6 @@ static size_t largest_block_write=0;
 extern "C" ssize_t ObserveBlockWrite(int fd,const void *p,size_t n) {
   if(observe_block_writes) largest_block_write=std::max(largest_block_write,n);
   return write(fd,p,n);
-}
-
-#undef fflush
-extern "C" int fflush(FILE *);
-static unsigned cache_flushes = 0;
-extern "C" int ObserveCacheFlush(FILE *fp) {
-  ++cache_flushes;
-  return fflush(fp);
-}
-
-#undef fwrite
-extern "C" size_t fwrite(const void *, size_t, size_t, FILE *);
-static bool observe_cache_writes=false;
-static size_t cache_step_bytes=0,cache_largest_write=0;
-extern "C" size_t ObserveCacheWrite(const void *data,size_t size,size_t count,FILE *fp) {
-  if(observe_cache_writes) {
-    cache_step_bytes+=size*count;
-    if(size*count>cache_largest_write) cache_largest_write=size*count;
-  }
-  return fwrite(data,size,count,fp);
 }
 
 #undef read
@@ -156,20 +137,28 @@ struct Fixture {
       source.AppendPage()->SetBuffer(text.data(), length);
   }
 
+  std::string Path() {
+    return epub_page_cache::CachePath(
+        &source, kBookPath,
+        page_cache_utils::BuildLayoutParams(kBookPath, 14, 2, 0, 0, 0, 12, 12,
+                                            10, 36, NULL));
+  }
+
+  // The v29 file that older versions wrote for this book.
   void Save() {
-    epub_page_cache::Save(&source, kBookPath, 14, 2, 0, 0, 0,
-                          12, 12, 10, 36, NULL);
-    Require(!CacheFile().empty(), "cache was saved");
+    Require(legacy_cache::WriteEpubV29(source, Path()), "v29 cache written");
+  }
+
+  epub_page_cache::LoadSession::Result LoadResult(Book *book) {
+    epub_page_cache::LoadSession session;
+    auto result = session.Begin(book, Path());
+    while (result == epub_page_cache::LoadSession::Pending)
+      result = session.Step();
+    return result;
   }
 
   bool Load(Book *book) {
-    return epub_page_cache::TryLoad(book, kBookPath, 14, 2, 0, 0, 0,
-                                    12, 12, 10, 36, NULL);
-  }
-
-  bool Begin(epub_page_cache::StreamWriter *writer) {
-    return writer->Begin(&source, kBookPath, 14, 2, 0, 0, 0,
-                          12, 12, 10, 36, NULL);
+    return LoadResult(book) == epub_page_cache::LoadSession::Complete;
   }
 
   CacheHeader ReadHeader() {
@@ -193,14 +182,38 @@ struct Fixture {
 void CheckRejected(Fixture &fixture, const char *label) {
   Book loaded(fixture.ctx);
   loaded.SetOpenSessionId(317);
-  Check(!fixture.Load(&loaded), label);
+  // Corrupt is what makes the preparation delete the file and rebuild it.
+  Check(fixture.LoadResult(&loaded) == epub_page_cache::LoadSession::Corrupt,
+        label);
   Check(loaded.GetOpenSessionId() == 317,
         "failed cache load preserves opening session");
   Check(loaded.GetPageCount() == 0, "rejection clears partially loaded pages");
   Check(loaded.GetChapterDocStartPages().empty() &&
             loaded.GetChapterAnchorPages().empty(),
         "rejection clears partially loaded navigation");
-  Check(fixture.CacheFile().empty(), "invalid cache is removed for rebuild");
+}
+
+bool SaveBlocks(Book &book, const std::string &path) {
+  reflow_block_cache::Writer writer;
+  if (!writer.Begin(&book, path) ||
+      !writer.AppendDocument(0, book.GetPageCount()))
+    return false;
+  while (writer.Step() == reflow_block_cache::Pending) {
+  }
+  if (!writer.Finish())
+    return false;
+  while (writer.Step() == reflow_block_cache::Pending) {
+  }
+  return writer.GetResult() == reflow_block_cache::Complete;
+}
+
+bool LoadBlocks(Book &book, const std::string &path) {
+  reflow_block_cache::Reader reader;
+  if (reader.Begin(&book, path, 0) != reflow_block_cache::Pending)
+    return false;
+  while (reader.Step() == reflow_block_cache::Pending) {
+  }
+  return reader.GetResult() == reflow_block_cache::Complete;
 }
 
 void TestPreviousLayoutCacheIsRejected() {
@@ -219,18 +232,16 @@ void TestPreviousLayoutCacheIsRejected() {
 void TestBufferedWriteFailureRemovesCache() {
   Fixture fixture;
   fixture.AddPages(2);
-  fixture.Save();
-  Require(remove(fixture.CacheFile().c_str()) == 0, "remove initial cache");
-  Require(file_write_failure::Run([&]() {
-    epub_page_cache::Save(&fixture.source, kBookPath, 14, 2, 0, 0, 0,
-                          12, 12, 10, 36, NULL);
-  }), "run save with a real file-size limit");
-  Check(fixture.CacheFile().empty(),
-        "failed final buffered flush removes incomplete EPUB cache");
-  fixture.Save();
+  const std::string path = fixture.directory + "/write.epc";
+  Require(file_write_failure::Run([&]() { SaveBlocks(fixture.source, path); }),
+          "run save with a real file-size limit");
+  Check(access(path.c_str(), F_OK) != 0,
+        "failed write never publishes an incomplete EPUB cache");
+  Check(SaveBlocks(fixture.source, path), "save works after a write failure");
   Book loaded(fixture.ctx);
-  Check(fixture.Load(&loaded) && loaded.GetPageCount() == 2,
+  Check(LoadBlocks(loaded, path) && loaded.GetPageCount() == 2,
         "EPUB cache can be saved and reopened after a write failure");
+  loaded.Close();
 }
 
 void TestNavigationIndicesAreValidated() {
@@ -269,9 +280,10 @@ void TestSaveOmitsUnresolvedNavigation() {
   fixture.source.SetChapterAnchorPage("empty.xhtml#end", 2);
   fixture.source.SetChapterDocStartPage("bad.xhtml", 65535);
   fixture.source.SetChapterAnchorPage("bad.xhtml#end", 65535);
-  fixture.Save();
+  const std::string path = fixture.directory + "/maps.epc";
+  Require(SaveBlocks(fixture.source, path), "save with unresolved navigation");
   Book loaded(fixture.ctx);
-  Check(fixture.Load(&loaded), "filtered navigation cache remains reusable");
+  Check(LoadBlocks(loaded, path), "filtered navigation cache remains reusable");
   u16 page = 99;
   Check(loaded.FindChapterDocStartPage("valid.xhtml", &page) && page == 0,
         "valid document start survives save");
@@ -282,6 +294,7 @@ void TestSaveOmitsUnresolvedNavigation() {
             !loaded.FindChapterDocStartPage("bad.xhtml", &page) &&
             !loaded.FindChapterAnchorPage("bad.xhtml#end", &page),
         "unresolved navigation is omitted instead of invalidating every reopen");
+  loaded.Close();
 }
 
 void TestLargeCachePreservesEarlierReadFailure(bool search_record) {
@@ -302,168 +315,22 @@ void TestLargeCachePreservesEarlierReadFailure(bool search_record) {
                                        : "stream page failure cannot be reset by chapters");
 }
 
-void TestStreamWriterCountsMatchSerializedPages() {
-  {
-    Fixture fixture;
-    fixture.AddPages(1);
-    epub_page_cache::StreamWriter writer;
-    Require(fixture.Begin(&writer), "begin incremental writer");
-    Require(writer.FlushPages(&fixture.source, 0), "write first page");
-    fixture.AddPages(1);
-    page_search::Events events;
-    page_search::Annotate(events, 1, page_search::Skip);
-    fixture.source.GetPage(1)->SetSearchEvents(events);
-    Require(writer.FlushPages(&fixture.source, 1), "write second page");
-    Check(writer.Finalize(&fixture.source), "complete incremental writer finalizes");
-    Book loaded(fixture.ctx);
-    const bool loaded_ok = fixture.Load(&loaded);
-    Check(loaded_ok && loaded.GetPageCount() == 2,
-          "incremental writer produces two readable pages");
-    if (loaded_ok && loaded.GetPageCount() == 2)
-      Check(page_search::FlagsAt(loaded.GetPage(1)->GetSearchEvents(), 1) ==
-                page_search::Skip, "incremental writer retains second-page search metadata");
-  }
-  {
-    Fixture fixture;
-    fixture.AddPages(1);
-    epub_page_cache::StreamWriter writer;
-    Require(fixture.Begin(&writer), "begin incomplete writer");
-    Require(writer.FlushPages(&fixture.source, 0), "write incomplete batch");
-    fixture.AddPages(1);
-    Check(!writer.Finalize(&fixture.source), "unflushed page rejects finalization");
-    Check(fixture.CacheFile().empty(), "incomplete writer removes corrupt partial cache");
-  }
-  {
-    Fixture fixture;
-    fixture.AddPages(1);
-    epub_page_cache::StreamWriter writer;
-    Require(fixture.Begin(&writer), "begin duplicate-batch writer");
-    Require(writer.FlushPages(&fixture.source, 0), "write original batch");
-    Check(!writer.FlushPages(&fixture.source, 0), "duplicate batch is rejected");
-    writer.Abort();
-  }
-}
-
-void TestInterruptedReplacementPreservesCache() {
+void TestBlockWriterCountsMatchSerializedPages() {
   Fixture fixture;
-  fixture.AddPages(2);
-  fixture.Save();
-  const u32 replacement[] = {'b', 'b'};
-  fixture.source.GetPage(0)->SetBuffer(replacement, 2);
-  epub_page_cache::StreamWriter writer;
-  Require(fixture.Begin(&writer), "begin replacement writer");
-  Require(writer.FlushPages(&fixture.source, 0), "write replacement pages");
+  fixture.AddPages(1);
+  const std::string path = fixture.directory + "/counts.epc";
+  reflow_block_cache::Writer writer;
+  Require(writer.Begin(&fixture.source, path) && writer.AppendDocument(0, 1),
+          "write first page");
+  while (writer.Step() == reflow_block_cache::Pending) {
+  }
+  Check(!writer.AppendDocument(0, 1), "duplicate batch is rejected");
+  fixture.AddPages(1);
+  Check(!writer.Finish(), "unwritten page rejects finalization");
   writer.Abort();
-  Book loaded(fixture.ctx);
-  const bool ok = fixture.Load(&loaded);
-  Check(ok && loaded.GetPageCount() == 2 &&
-            loaded.GetPage(0)->GetBuffer()[0] == 'a',
-        "aborted replacement keeps the previous complete EPUB cache");
-}
-
-void TestSaveStepsBudgetMetadataAndPreserveContent() {
-  Fixture fixture;
-  fixture.AddPages(2);
-  for (int i = 0; i < 1000; ++i)
-    fixture.source.SetChapterAnchorPage("chapter.xhtml#" + std::to_string(i), 1);
-  fixture.source.SetChapterDocStartPage("chapter.xhtml", 0);
-  fixture.source.AddChapter(1, "Second page", 2);
-  const u16 link = fixture.source.RegisterInlineLinkHref("chapter.xhtml#7");
-  Require(link != 0, "register cache link");
-  page_search::Events events;
-  page_search::Annotate(events, 1, page_search::Skip);
-  fixture.source.GetPage(1)->SetSearchEvents(events);
-  epub_page_cache::StreamWriter writer;
-  Require(fixture.Begin(&writer), "begin stepped cache save");
-  unsigned steps = 0;
-  cache_flushes = 0;
-  epub_page_cache::StreamWriter::StepResult result;
-  do {
-    result = writer.Step(&fixture.source, 1, 0);
-    ++steps;
-    if (result == epub_page_cache::StreamWriter::Pending)
-      Check(cache_flushes == 0, "pending slices do not force stdio writes to SD");
-    Require(steps < 1100, "stepped writer finishes without an unbounded retry");
-  } while (result == epub_page_cache::StreamWriter::Pending);
-  Check(cache_flushes == 1, "cache is flushed before atomic publication");
-  Check(result == epub_page_cache::StreamWriter::Complete && steps >= 1000,
-        "byte budget covers anchors as well as page buffers");
-  Book loaded(fixture.ctx);
-  const bool ok = fixture.Load(&loaded);
-  Check(ok && loaded.GetPageCount() == 2, "stepped cache loads through the real reader");
-  if (ok) {
-    u16 page = 0;
-    Check(loaded.FindChapterAnchorPage("chapter.xhtml#999", &page) && page == 1,
-          "last anchor survives incremental serialization");
-    Check(loaded.GetChapters().size() == 1 && loaded.GetChapters()[0].page == 1 &&
-              loaded.GetChapters()[0].title == "Second page",
-          "stepped save preserves chapters");
-    Check(page_search::FlagsAt(loaded.GetPage(1)->GetSearchEvents(), 1) == page_search::Skip,
-          "stepped save preserves search annotations");
-    Check(loaded.GetInlineLinkHrefCount() == 1 &&
-              *loaded.GetInlineLinkHref(1) == "chapter.xhtml#7",
-          "stepped save preserves link resources");
-  }
-}
-
-void TestLargeRecordsYieldWithinWriteBudget() {
-  Fixture fixture;
-  fixture.AddPages(1,4096);
-  page_search::Events events;
-  for(unsigned i=0;i<=4096;++i) page_search::Annotate(events,i,page_search::Space);
-  fixture.source.GetPage(0)->SetSearchEvents(events);
-  epub_page_cache::StreamWriter writer;
-  Require(fixture.Begin(&writer),"begin large page/search records");
-  unsigned steps=0;
-  epub_page_cache::StreamWriter::StepResult result;
-  cache_largest_write=0;
-  cache_step_bytes=0;observe_cache_writes=true;
-  result=writer.Step(&fixture.source,4,0);observe_cache_writes=false;
-  Check(result==epub_page_cache::StreamWriter::Pending && cache_step_bytes<=4,
-        "a record prefix cannot force its entire payload into the same slice");
-  do {
-    cache_step_bytes=0;observe_cache_writes=true;
-    result=writer.Step(&fixture.source,4096,0);
-    observe_cache_writes=false;
-    Check(cache_step_bytes<=4096,"large page/search data yields within the slice byte budget");
-    Require(++steps<40,"partial records finish without stalling");
-  } while(result==epub_page_cache::StreamWriter::Pending);
-  Check(result==epub_page_cache::StreamWriter::Complete && steps>=8,
-        "large page and search arrays span multiple resumable slices");
-  Check(cache_largest_write<=4096,"individual writes remain bounded");
-  Book loaded(fixture.ctx);
-  const bool ok=fixture.Load(&loaded);
-  Check(ok && loaded.GetPageCount()==1 && loaded.GetPage(0)->GetLength()==4096 &&
-        loaded.GetPage(0)->GetSearchEvents()==events,
-        "partial records round-trip without changing the cache format");
-}
-
-void TestBookOwnsPendingWriter() {
-  Fixture fixture;
-  fixture.AddPages(20, 1024);
-  fixture.source.SetFolderName("/tmp");
-  fixture.source.SetFileName("3dslibris-epub-cache-owner.epub");
-  auto mark_pending = [&]() {
-    fixture.source.SetPendingEpubPageCacheSaveWithParams(14, 2, 0, 0, 0,
-                                                       12, 12, 10, 36, NULL);
-  };
-  mark_pending();
-  fixture.source.PumpPendingEpubPageCacheSave();
-  Check(fixture.source.HasPendingEpubPageCacheSave(),
-        "one idle step does not serialize an entire large book");
-  fixture.source.CancelPendingEpubPageCacheSave();
-  Check(!fixture.source.HasPendingEpubPageCacheSave() && fixture.CacheFile().empty(),
-        "shutdown cancellation releases the writer and removes its temporary");
-  mark_pending();
-  fixture.source.PumpPendingEpubPageCacheSave();
-  while (fixture.source.HasPendingEpubPageCacheSave())
-    fixture.source.PumpPendingEpubPageCacheSave();
-  Check(!fixture.source.HasPendingEpubPageCacheSave(),
-        "explicit flush completes the pending writer");
-  Book loaded(fixture.ctx);
-  Check(fixture.Load(&loaded) && loaded.GetPageCount() == 20 &&
-            loaded.GetPage(19)->GetLength() == 1024,
-        "completion after idle work saves every page exactly once");
+  Check(access(path.c_str(), F_OK) != 0 &&
+            access((path + ".tmp").c_str(), F_OK) != 0,
+        "incomplete writer leaves no partial cache");
 }
 
 static unsigned ResidentSweepReads(Fixture &fixture, const std::string &path,
@@ -846,30 +713,11 @@ void TestCooperativeLegacyLoad() {
         "cancellation preserves valid input file");
 }
 
-void TestCloseNeverStartsDeferredEpubSave() {
-  Fixture fixture;
-  fixture.AddPages(2);
-  fixture.source.SetFolderName("/tmp");
-  fixture.source.SetFileName("3dslibris-epub-cache-owner.epub");
-  fixture.source.SetPendingEpubPageCacheSaveWithParams(14, 2, 0, 0, 0, 12, 12,
-                                                       10, 36, NULL);
-  observe_cache_writes = true;
-  cache_step_bytes = 0;
-  fixture.source.Close();
-  observe_cache_writes = false;
-  Check(cache_step_bytes == 0, "closing never writes a deferred EPUB cache");
-  Check(fixture.CacheFile().empty(),
-        "closing does not publish an optional cache");
-}
-
 #if defined(DSLIBRIS_DEBUG) && defined(DSLIBRIS_TEST_CLOCK)
 struct MetricsReporter : IStatusReporter {
-  std::string load, save;
-  unsigned slow=0;
+  std::string load;
   void PrintStatus(const char *message) override {
     if (strstr(message, "EPUB cache load: hdr=")) load = message;
-    if (strstr(message, "EPUB cache save: done")) save = message;
-    if (strstr(message, "EPUB cache save: slow slice")) ++slow;
   }
   void PrintStatus(std::string message) override { PrintStatus(message.c_str()); }
 };
@@ -905,49 +753,6 @@ void TestCacheLoadMetricsStayWithinTotal() {
       Check(Metric(reporter.load, key) <= total,
             "each cache load phase fits within total time");
   }
-}
-
-void TestCacheSaveMetricsSeparateIdleAndClosing() {
-  Fixture fixture;
-  MetricsReporter reporter;
-  BookContext ctx = fixture.ctx;
-  ctx.status_reporter = &reporter;
-  Book book(ctx);
-  const u32 text[] = {'a', 'b'};
-  book.AppendPage()->SetBuffer(text, 2);
-  book.AppendPage()->SetBuffer(text, 2);
-  epub_page_cache::StreamWriter writer;
-  Require(writer.Begin(&book, kBookPath, 14, 2, 0, 0, 0,
-                       12, 12, 10, 36, NULL), "begin metrics save");
-  dslibris_test_clock +=
-      10000; // Time outside Step must not count as active I/O.
-  Require(writer.Step(&book, 10, 0) == epub_page_cache::StreamWriter::Pending,
-          "save starts with a bounded idle step");
-  // Closing is deliberately slower; it must not contaminate the idle maximum.
-  dslibris_test_clock_step = 100;
-  Require(writer.FlushPages(&book, 1, true) && writer.Finalize(&book, true),
-          "finish real cache with explicit flush");
-  dslibris_test_clock_step = 1;
-  const unsigned long long idle = Metric(reporter.save, " idle_max_slice_ms=");
-  const unsigned long long closing = Metric(reporter.save, " closing_max_slice_ms=");
-  Check(idle > 0 && idle < 100, "idle maximum excludes slow closing work");
-  Check(closing >= 100, "closing work has its own maximum");
-  Check(Metric(reporter.save, " max_slice_ms=") == closing,
-        "overall maximum includes closing work");
-  Check(Metric(reporter.save, " closing=") == 1,
-        "completion still identifies the final explicit flush");
-  Book loaded(fixture.ctx);
-  Check(fixture.Load(&loaded) && loaded.GetPageCount() == 2,
-        "metrics do not alter the saved cache");
-  // A cache interrupted before completion must still expose slow I/O without
-  // producing a log on every idle frame.
-  epub_page_cache::StreamWriter slow_writer;
-  Require(slow_writer.Begin(&book,kBookPath,14,2,0,0,0,12,12,10,36,NULL),"begin slow diagnostics");
-  reporter.slow=0;dslibris_test_clock_step=100;
-  Require(slow_writer.Step(&book,1,0)==epub_page_cache::StreamWriter::Pending,"first slow slice");
-  Require(slow_writer.Step(&book,1,0)==epub_page_cache::StreamWriter::Pending,"second slow slice");
-  Check(reporter.slow==1,"unfinished slow slices are logged with bounded frequency");
-  dslibris_test_clock_step=1;slow_writer.Abort();
 }
 #endif
 
@@ -1151,11 +956,10 @@ int main(int argc, char **argv) {
   if (argc > 2 || (selected != "all" && selected != "maps" &&
       selected != "maps-load" && selected != "maps-save" &&
       selected != "load-large-pages" && selected != "load-large-search" &&
-      selected != "stream-counts" && selected != "write-failure" &&
-      selected != "replacement" && selected != "steps" && selected != "owner" &&
+      selected != "block-counts" && selected != "write-failure" &&
       selected != "metrics")) {
     fprintf(stderr, "usage: %s [all|maps|maps-load|maps-save|load-large-pages|"
-                    "load-large-search|stream-counts|write-failure|replacement|steps|owner|metrics]\n", argv[0]);
+                    "load-large-search|block-counts|write-failure|metrics]\n", argv[0]);
     return 2;
   }
   if (selected == "all") {
@@ -1165,20 +969,11 @@ int main(int argc, char **argv) {
     TestLongBlockIndexStrings();
     TestBlockCacheRoundtrip();
     TestCooperativeLegacyLoad();
-    TestCloseNeverStartsDeferredEpubSave();
     TestPreviousLayoutCacheIsRejected();
     TestOldBlockLayoutsAreRejected();
   }
   if (selected == "all" || selected == "write-failure")
     TestBufferedWriteFailureRemovesCache();
-  if (selected == "all" || selected == "replacement")
-    TestInterruptedReplacementPreservesCache();
-  if (selected == "all" || selected == "steps")
-    TestSaveStepsBudgetMetadataAndPreserveContent();
-  if (selected == "all" || selected == "steps")
-    TestLargeRecordsYieldWithinWriteBudget();
-  if (selected == "all" || selected == "owner")
-    TestBookOwnsPendingWriter();
   if (selected == "all" || selected == "maps" || selected == "maps-load")
     TestNavigationIndicesAreValidated();
   if (selected == "all" || selected == "maps" || selected == "maps-save")
@@ -1187,13 +982,11 @@ int main(int argc, char **argv) {
     TestLargeCachePreservesEarlierReadFailure(false);
   if (selected == "all" || selected == "load-large-search")
     TestLargeCachePreservesEarlierReadFailure(true);
-  if (selected == "all" || selected == "stream-counts")
-    TestStreamWriterCountsMatchSerializedPages();
+  if (selected == "all" || selected == "block-counts")
+    TestBlockWriterCountsMatchSerializedPages();
 #if defined(DSLIBRIS_DEBUG) && defined(DSLIBRIS_TEST_CLOCK)
-  if (selected == "all" || selected == "metrics") {
+  if (selected == "all" || selected == "metrics")
     TestCacheLoadMetricsStayWithinTotal();
-    TestCacheSaveMetricsSeparateIdleAndClosing();
-  }
 #endif
   printf("EPUB cache owner: %d failures\n", failures);
   return failures ? 1 : 0;
