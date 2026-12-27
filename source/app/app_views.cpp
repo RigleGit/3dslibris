@@ -127,6 +127,20 @@ void App::ReturnFromPrefs()
   }
 }
 
+void App::ReopenAndRepeatSettingsRow()
+{
+  SetOpeningRepeatsSettingsRow(true);
+  ReturnFromPrefs();
+}
+
+void App::RepeatSettingsRow()
+{
+  // Coming from settings keeps the page and row that are selected.
+  SetMode(AppMode::Prefs);
+  ShowSettingsView(true);
+  PrefsHandlePress();
+}
+
 void App::MarkBookLayoutDirty()
 {
   InvalidateImageViewer();

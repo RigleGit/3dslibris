@@ -316,6 +316,7 @@ void ResetOpeningState(App *app) {
   app->SetOpeningOldPageCount(0);
   app->SetOpeningOldPosition(0);
   app->MutableOpeningOldBookmarks().clear();
+  app->SetOpeningRepeatsSettingsRow(false);
 }
 
 void DetachCurrentBookForSwitch(App *app, Book *next_book,

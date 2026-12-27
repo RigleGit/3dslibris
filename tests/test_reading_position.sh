@@ -23,7 +23,7 @@ for signature in 'static std::string XmlEscapeAttr(' 'static void Appendf(' 'sta
     'bool Prefs::ApplyPendingCurrentBookRestore()' 'void Prefs::RememberSavedBookState(' \
     'void Prefs::BeginSavedBookBookmarks(' 'void Prefs::RememberSavedBookBookmark(' \
     'void Prefs::EndSavedBookBookmarks()' \
-    'void Prefs::ApplySavedBookState(' 'int Prefs::Write()'; do
+    'void Prefs::ApplySavedBookState(' 'int Prefs::Write()' 'void Prefs::RequestWrite()'; do
   extract settings/prefs.cpp "$signature" prefs
 done
 python3 - "$ROOT/source/reader/app_book_internal.cpp" > "$TASK_TMP/reader.inc" <<'PY'
@@ -50,10 +50,21 @@ for signature in 'void ReaderController::TryPersistProgress(' 'void ReaderContro
     'bool ReaderController::AdvanceCachePreparation('; do
   extract reader/app_book.cpp "$signature" reader
 done
+for signature in 'static bool CanOpenBookIndexInCurrentContext(' 'static bool CanOpenSelectedBookIndex(' \
+    'static bool CurrentBookSupportsReadingDirection(' 'static bool CurrentBookCanGoToPage(' \
+    'void SettingsController::PrefsHandlePress('; do
+  extract settings/app_prefs.cpp "$signature" settings_row
+done
+extract app/app_views.cpp 'void App::ReturnFromPrefs(' reader
+for signature in 'void App::ReopenAndRepeatSettingsRow(' 'void App::RepeatSettingsRow('; do
+  if grep -q "^$signature" "$ROOT/source/app/app_views.cpp"; then
+    extract app/app_views.cpp "$signature" reader
+  fi
+done
 export POSITION_TEST_DIR="$TASK_TMP"
 build_test test_reading_position --expat -- -I"$TASK_TMP" -I"$ROOT/tests/stubs" -I"$ROOT/include" \
   "$ROOT/tests/test_reading_position.cpp" "$ROOT/source/book/layout_reflow.cpp" \
-  "$ROOT/source/settings/prefs_file_utils.cpp" "$ROOT/source/settings/prefs_book_state.cpp" \
+  "$ROOT/source/settings/prefs_action_utils.cpp" "$ROOT/source/settings/prefs_file_utils.cpp" "$ROOT/source/settings/prefs_book_state.cpp" \
   "$ROOT/source/settings/font_config_utils.cpp" "$ROOT/source/settings/prefs_style_value_utils.cpp" \
   "$ROOT/source/shared/hyphenation.cpp" "$ROOT/source/settings/screen_idle_prefs_utils.cpp" \
   "$ROOT/source/library/browser_view_utils.cpp" "$ROOT/source/shared/utf8_utils.cpp" \

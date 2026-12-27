@@ -1343,7 +1343,9 @@ void SettingsController::PrefsHandlePress() {
   }
 
   if (selected_button == PREFS_BUTTON_SEARCH) {
-    if (is_book_ctx)
+    if (is_book_ctx && book && app_.BookNeedsRelayout(book))
+      app_.ReopenAndRepeatSettingsRow();
+    else if (is_book_ctx)
       app_.OpenSearch();
     else
       app_.OpenLibrarySearch();
@@ -1375,7 +1377,9 @@ void SettingsController::PrefsHandlePress() {
 
   if (selected_button == PREFS_ACTION_GO_TO_PAGE) {
     if (CurrentBookCanGoToPage(book, is_book_ctx)) {
-      if (book->GetPageCount() <= 1)
+      if (app_.BookNeedsRelayout(book))
+        app_.ReopenAndRepeatSettingsRow();
+      else if (book->GetPageCount() <= 1)
         app_.PrintStatus("This book has only one page");
       else
         go_to_page_dialog_.Open();
@@ -1559,7 +1563,7 @@ void SettingsController::PrefsHandlePress() {
     const bool can_open_selected = CanOpenSelectedBookIndex(selected);
     if (can_open_current) {
       if (app_.BookNeedsRelayout(book)) {
-        app_.ReturnFromPrefs();
+        app_.ReopenAndRepeatSettingsRow();
         return;
       }
       app_.ShowChaptersView();
@@ -1578,7 +1582,7 @@ void SettingsController::PrefsHandlePress() {
       app_.PrintStatus("Bookmarks unavailable for PDF");
     } else if (is_book_ctx && book) {
       if (app_.BookNeedsRelayout(book)) {
-        app_.ReturnFromPrefs();
+        app_.ReopenAndRepeatSettingsRow();
         return;
       }
       app_.ShowBookmarksView();

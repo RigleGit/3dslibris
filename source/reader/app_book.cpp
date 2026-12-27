@@ -275,7 +275,9 @@ bool ReaderController::AdvanceCachePreparation(const FrameInput &input) {
   app_.SetCurrentBookSessionId(app_.GetOpeningSessionId());
   preparation_.reset();
   cache_preparing_ = nullptr;
+  const bool repeat_row = app_.IsOpeningRepeatingSettingsRow();
   ResetOpeningState(&app_);
+  app_.SetOpeningRepeatsSettingsRow(repeat_row);
   app_.SetMode(AppMode::Browser);
   OpenBook();
   return true;

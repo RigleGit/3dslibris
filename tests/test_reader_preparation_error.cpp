@@ -97,6 +97,8 @@ struct App {
   }
   bool needs_relayout = false;
   std::list<int> old_bookmarks;
+  bool IsOpeningRepeatingSettingsRow() { return false; }
+  void SetOpeningRepeatsSettingsRow(bool) {}
   unsigned GetLayoutRevision() { return 7; }
   bool IsOpeningNeedsRelayout() { return needs_relayout; }
   int GetOpeningOldPageCount() { return 80; }

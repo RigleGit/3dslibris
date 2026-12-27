@@ -56,10 +56,6 @@ void ReaderController::OpenSearch() {
   Book *book = app_.GetCurrentBook();
   if (!book || book->IsFixedLayout() || !book->GetPageCount())
     return;
-  if (app_.BookNeedsRelayout(book)) {
-    app_.ReturnFromPrefs();
-    if (app_.GetMode() != AppMode::Book) return;
-  }
   if (!search_) search_.reset(new ReaderSearchSession);
   ReaderSearchSession &s = *search_;
   s.book = book;

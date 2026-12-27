@@ -12,6 +12,8 @@
 #include "library/browser_view_utils.h"
 #include "settings/prefs_style_value_utils.h"
 #include "settings/screen_idle_prefs_utils.h"
+#include "settings/prefs_action_utils.h"
+#include "settings/prefs_button_ids.h"
 using settings::ClampLineSpacingSetting;
 #include "shared/utf8_utils.h"
 #include "ui/text_limits.h"
@@ -53,6 +55,8 @@ struct Text {
   int linespacing=0;
   int GetColorMode() const { return 0; }
   void SetColorMode(int) {}
+  void MarkAllScreensDirty() {}
+  bool SetTopScreenWideMode(bool) { return false; }
   int GetPixelSize() const { return 12; }
   void SetPixelSize(u8) {}
   std::string GetFontFile(int) const { return ""; }
@@ -80,6 +84,10 @@ struct Book {
   int PublisherTextIndent=-1, PublisherBlockMargins=-1, PublisherHorizontalMargins=-1, TextAlign=-1;
   std::list<u16> bookmarks;
   std::string hyphenation;
+  std::vector<int> chapters{1};
+  const std::vector<int> &GetChapters() const { return chapters; }
+  bool SupportsBookmarks() const { return true; }
+  bool IsFixedLayout() const { return fixed; }
   Book(const char *name) : folder("f"), filename(name) {
     if (filename.find(".epub") != std::string::npos) format=FORMAT_EPUB;
     fixed = filename.find(".cbz") != std::string::npos;
@@ -134,7 +142,7 @@ struct Book {
   const char *GetTitle() const { return filename.c_str(); }
 };
 
-enum class AppMode { Browser, Book, Opening, Prefs };
+enum class AppMode { Browser, Book, Opening, Prefs, PrefsFont };
 struct FrameInput { unsigned keys_down=0; u64 timestamp_ms=1000; };
 struct App {
   std::unique_ptr<Text> ts{new Text};
@@ -176,6 +184,37 @@ struct App {
   void ShowCurrentBookView() { mode=AppMode::Book; }
   void RequestStatusRedraw() {}
   void SetPrefsLayoutNoticePending(bool) {}
+  // Settings rows.
+  struct SettingsController *settings=nullptr;
+  struct ReaderController *reader=nullptr;
+  bool from_book=false, repeats_row=false;
+  int row=0, shown_pages=0, shown_first_mark=0;
+  std::vector<std::string> shown;
+  void Show(const char *screen) {
+    shown.push_back(screen);
+    shown_pages=current->GetPageCount();
+    shown_first_mark=current->bookmarks.empty() ? 0 : current->bookmarks.front();
+  }
+  bool IsBookSettingsContext() const { return from_book; }
+  int GetPrefsSelectedIndex() const { return row; }
+  void PrefsHandlePress();
+  void ReturnFromPrefs();
+  void ReopenAndRepeatSettingsRow();
+  void RepeatSettingsRow();
+  bool IsOpeningRepeatingSettingsRow() const { return repeats_row; }
+  void SetOpeningRepeatsSettingsRow(bool value) { repeats_row=value; }
+  u8 OpenBook();
+  void ShowSettingsView(bool book) { assert(mode == AppMode::Prefs); from_book=book; }
+  void ShowLibraryView() { mode=AppMode::Browser; }
+  void ShowChaptersView() { Show("index"); }
+  void ShowBookmarksView() { Show("bookmarks"); }
+  void OpenSearch() { Show("search"); }
+  void OpenLibrarySearch() {}
+  void OpenLibraryPreload() {}
+  void OpenStats() {}
+  void ShowBookInfoView() {}
+  void ShowFontView(AppMode) {}
+  void MarkPrefsDirty() {}
   void SetBrowserDirty(bool) {}
   void PrintStatus(const char *) {}
   void PauseBrowserJobs() {}
@@ -259,6 +298,10 @@ static int Open(Book *book) {
 }
 }
 namespace book_nav { static void DrawPage(Book *, Text *) {} }
+namespace book_renderer {
+static void DrawCurrentView(Book *, Text *) {}
+static void ResetFixedLayoutViewportForNavigation(Book *) {}
+}
 namespace boot_trace { static void Boot(const char *) {} }
 namespace debug_runtime { static bool DisableReflowPageResidency() { return false; } }
 namespace epub_relayout_memo { static void Clear() {} }
@@ -329,6 +372,7 @@ struct Session {
   Session() {
     app.prefs.reset(new Prefs(&app));
     assert(app.prefs->Read() == 0);
+    app.reader=&reader;
     app.books={&a, &b, &e, &c};
     for (Book *book : app.books) app.prefs->ApplySavedBookState(book);
     app.prefs->ApplyPendingCurrentBookRestore();
@@ -425,6 +469,7 @@ static void TestBackHistoryAcrossWrapFix(const char *name) {
   assert(book.pages == 80 && book.parsed_wrap);
   assert(book.back.Empty());
 }
+#include "settings_row_cases.h"
 static void TestShrinkAndEnds() {
   Start(Entry("a.txt", "page=\"80\" pages=\"80\"",
               "<bookmark page=\"1\"/><bookmark page=\"3\"/><bookmark page=\"4\"/><bookmark page=\"80\"/>") +
@@ -506,6 +551,8 @@ int main() {
     TestAcrossRestart(name);
     TestFailedAndCancelledOpenings(name);
     TestBackHistoryAcrossWrapFix(name);
+    TestSettingsRowsAfterRelayout(name);
+    TestSettingsRowForgotten(name);
   }
   TestOpenBookRelayout();
   TestShrinkAndEnds();

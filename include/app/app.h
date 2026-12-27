@@ -231,6 +231,8 @@ public:
   int GetOpeningOldPosition() const;
   void SetOpeningOldPosition(int old_position);
   std::list<int> &MutableOpeningOldBookmarks();
+  bool IsOpeningRepeatingSettingsRow() const;
+  void SetOpeningRepeatsSettingsRow(bool repeats);
   unsigned int GetCurrentBookSessionId() const;
   void SetCurrentBookSessionId(unsigned int session_id);
   unsigned int AllocateBookSessionId();
@@ -283,6 +285,10 @@ public:
   void ShowFontView(AppMode app_mode);
   void ShowLibraryView();
   void ReturnFromPrefs();
+  // The selected settings row needs the new layout: lays the book out again,
+  // and once it is open chooses the row again.
+  void ReopenAndRepeatSettingsRow();
+  void RepeatSettingsRow();
   void ShowBookmarksView();
   void ShowChaptersView();
   void ShowBookInfoView();
@@ -320,10 +326,12 @@ private:
     int old_page_count;
     int old_position;
     std::list<int> old_bookmarks;
+    bool repeats_settings_row;
 
     OpeningState()
         : pending(false), book(nullptr), session_id(0), needs_relayout(false),
-          old_page_count(0), old_position(0), old_bookmarks() {}
+          old_page_count(0), old_position(0), old_bookmarks(),
+          repeats_settings_row(false) {}
   };
 
   static bool IsFontMode(AppMode mode);

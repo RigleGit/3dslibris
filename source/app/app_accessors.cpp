@@ -225,6 +225,16 @@ std::list<int> &App::MutableOpeningOldBookmarks()
   return reader_state_.opening.old_bookmarks;
 }
 
+bool App::IsOpeningRepeatingSettingsRow() const
+{
+  return reader_state_.opening.repeats_settings_row;
+}
+
+void App::SetOpeningRepeatsSettingsRow(bool repeats)
+{
+  reader_state_.opening.repeats_settings_row = repeats;
+}
+
 unsigned int App::GetCurrentBookSessionId() const
 {
   return reader_state_.current_book_session_id;

@@ -101,6 +101,9 @@ u8 ReaderController::OpenBook()
   Book *bookcurrent_ = app_.GetCurrentBook();
   InvalidateImageViewer();
   InvalidateSearch(selected_book != bookcurrent_);
+  // Asked for by this opening only, whichever way it ends.
+  const bool repeat_row = app_.IsOpeningRepeatingSettingsRow();
+  app_.SetOpeningRepeatsSettingsRow(false);
 
   if (app_.ShouldAbortWork()) {
     boot_trace::Boot("open book aborted before start");
@@ -158,6 +161,8 @@ u8 ReaderController::OpenBook()
     ClearSavedRelayoutState(selected_book);
     ResetProgressAutosave(selected_book);
     boot_trace::Boot("open book reuse done");
+    if (repeat_row)
+      app_.RepeatSettingsRow();
     return 0;
   }
 
@@ -207,6 +212,7 @@ u8 ReaderController::OpenBook()
     app_.SetOpeningOldPageCount(relayout_state.old_page_count);
     app_.SetOpeningOldPosition(relayout_state.old_position);
     app_.MutableOpeningOldBookmarks() = relayout_state.old_bookmarks;
+    app_.SetOpeningRepeatsSettingsRow(repeat_row);
     app_.SetMode(AppMode::Opening);
     return 0;
   }
@@ -278,5 +284,7 @@ u8 ReaderController::OpenBook()
   ClearSavedRelayoutState(bookcurrent_);
   ResetProgressAutosave(bookcurrent_);
   boot_trace::Boot("open book done");
+  if (repeat_row)
+    app_.RepeatSettingsRow();
   return 0;
 }
