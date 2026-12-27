@@ -34,7 +34,7 @@ job on a frame with held/new keys, and returns to input after each browser job.
   Rapid settings changes request a save after 2 s; pending saves wait for
   released input or are forced on leaving settings. Existing explicit writes for
   book transitions and normal exit remain immediate. Errors retry after 5 s.
-* Existing `EPUB: timing`, `MOBI: timing` and `FlushPendingCacheSaves` records
+* Existing `EPUB: timing` and `MOBI: timing` records
   locate opening/cache work. They do not yet isolate every CSS/font/layout phase.
 
 Compare the same device, books, library size, cache state and build type. Debug

@@ -13,7 +13,6 @@ static const u64 kProgressAutosaveIntervalMs = 30000;
 enum class AppMode { Book, Browser, Quit = 7 };
 struct Book {
   int position = 38, close_calls = 0;
-  void CancelPendingEpubPageCacheSave() {}
   void RequestAbortOpen() {}
   void Close() { ++close_calls; }
 };

@@ -39,12 +39,6 @@ void App::PrepareForShutdown()
 
   pending_boot_reopen_ = false;
   skip_next_browser_present_ = false;
-  // Do not finish a large optional cache after aptMainLoop has requested exit.
-  // This is normal main-thread cleanup, never the APT hook.
-  if (Book *current = GetCurrentBook())
-    current->CancelPendingEpubPageCacheSave();
-  if (reader_state_.opening.book && reader_state_.opening.book != GetCurrentBook())
-    reader_state_.opening.book->CancelPendingEpubPageCacheSave();
   lifecycle_state_.SetResumePending(false);
   lifecycle_state_.SetSuspendHandled(false);
   lifecycle_state_.SetExitRequested(false);
@@ -68,7 +62,6 @@ void App::PrepareForShutdown()
   if (opening_book)
   {
     opening_book->RequestAbortOpen();
-    opening_book->CancelPendingEpubPageCacheSave();
   }
 
   // PersistPrefs above owns the final snapshot while the current book is

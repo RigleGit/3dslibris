@@ -439,7 +439,6 @@ public:
   void Close();
   void IndexHTML();
   int ParseHTML();
-  void FlushPendingCacheSaves() {}
   bool StartReflowPageCache(const std::string &path, size_t budget);
   bool AdoptPreparedReflowPageCache(reflow_block_cache::Reader *reader);
   reflow_block_cache::Result GetReflowPageCacheResult() const;
@@ -457,12 +456,6 @@ public:
   bool IsReflowPageCacheCorrupt() const;
   void InvalidateReflowPageCacheFile();
   unsigned ReflowPageLinkCount(unsigned page);
-  // No page cache save is deferred any more. These remain for their callers
-  // in app/, reader/ and settings/.
-  void CancelPendingEpubPageCacheSave() {}
-  void SetPendingEpubPageCacheSave(bool) {}
-  bool HasPendingMobiPageCacheSave() const { return false; }
-  void SetPendingMobiPageCacheSave(bool) {}
   void ResetCbzFailureState();
   bool IsMobiFile() const;
   bool GetMobiLineWrapFix() const;

@@ -72,7 +72,6 @@ void App::ShowLibraryView()
 #endif
     bookcurrent_->ClearFocusedInlineLink();
     bookcurrent_->CancelReflowPageRequest();
-    bookcurrent_->FlushPendingCacheSaves();
     // Persist current page/bookmarks when leaving the reader to browser view.
     PersistPrefs();
     // Keep recently-opened ordering in sync when returning from reader mode.

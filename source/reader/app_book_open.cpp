@@ -266,21 +266,7 @@ u8 ReaderController::OpenBook()
            (unsigned long)bookcurrent_->GetLastOpenedTime(),
            bookcurrent_->GetFileName() ? bookcurrent_->GetFileName() : "?");
 
-  if (bookcurrent_->HasPendingMobiPageCacheSave())
-  {
-    boot_trace::Boot("open book cache save begin");
-    DrawOpeningSplashImpl(&app_, 0, 0, "saving cache...");
-#ifdef DSLIBRIS_DEBUG
-    u64 t0_flush2 = osGetTime();
-#endif
-    bookcurrent_->FlushPendingCacheSaves();
-    boot_trace::Boot("open book cache save done");
-#ifdef DSLIBRIS_DEBUG
-    DBG_LOGF(&app_, "FlushPendingCacheSaves (reopen): ms=%u", (unsigned)(osGetTime() - t0_flush2));
-#endif
-  }
-
-  // Cache-save progress keeps the portrait splash active until this point.
+  // The portrait splash stays active until this point.
   if (app_.render_orientation != app_.reader_layout.orientation)
     app_.ApplyRenderOrientation(app_.reader_layout.orientation);
   book_nav::DrawPage(bookcurrent_, ts);

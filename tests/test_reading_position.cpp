@@ -101,8 +101,6 @@ struct Book {
   bool IsOpenAbortRequested() const { return false; }
   bool HasPendingReflowNavigation() const { return false; }
   int AdvanceReflowPageCache() { return 0; }
-  bool HasPendingMobiPageCacheSave() const { return false; }
-  void FlushPendingCacheSaves() {}
   void SetOpenSessionId(unsigned value) { session=value; }
   void SetLayoutRevision(unsigned value) { revision=value; }
   bool GetMobiLineWrapFix() const { return wrap; }

@@ -1257,13 +1257,6 @@ void SettingsController::ClearAllCaches() {
   // cache is really removed and the next open rebuilds it.
   if (app_.GetCurrentBook())
     app_.CloseBook();
-  for (int i = 0; i < app_.BookCount(); i++) {
-    Book *b = app_.books[i];
-    if (!b)
-      continue;
-    b->SetPendingEpubPageCacheSave(false);
-    b->SetPendingMobiPageCacheSave(false);
-  }
 
   const std::string cache_dirs[] = {
       paths::GetEpubCacheDir(), paths::GetMobiCacheDir(), paths::GetFb2CacheDir(),
