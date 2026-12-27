@@ -5,6 +5,7 @@
 #include "reader/glyph_prewarm.h"
 
 #include "app/app.h"
+#include "settings/prefs.h"
 
 ReaderController::ReaderController(App &app)
     : cache_preparing_(nullptr), cache_draw_ms_(0), app_(app),
@@ -24,6 +25,16 @@ void App::RunSearchFrame(const FrameInput &input) { reader_controller_->RunSearc
 void App::InvalidateSearch(bool forget) { reader_controller_->InvalidateSearch(forget); }
 
 void App::CloseBook() { reader_controller_->CloseBook(); }
+
+void App::CloseBookToReopenLater() {
+  Book *book = GetCurrentBook();
+  if (!book)
+    return;
+  CloseBook();
+  // After closing: saving its progress on the way out resets what is kept.
+  if (prefs)
+    prefs->KeepAsLastBook(book);
+}
 
 int App::GetBookIndex(Book *book) { return reader_controller_->GetBookIndex(book); }
 

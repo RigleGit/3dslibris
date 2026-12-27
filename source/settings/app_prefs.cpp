@@ -1245,8 +1245,7 @@ void SettingsController::ClearAllCaches() {
   // The book left open behind the library keeps its page cache file open,
   // and the 3DS SD card refuses to delete open files. Close it first so its
   // cache is really removed and the next open rebuilds it.
-  if (app_.GetCurrentBook())
-    app_.CloseBook();
+  app_.CloseBookToReopenLater();
 
   const std::string cache_dirs[] = {
       paths::GetEpubCacheDir(), paths::GetMobiCacheDir(), paths::GetFb2CacheDir(),

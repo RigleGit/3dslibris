@@ -14,11 +14,8 @@ printf '%s\n' '} }' >> "$TASK_TMP/prefs_read_callbacks.inc"
 for signature in 'static std::string XmlEscapeAttr(' 'static void Appendf(' 'static bool MoveAside(' 'Prefs::Prefs(' 'Prefs::~Prefs()' 'void Prefs::ResetSettings()' 'void Prefs::Init()' 'int Prefs::Read()' 'void Prefs::Apply()' 'void Prefs::ClearPendingCurrentBookRestore()' 'void Prefs::SetPendingCurrentBookRestore(' 'void Prefs::AddPendingCurrentBookBookmark(' 'void Prefs::EndPendingCurrentBookRestoreEntry()' 'bool Prefs::ApplyPendingCurrentBookRestore()' 'void Prefs::RememberSavedBookState(' 'void Prefs::BeginSavedBookBookmarks(' 'void Prefs::RememberSavedBookBookmark(' 'void Prefs::EndSavedBookBookmarks()' 'void Prefs::ApplySavedBookState(' 'void Prefs::RequestWrite()' 'bool Prefs::FlushPendingWrite(' 'int Prefs::Write()'; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp" "$signature" >> "$TASK_TMP/prefs_deferred.inc"
 done
-for signature in 'static void CloseBookForFolderChange(' 'static void ClearBrowserBooksAndButtons('; do
-  if grep -qF "$signature" "$ROOT/source/library/library_controller.cpp"; then
-    python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/library/library_controller.cpp" "$signature" >> "$TASK_TMP/folder_change.inc"
-  fi
-done
+python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/reader/reader_controller.cpp" 'void App::CloseBookToReopenLater()' > "$TASK_TMP/folder_change.inc"
+python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/library/library_controller.cpp" 'static void ClearBrowserBooksAndButtons(' >> "$TASK_TMP/folder_change.inc"
 if grep -qF 'void Prefs::KeepAsLastBook(' "$ROOT/source/settings/prefs.cpp"; then
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp" 'void Prefs::KeepAsLastBook(' >> "$TASK_TMP/prefs_deferred.inc"
 fi

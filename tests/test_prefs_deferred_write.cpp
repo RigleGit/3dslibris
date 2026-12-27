@@ -135,6 +135,7 @@ struct App {
     assert(prefs->Write() == 0); // the reader saves progress before closing
     current=nullptr;
   }
+  void CloseBookToReopenLater();
 };
 namespace reader_internal { static void ClearSavedRelayoutState(Book *) {} }
 static void UiButtonSkin_SetColorMode(int) {}

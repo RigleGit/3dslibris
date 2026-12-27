@@ -199,6 +199,9 @@ public:
 
   // app_book.cpp
   void CloseBook();
+  // For moving between folders or clearing caches: the book is closed, but it
+  // stays the one reopened at the next start.
+  void CloseBookToReopenLater();
   int GetBookIndex(Book *);
   void HandleEventInBook(const FrameInput &input);
   bool PumpReaderPageCache(const FrameInput &input);
