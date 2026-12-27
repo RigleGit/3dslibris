@@ -10,25 +10,12 @@
 
 #include "ft2build.h"
 #include FT_FREETYPE_H
-#include FT_CACHE_H
 #include FT_TRUETYPE_TABLES_H
 
 #include "shared/path_constants.h"
 #include "ui/glyph_cache_lru.h"
 
 class Text;
-
-typedef struct TextFaceRec_ {
-  char file_path[128];
-  int face_index;
-} TextFaceRec, *TextFace;
-
-typedef struct TextCache_ {
-  FTC_Manager manager;
-  FTC_CMapCache cmap;
-  FTC_ImageCache image;
-  FTC_SBitCache sbit;
-} TextCache;
 
 class Cache {
 public:
@@ -98,7 +85,6 @@ public:
   void ClearCache(u8 style);
   void ClearCache(FT_Face face);
   void ClearRenderCache(FT_Face face);
-  int GetGlyphBitmap(u32 ucs, FTC_SBit *sbit, FTC_Node *anode = nullptr);
 
   // Font fallback for CJK/Hebrew/Arabic scripts.
   bool LoadFallbackFont(const char *path);
@@ -118,7 +104,6 @@ private:
   u32 glyph_miss_count_ = 0;
   FT_Library library;
   FT_Error error;
-  bool ftc;
   std::array<FT_Face, 9> faces;
   std::array<bool, 9> face_load_attempted_;
   std::map<u8, std::string> filenames;
@@ -133,10 +118,6 @@ private:
   } advance_perf_;
   void LogAdvancePerf();
 #endif
-  TextCache cache;
-  TextFaceRec face_id;
-  FTC_SBitRec sbit;
-  FTC_ImageTypeRec imagetype;
   FT_Int charmap_index;
   int pixelsize;
   u32 font_revision_ = 0;
@@ -185,6 +166,5 @@ private:
                            unsigned char **mem, size_t *mem_size);
   void ReleasePrimaryFace(int style);
 
-  FT_Error InitFreeTypeCache();
   int InitCache();
 };

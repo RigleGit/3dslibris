@@ -222,7 +222,6 @@ private:
     return GetGlyph(ucs, flags, GetFace(astyle));
   };
   FT_GlyphSlot GetGlyph(u32 ucs, int flags, FT_Face face);
-  FT_Error GetGlyphBitmap(u32 ucs, FTC_SBit *asbit, FTC_Node *anode = NULL);
   FT_UInt GetGlyphIndex(u32 ucs);
   u8 GetAdvance(u32 ucs, FT_Face face);
   u8 GetStringWidth(const char *txt, FT_Face face);

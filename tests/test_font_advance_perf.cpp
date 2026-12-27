@@ -91,7 +91,7 @@ int main() {
   manager.ClearCache();
 #ifdef DSLIBRIS_DEBUG
   assert(Contains(reporter, "ADVANCE calls=12 hits=4 misses=8 loads=2"));
-  assert(Contains(reporter, "ADVANCE fallback searches=6 hits=3 unresolved=1 ftc=0"));
+  assert(Contains(reporter, "ADVANCE fallback searches=6 hits=3 unresolved=1"));
   assert(Contains(reporter, FaceSize(primary, 12, 2)));
   assert(Contains(reporter, FaceSize(primary, 18, 2)));
   assert(Contains(reporter, FaceSize(bold, 12, 1)));

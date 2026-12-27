@@ -381,10 +381,6 @@ FT_GlyphSlot Text::GetGlyph(u32 ucs, int flags, FT_Face face) {
   return fm->GetGlyph(ucs, flags, face);
 }
 
-FT_Error Text::GetGlyphBitmap(u32 ucs, FTC_SBit *asbit, FTC_Node *anode) {
-  return fm->GetGlyphBitmap(ucs, asbit, anode);
-}
-
 FT_UInt Text::GetGlyphIndex(u32 ucs) { return fm->GetGlyphIndex(ucs); }
 
 u8 Text::GetAdvance(u32 ucs, FT_Face face) {

@@ -87,17 +87,10 @@ static std::string ResolveFontPath(const std::string &fontdir,
   return configured;
 }
 
-static FT_Error TextFaceRequester(FTC_FaceID face_id, FT_Library library,
-                                  FT_Pointer request_data, FT_Face *aface) {
-  (void)request_data;
-  TextFace face = (TextFace)face_id;
-  return FT_New_Face(library, face->file_path, face->face_index, aface);
-}
-
 }
 
 FontManager::FontManager(Text *owner)
-    : parent(owner), library(nullptr), error(0), ftc(false), charmap_index(0),
+    : parent(owner), library(nullptr), error(0), charmap_index(0),
       pixelsize(12), fallback_count_(0) {
   faces.fill(NULL);
   face_load_attempted_.fill(false);
@@ -116,7 +109,6 @@ FontManager::FontManager(Text *owner)
   filenames[TEXT_STYLE_MONO_BOLDITALIC] = FONTMONOBOLDITALICFILE;
 
   if (parent) {
-    ftc = false;
     pixelsize = parent->pixelsize;
     margin.left = parent->margin.left;
     margin.right = parent->margin.right;
@@ -128,11 +120,6 @@ FontManager::FontManager(Text *owner)
     margin.top = MARGINTOP;
     margin.bottom = MARGINBOTTOM;
   }
-
-  imagetype.face_id = (FTC_FaceID)&face_id;
-  imagetype.flags = FT_LOAD_DEFAULT;
-  imagetype.height = pixelsize;
-  imagetype.width = 0;
 }
 
 FontManager::~FontManager() {
@@ -155,7 +142,7 @@ FontManager::~FontManager() {
 }
 
 FT_Face FontManager::GetFace(u8 style) {
-  if (style < faces.size() && !faces[style] && library && !ftc &&
+  if (style < faces.size() && !faces[style] && library &&
       !face_load_attempted_[style])
     CreateConfiguredFace(style);
   FT_Face face = style < faces.size() ? faces[style] : NULL;
@@ -166,7 +153,7 @@ FT_Face FontManager::GetFace(u8 style) {
 }
 
 void FontManager::EnsureFacePixelSize(FT_Face face) {
-  if (ftc || !face)
+  if (!face)
     return;
   // Fallback sizes are selected from the requesting face before CacheGlyph.
   // Preserve that selection when CacheGlyph ensures the resolved face again.
@@ -212,36 +199,6 @@ Cache *FontManager::GetFaceCache(FT_Face face) {
     cached_face_data_ = text_cache_utils::FindFaceCache(textCache, face);
   }
   return cached_face_data_;
-}
-
-FT_Error FontManager::InitFreeTypeCache(void) {
-  auto init_error = FT_Init_FreeType(&library);
-  if (init_error)
-    return init_error;
-  init_error = FTC_Manager_New(library, 0, 0, 0, &TextFaceRequester, NULL,
-                               &cache.manager);
-  if (init_error)
-    return init_error;
-  init_error = FTC_ImageCache_New(cache.manager, &cache.image);
-  if (init_error)
-    return init_error;
-  init_error = FTC_SBitCache_New(cache.manager, &cache.sbit);
-  if (init_error)
-    return init_error;
-  init_error = FTC_CMapCache_New(cache.manager, &cache.cmap);
-  if (init_error)
-    return init_error;
-
-  sprintf(face_id.file_path, "%s/%s", fontdir_.c_str(),
-          filenames[TEXT_STYLE_REGULAR].c_str());
-  face_id.face_index = 0;
-  init_error =
-      FTC_Manager_LookupFace(cache.manager, (FTC_FaceID)&face_id,
-                             &faces[TEXT_STYLE_REGULAR]);
-  if (init_error)
-    return init_error;
-
-  return 0;
 }
 
 // FT_Stream backed by a chunk cache. The record lives as long as the face.
@@ -480,11 +437,7 @@ int FontManager::InitCache(void) {
 int FontManager::Init() {
   if (parent)
     pixelsize = parent->pixelsize;
-  int err;
-  if (ftc)
-    err = InitFreeTypeCache();
-  else
-    err = InitCache();
+  int err = InitCache();
   if (err == 0) {
     fallback_count_ = 0;
     for (int i = 0; i < kMaxFallbackFaces; ++i) {
@@ -560,28 +513,13 @@ int FontManager::CacheGlyph(u32 ucs, FT_Face face) {
 }
 
 FT_UInt FontManager::GetGlyphIndex(u32 ucs) {
-  if (ftc)
-    return FTC_CMapCache_Lookup(cache.cmap, (FTC_FaceID)&face_id, -1, ucs);
   FT_Face face = GetFace((u8)parent->GetStyle());
   if (!face)
     return 0;
   return FT_Get_Char_Index(face, ucs);
 }
 
-int FontManager::GetGlyphBitmap(u32 ucs, FTC_SBit *asbit, FTC_Node *anode) {
-  if (!ftc)
-    return 1;
-  imagetype.face_id = (FTC_FaceID)&face_id;
-  imagetype.height = pixelsize;
-  imagetype.flags = FT_LOAD_RENDER;
-  return FTC_SBitCache_Lookup(cache.sbit, &imagetype, GetGlyphIndex(ucs), asbit,
-                              anode);
-}
-
 FT_GlyphSlot FontManager::GetGlyph(u32 ucs, int flags, FT_Face face) {
-  if (ftc)
-    halt(parent, "error: GetGlyph() called with ftc enabled");
-
   EnsureFacePixelSize(face);
 
   // Fast path: if glyph is already cached for the primary face, return it
@@ -668,10 +606,10 @@ void FontManager::LogAdvancePerf() {
                (unsigned long long)advance_perf_.loads,
                (unsigned long long)advance_perf_.load_ms);
   DBG_LOGF_CAT(reporter, DBG_LEVEL_INFO, DBG_CAT_PERF,
-               "ADVANCE fallback searches=%llu hits=%llu unresolved=%llu ftc=%d",
+               "ADVANCE fallback searches=%llu hits=%llu unresolved=%llu",
                (unsigned long long)advance_perf_.fallback_searches,
                (unsigned long long)advance_perf_.fallback_hits,
-               (unsigned long long)advance_perf_.unresolved, ftc ? 1 : 0);
+               (unsigned long long)advance_perf_.unresolved);
   for (int i = 0; i < kMaxFallbackFaces; ++i) {
     if (!fallback_streams_[i])
       continue;
@@ -741,154 +679,140 @@ void FontManager::ClearCache(FT_Face face) {
 u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
   EnsureFacePixelSize(face);
   FONT_ADVANCE_COUNT(calls);
-  if (ftc) {
-    auto gindex = GetGlyphIndex(ucs);
-
-    FTC_SBit psbit;
-    error = FTC_SBitCache_Lookup(cache.sbit, &imagetype, gindex, &psbit, NULL);
-    if (!error)
-      return psbit->xadvance;
-
-    FT_Glyph glyph;
-    error = FTC_ImageCache_Lookup(cache.image, &imagetype, gindex, &glyph, NULL);
-    if (!error)
-      return (glyph->advance).x;
+  bool needs_fallback = false;
+  bool primary_loaded = false;
+  u8 primary_advance = 0;
+#ifdef ADVANCE_NO_CACHE
+  FONT_ADVANCE_COUNT(misses);
+  auto gindex = FT_Get_Char_Index(face, ucs);
+  if (!gindex) {
+    needs_fallback = true;
   } else {
-    bool needs_fallback = false;
-    bool primary_loaded = false;
-    u8 primary_advance = 0;
-#ifdef ADVANCE_NO_CACHE
-    FONT_ADVANCE_COUNT(misses);
-    auto gindex = FT_Get_Char_Index(face, ucs);
-    if (!gindex) {
+    FONT_ADVANCE_COUNT(loads);
+    PERF_TURN_COUNT(ft_loads);
+#ifdef DSLIBRIS_DEBUG
+    const u64 advance_load_begin = osGetTime();
+#endif
+    error = FT_Load_Glyph(face, gindex, FT_LOAD_DEFAULT);
+#ifdef DSLIBRIS_DEBUG
+    advance_perf_.load_ms += osGetTime() - advance_load_begin;
+#endif
+    if (!error) {
+      primary_loaded = true;
+      primary_advance = face->glyph->advance.x >> 6;
+      bool ghost = IsGhostGlyph(ucs, face->glyph);
+      if (!ghost)
+        return face->glyph->advance.x >> 6;
       needs_fallback = true;
-    } else {
+    }
+  }
+#else
+  const u32 cache_key = GlyphCacheKey(ucs, face);
+  auto &faceAdvanceCache = advanceCache[face];
+  auto iter = faceAdvanceCache.find(cache_key);
+  if (iter != faceAdvanceCache.end()) {
+    FONT_ADVANCE_COUNT(hits);
+    return iter->second;
+  }
+  FONT_ADVANCE_COUNT(misses);
+
+  if (!FT_Get_Char_Index(face, ucs)) {
+    needs_fallback = true;
+  } else {
+    FONT_ADVANCE_COUNT(loads);
+    PERF_TURN_COUNT(ft_loads);
+#ifdef DSLIBRIS_DEBUG
+    const u64 advance_load_begin = osGetTime();
+#endif
+    error = FT_Load_Char(face, ucs, FT_LOAD_DEFAULT);
+#ifdef DSLIBRIS_DEBUG
+    advance_perf_.load_ms += osGetTime() - advance_load_begin;
+#endif
+    if (!error) {
+      primary_loaded = true;
+      primary_advance = face->glyph->advance.x >> 6;
+      bool ghost = IsGhostGlyph(ucs, face->glyph);
+      if (!ghost) {
+        u8 advance = face->glyph->advance.x >> 6;
+        faceAdvanceCache.insert(std::make_pair(cache_key, advance));
+        return advance;
+      }
+      needs_fallback = true;
+    }
+  }
+#endif
+
+  if (needs_fallback && fallback_count_ > 0) {
+    FONT_ADVANCE_COUNT(fallback_searches);
+    FT_Face fb = FindFallbackFace(ucs);
+    if (fb) {
+      SetFacePixelSize(fb, face->size->metrics.y_ppem);
+#ifdef ADVANCE_NO_CACHE
+      {
+        const int hmtx_px = FallbackAdvancePx(fb, FT_Get_Char_Index(fb, ucs));
+        if (hmtx_px >= 0)
+          return (u8)hmtx_px;
+      }
       FONT_ADVANCE_COUNT(loads);
       PERF_TURN_COUNT(ft_loads);
 #ifdef DSLIBRIS_DEBUG
-      const u64 advance_load_begin = osGetTime();
+    const u64 advance_load_begin = osGetTime();
 #endif
-      error = FT_Load_Glyph(face, gindex, FT_LOAD_DEFAULT);
+
+      error = FT_Load_Char(fb, ucs, FT_LOAD_DEFAULT);
 #ifdef DSLIBRIS_DEBUG
-      advance_perf_.load_ms += osGetTime() - advance_load_begin;
+    advance_perf_.load_ms += osGetTime() - advance_load_begin;
 #endif
-      if (!error) {
-        primary_loaded = true;
-        primary_advance = face->glyph->advance.x >> 6;
-        bool ghost = IsGhostGlyph(ucs, face->glyph);
-        if (!ghost)
-          return face->glyph->advance.x >> 6;
-        needs_fallback = true;
-      }
-    }
+      if (!error)
+        return fb->glyph->advance.x >> 6;
 #else
-    const u32 cache_key = GlyphCacheKey(ucs, face);
-    auto &faceAdvanceCache = advanceCache[face];
-    auto iter = faceAdvanceCache.find(cache_key);
-    if (iter != faceAdvanceCache.end()) {
-      FONT_ADVANCE_COUNT(hits);
-      return iter->second;
-    }
-    FONT_ADVANCE_COUNT(misses);
-
-    if (!FT_Get_Char_Index(face, ucs)) {
-      needs_fallback = true;
-    } else {
-      FONT_ADVANCE_COUNT(loads);
-      PERF_TURN_COUNT(ft_loads);
-#ifdef DSLIBRIS_DEBUG
-      const u64 advance_load_begin = osGetTime();
-#endif
-      error = FT_Load_Char(face, ucs, FT_LOAD_DEFAULT);
-#ifdef DSLIBRIS_DEBUG
-      advance_perf_.load_ms += osGetTime() - advance_load_begin;
-#endif
-      if (!error) {
-        primary_loaded = true;
-        primary_advance = face->glyph->advance.x >> 6;
-        bool ghost = IsGhostGlyph(ucs, face->glyph);
-        if (!ghost) {
-          u8 advance = face->glyph->advance.x >> 6;
-          faceAdvanceCache.insert(std::make_pair(cache_key, advance));
-          return advance;
-        }
-        needs_fallback = true;
+      const u32 fb_cache_key = GlyphCacheKey(ucs, fb);
+      auto &fbAdvanceCache = advanceCache[fb];
+      auto fb_iter = fbAdvanceCache.find(fb_cache_key);
+      if (fb_iter != fbAdvanceCache.end()) {
+        FONT_ADVANCE_COUNT(fallback_hits);
+        if (fb_cache_key == cache_key)
+          faceAdvanceCache.insert(std::make_pair(cache_key, fb_iter->second));
+        return fb_iter->second;
       }
-    }
-#endif
 
-    if (needs_fallback && fallback_count_ > 0) {
-      FONT_ADVANCE_COUNT(fallback_searches);
-      FT_Face fb = FindFallbackFace(ucs);
-      if (fb) {
-        SetFacePixelSize(fb, face->size->metrics.y_ppem);
-#ifdef ADVANCE_NO_CACHE
-        {
-          const int hmtx_px = FallbackAdvancePx(fb, FT_Get_Char_Index(fb, ucs));
-          if (hmtx_px >= 0)
-            return (u8)hmtx_px;
-        }
-        FONT_ADVANCE_COUNT(loads);
-        PERF_TURN_COUNT(ft_loads);
-#ifdef DSLIBRIS_DEBUG
-      const u64 advance_load_begin = osGetTime();
-#endif
-
-        error = FT_Load_Char(fb, ucs, FT_LOAD_DEFAULT);
-#ifdef DSLIBRIS_DEBUG
-      advance_perf_.load_ms += osGetTime() - advance_load_begin;
-#endif
-        if (!error)
-          return fb->glyph->advance.x >> 6;
-#else
-        const u32 fb_cache_key = GlyphCacheKey(ucs, fb);
-        auto &fbAdvanceCache = advanceCache[fb];
-        auto fb_iter = fbAdvanceCache.find(fb_cache_key);
-        if (fb_iter != fbAdvanceCache.end()) {
-          FONT_ADVANCE_COUNT(fallback_hits);
-          if (fb_cache_key == cache_key)
-            faceAdvanceCache.insert(std::make_pair(cache_key, fb_iter->second));
-          return fb_iter->second;
-        }
-
-        {
-          const int hmtx_px = FallbackAdvancePx(fb, FT_Get_Char_Index(fb, ucs));
-          if (hmtx_px >= 0) {
-            u8 advance = (u8)hmtx_px;
-            fbAdvanceCache.insert(std::make_pair(fb_cache_key, advance));
-            if (fb_cache_key == cache_key)
-              faceAdvanceCache.insert(std::make_pair(cache_key, advance));
-            return advance;
-          }
-        }
-
-        FONT_ADVANCE_COUNT(loads);
-        PERF_TURN_COUNT(ft_loads);
-#ifdef DSLIBRIS_DEBUG
-      const u64 advance_load_begin = osGetTime();
-#endif
-
-        error = FT_Load_Char(fb, ucs, FT_LOAD_DEFAULT);
-#ifdef DSLIBRIS_DEBUG
-      advance_perf_.load_ms += osGetTime() - advance_load_begin;
-#endif
-        if (!error) {
-          u8 advance = fb->glyph->advance.x >> 6;
+      {
+        const int hmtx_px = FallbackAdvancePx(fb, FT_Get_Char_Index(fb, ucs));
+        if (hmtx_px >= 0) {
+          u8 advance = (u8)hmtx_px;
           fbAdvanceCache.insert(std::make_pair(fb_cache_key, advance));
           if (fb_cache_key == cache_key)
             faceAdvanceCache.insert(std::make_pair(cache_key, advance));
           return advance;
         }
-#endif
       }
-    }
-    // A mapped ghost without a usable fallback still renders on the primary.
-    if (primary_loaded) {
-#ifndef ADVANCE_NO_CACHE
-      faceAdvanceCache.insert(std::make_pair(cache_key, primary_advance));
+
+      FONT_ADVANCE_COUNT(loads);
+      PERF_TURN_COUNT(ft_loads);
+#ifdef DSLIBRIS_DEBUG
+    const u64 advance_load_begin = osGetTime();
 #endif
-      return primary_advance;
+
+      error = FT_Load_Char(fb, ucs, FT_LOAD_DEFAULT);
+#ifdef DSLIBRIS_DEBUG
+    advance_perf_.load_ms += osGetTime() - advance_load_begin;
+#endif
+      if (!error) {
+        u8 advance = fb->glyph->advance.x >> 6;
+        fbAdvanceCache.insert(std::make_pair(fb_cache_key, advance));
+        if (fb_cache_key == cache_key)
+          faceAdvanceCache.insert(std::make_pair(cache_key, advance));
+        return advance;
+      }
+#endif
     }
+  }
+  // A mapped ghost without a usable fallback still renders on the primary.
+  if (primary_loaded) {
+#ifndef ADVANCE_NO_CACHE
+    faceAdvanceCache.insert(std::make_pair(cache_key, primary_advance));
+#endif
+    return primary_advance;
   }
 
   FONT_ADVANCE_COUNT(unresolved);
@@ -998,10 +922,6 @@ void FontManager::SetPixelSize(u8 size) {
   pixelsize = size;
   if (parent)
     parent->pixelsize = size;
-  if (ftc) {
-    imagetype.height = pixelsize;
-    imagetype.width = pixelsize;
-  }
   // Faces are resized on first use. Temporary browser sizes must not resize
   // all reader faces that will not be used by this draw.
 }
