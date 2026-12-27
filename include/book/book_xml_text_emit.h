@@ -85,6 +85,9 @@ int CountFlowedLines(const parsedata_t *p,
                      const std::vector<text_layout_utils::ShapedGlyph> &run,
                      const FlowEmitMetrics &metrics, int slots);
 
+// Writes one fragment of text from the pen, wrapping and hyphenating it. A
+// paragraph usually arrives as several fragments; paragraph_text_complete says
+// that this one is all of it. `run` is `txt` already shaped.
 void EmitFlowedShapedText(
     parsedata_t *p, const char *txt,
     const std::vector<text_layout_utils::ShapedGlyph> &run, bool has_rtl,

@@ -210,6 +210,8 @@ public:
   bool PumpReaderPageCache(const FrameInput &input);
   void TickReaderGlyphPrewarm(const FrameInput &input);
   void HandleEventInOpening(const FrameInput &input);
+  // 0 is "no error", not "opened": a reflowable book may still be in
+  // AppMode::Opening, preparing its pages; OpenBook() runs again when done.
   u8 OpenBook();
   void ToggleBookmark();
   void MarkBookLayoutDirty();

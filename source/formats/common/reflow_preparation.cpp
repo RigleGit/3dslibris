@@ -65,6 +65,7 @@ struct ReflowPreparation::State {
   std::unique_ptr<docx_loader::Preparation> docx;
   std::unique_ptr<reflow_block_cache::Reader> reader;
   reflow_block_cache::Writer writer;
+  // Of the page cache. DOCX has none and leaves it at Epub: test docx first.
   reflow_block_cache::Format format = reflow_block_cache::Epub;
   Book *book = NULL;
   std::string source, path;

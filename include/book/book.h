@@ -186,7 +186,9 @@ public:
   int coverWidth;
   int coverHeight;
   std::string coverImagePath; //! path inside EPUB zip
-  uint8_t coverAttempts;      // 0=never tried; incremented on failure; capped at kCoverMaxAttempts
+  // Failed tries to load the cover. kCoverMaxAttempts also means there is
+  // nothing left to try: it is loaded, or there is none.
+  uint8_t coverAttempts;
   uint64_t coverRetryAfterMs;
   bool metadataIndexTried;
   bool metadataIndexed;
@@ -392,6 +394,8 @@ public:
   void SetFolderName(const std::string &foldername);
   void SetFolderName(const char *foldername);
   void SetFolderName(std::string &foldername);
+  // With a page cache, a page not yet read leaves the position as it was:
+  // HasPendingReflowNavigation() is true until AdvanceReflowPageCache() moves.
   void SetPosition(int pos);
   void ResetReadingPaceEstimate();
   bool HasReadingPaceEstimate() const;
