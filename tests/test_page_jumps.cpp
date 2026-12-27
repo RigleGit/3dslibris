@@ -241,6 +241,6 @@ static void TurningPagesAndBookmarks(unsigned bookmark_back) {
 int main() {
   FollowLinkAndReturn();
   OpenNoteGoToItAndReturn();
-  TurningPagesAndBookmarks(0);
+  TurningPagesAndBookmarks(1);
   puts("PASS: links, notes, return and bookmark keys");
 }

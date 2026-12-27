@@ -598,7 +598,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
               ? app_flow_utils::BookmarkJumpDirection::Previous
               : app_flow_utils::BookmarkJumpDirection::Next);
       if (jump.found) {
-        JumpAndDraw(book, ts, jump.page, false);
+        JumpAndDraw(book, ts, jump.page, true);
         status_dirty = true;
       }
     }
