@@ -44,6 +44,4 @@ u8 ParseMobiHeader(const std::string &raw, MobiHeaderInfo *header);
 u8 ParseMobiHeaderRecord0(const u8 *rec0, size_t rec0_len,
                           MobiHeaderInfo *header);
 
-bool IsSupportedCompression(u16 compression);
-
 } // namespace mobi_parser_core

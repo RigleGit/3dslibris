@@ -98,8 +98,6 @@ struct TestCtx {
     ctx.draw_background_user_data = nullptr;
     ctx.draw_top_background = nullptr;
     ctx.draw_top_background_user_data = nullptr;
-    ctx.on_spine_progress = nullptr;
-    ctx.on_spine_progress_user_data = nullptr;
   }
 };
 

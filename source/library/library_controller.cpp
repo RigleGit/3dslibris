@@ -24,10 +24,6 @@
 #include "ui/button.h"
 #include "settings/prefs.h"
 
-// Forward declared from app_book.cpp
-void DrawOpeningSplashWithProgress(unsigned done, unsigned total,
-                                   void *user_data);
-
 #include <3ds.h>
 
 #include "app/app.h"
@@ -375,8 +371,6 @@ static void AppendBookFromFilename(App *app, LibraryGradientContext *gradient_ct
   ctx.draw_background_user_data = gradient_ctx;
   ctx.draw_top_background = &DrawTopGradientFromApp;
   ctx.draw_top_background_user_data = gradient_ctx;
-  ctx.on_spine_progress = &DrawOpeningSplashWithProgress;
-  ctx.on_spine_progress_user_data = app;
   Book *book = new Book(ctx);
   book->SetFolderName(source_dir.c_str());
   book->SetFileName(io_name.c_str());
@@ -420,8 +414,6 @@ static void AppendFolderEntry(App *app, const std::string &source_dir,
   ctx.draw_background_user_data = gradient_ctx;
   ctx.draw_top_background = &DrawTopGradientFromApp;
   ctx.draw_top_background_user_data = gradient_ctx;
-  ctx.on_spine_progress = &DrawOpeningSplashWithProgress;
-  ctx.on_spine_progress_user_data = app;
 
   Book *folder = new Book(ctx);
   folder->SetBrowserFolderEntry(folder_path, folder_name, std::string());

@@ -91,8 +91,4 @@ u8 ParseMobiHeaderRecord0(const u8 *rec0, size_t rec0_len,
   return 0;
 }
 
-bool IsSupportedCompression(u16 compression) {
-  return compression == 1 || compression == 2 || compression == 17480;
-}
-
 } // namespace mobi_parser_core

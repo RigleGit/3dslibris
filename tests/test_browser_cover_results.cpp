@@ -97,7 +97,6 @@ static u64 FreeBytes() { return free_bytes; }
 static const uint8_t kCoverMaxAttempts = cover_cache::kMaxAttempts;
 static void DrawBottomGradientFromApp(void *) {}
 static void DrawTopGradientFromApp(void *) {}
-static void DrawOpeningSplashWithProgress(unsigned, unsigned, void *) {}
 struct LibrarySearchSession {};
 struct LibraryPreloadSession {}; // Unused session owner at this collaborator boundary.
 LibraryController::LibraryController(App &app) : app_(app), inside_folder_(false) {}

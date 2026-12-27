@@ -62,7 +62,6 @@ struct BookContext {
   const unsigned char *orientation=nullptr; void *status_reporter=nullptr;
   void (*draw_background)(void *)=nullptr; void *draw_background_user_data=nullptr;
   void (*draw_top_background)(void *)=nullptr; void *draw_top_background_user_data=nullptr;
-  void (*on_spine_progress)(unsigned,unsigned,void *)=nullptr; void *on_spine_progress_user_data=nullptr;
 };
 class Book {
   bool browser_folder_entry=false; std::string browser_folder_path, name_;
@@ -121,7 +120,6 @@ public:
 struct HomeButtonGuard {};
 inline void DrawBottomGradientFromApp(void *) {}
 inline void DrawTopGradientFromApp(void *) {}
-inline void DrawOpeningSplashWithProgress(unsigned,unsigned,void *) {}
 namespace book_parser { inline int Index(Book *) { assert(false && "Unexpected book indexing"); return 1; } }
 #define TEST_UNUSED_FORMAT(name) namespace name { inline int ExtractCover(Book *,const std::string &) { assert(false && "Unexpected book cover parser"); return 1; } }
 TEST_UNUSED_FORMAT(epub_parser) TEST_UNUSED_FORMAT(fb2_parser) TEST_UNUSED_FORMAT(mobi_parser) TEST_UNUSED_FORMAT(pdf_parser) TEST_UNUSED_FORMAT(cbz_parser)

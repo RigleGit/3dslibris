@@ -67,17 +67,6 @@ namespace {
 static const u64 kProgressAutosaveIntervalMs = 2ULL * 60ULL * 1000ULL;
 } // namespace
 
-void DrawOpeningSplashWithProgress(unsigned done, unsigned total,
-                                   void *user_data)
-{
-  App *app = static_cast<App *>(user_data);
-  if (!app)
-    return;
-  // A stepped preparation draws its own progress (AdvanceCachePreparation).
-  if (!app->IsOpeningPending())
-    DrawOpeningSplashImpl(app, done, total);
-}
-
 void ReaderController::OnAppletSuspendRequested()
 {
   // CPU-only viewer buffers have no worker/GPU references. Free them here
