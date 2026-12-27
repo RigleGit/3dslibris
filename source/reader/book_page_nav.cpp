@@ -29,23 +29,29 @@ void DrawPage(Book *book, Text *ts) {
   page_prerender::AfterNormalDraw(book, ts);
 }
 
-bool SetPage(Book *book, Text *ts, uint16_t page, bool draw) {
-  if (!book || !ts || page >= book->GetPageCount())
+bool Jump(Book *book, uint16_t page, bool can_return) {
+  if (!book || book->GetPageCount() == 0)
     return false;
+  if (page >= book->GetPageCount())
+    page = book->GetPageCount() - 1;
+  const bool moved = page != book->GetPosition();
+  if (can_return && moved && !book->IsFixedLayout())
+    book->GetNavBackStack().Push((uint16_t)book->GetPosition());
   if (book->IsCbz())
     book->ResetCbzFailureState();
   book->SetPosition(page);
   book->ClearFocusedInlineLink();
-  if (book->IsFixedLayout())
+  if (moved && book->IsFixedLayout())
     book_renderer::ResetFixedLayoutViewportForNavigation(book);
+  return true;
+}
+
+void DrawArrival(Book *book, Text *ts) {
   // While the target page is still being read from the cache, position stays
   // on the old page: redrawing it would repeat identical pixels. The reader
   // pump draws the target as soon as it becomes resident.
-  const bool awaiting_page = book->HasPendingReflowNavigation() &&
-                             book->HasPendingReflowPageRead();
-  if (draw && !awaiting_page)
+  if (!book->HasPendingReflowNavigation() || !book->HasPendingReflowPageRead())
     DrawPage(book, ts);
-  return true;
 }
 
 bool TurnPage(Book *book, Text *ts, uint16_t *pagecurrent, uint16_t pagecount,
@@ -59,7 +65,11 @@ bool TurnPage(Book *book, Text *ts, uint16_t *pagecurrent, uint16_t pagecount,
     return false;
   }
   *pagecurrent = (uint16_t)((int)*pagecurrent + delta);
-  return SetPage(book, ts, *pagecurrent, draw);
+  if (!Jump(book, *pagecurrent, false))
+    return false;
+  if (draw)
+    DrawArrival(book, ts);
+  return true;
 }
 
 bool AdvancePage(Book *book, Text *ts, uint16_t *pagecurrent,

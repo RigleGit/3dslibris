@@ -36,7 +36,7 @@ struct Key {
   int color_mode;
   int orientation;
   int bookmarked;       // page number string differs ("n*")
-  int focused_link;     // must be -1: SetPage clears it
+  int focused_link;     // must be -1: Jump clears it
   unsigned selectables; // rendered_selectables_.size() produced by the draw
   int margin_left, margin_right, margin_top, margin_bottom;
   int linespacing;

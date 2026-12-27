@@ -15,6 +15,7 @@
 
 #include "book/book.h"
 #include "book/book_renderer.h"
+#include "reader/book_page_nav.h"
 #include "ui/button.h"
 #include "ui/button_text_layout.h"
 #include "shared/text_wrap_utils.h"
@@ -437,13 +438,7 @@ void PagedListMenu::ActivateSelected() {
   DBG_LOGF(status_reporter, "LIST target title=%s raw=%u clamped=%u page_count=%u",
            header_title.c_str(), (unsigned)unclamped_target,
            (unsigned)target_page, (unsigned)page_count);
-  const bool page_changed = target_page != book->GetPosition();
-  // Chapter/bookmark jumps are undoable with the reader's back action.
-  if (!book->IsFixedLayout() && page_changed)
-    book->GetNavBackStack().Push((u16)book->GetPosition());
-  book->SetPosition(target_page);
-  if (book->IsFixedLayout() && page_changed)
-    book_renderer::ResetFixedLayoutViewportForNavigation(book);
+  book_nav::Jump(book, target_page, true);
   context_.ShowCurrentBookView();
   book_renderer::DrawCurrentView(book, ts);
   context_.RequestStatusRedraw();

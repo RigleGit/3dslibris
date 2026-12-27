@@ -15,6 +15,7 @@
 #include "app/app.h"
 #include "book/book.h"
 #include "book/book_renderer.h"
+#include "reader/book_page_nav.h"
 #include "shared/color_utils.h"
 #include "ui/text.h"
 #include "ui/theme_colors.h"
@@ -95,10 +96,7 @@ bool GoToPageDialog::Confirm() {
   const int target_page =
       settings::ClampGoToPageTarget(target_page_, book->GetPageCount());
 
-  const bool page_changed = target_page != book->GetPosition();
-  book->SetPosition(target_page);
-  if (book->IsFixedLayout() && page_changed)
-    book_renderer::ResetFixedLayoutViewportForNavigation(book);
+  book_nav::Jump(book, (uint16_t)target_page, false);
 
   if (app_.BookNeedsRelayout(book)) {
     // CaptureRelayoutState must see the selected page, not the previous

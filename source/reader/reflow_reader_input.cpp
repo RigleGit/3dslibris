@@ -153,9 +153,11 @@ static bool MoveInlineLinkFocusSequential(Book *book, Text *ts, int direction) {
 
 enum FollowResult { FOLLOW_NONE, FOLLOW_JUMPED, FOLLOW_POPUP };
 
-static void PushBackEntry(Book *book, uint16_t target_page) {
-  if (target_page != (uint16_t)book->GetPosition())
-    book->GetNavBackStack().Push((uint16_t)book->GetPosition());
+static bool JumpAndDraw(Book *book, Text *ts, uint16_t page, bool can_return) {
+  if (!book_nav::Jump(book, page, can_return))
+    return false;
+  book_nav::DrawArrival(book, ts);
+  return true;
 }
 
 // Pops the most recent page that differs from the current one.
@@ -166,8 +168,7 @@ static bool GoBack(Book *book, Text *ts) {
   while (book->GetNavBackStack().Pop(&page)) {
     if (page == (uint16_t)book->GetPosition() || page >= book->GetPageCount())
       continue;
-    book->ClearFocusedInlineLink();
-    return book_nav::SetPage(book, ts, page);
+    return JumpAndDraw(book, ts, page, false);
   }
   return false;
 }
@@ -315,9 +316,7 @@ static FollowResult FollowFocusedInlineLink(Book *book, Text *ts) {
     return FOLLOW_NONE;
   if (found_anchor && TryOpenNotePopup(book, ts, entry, marked, target_page))
     return FOLLOW_POPUP;
-  PushBackEntry(book, target_page);
-  book->ClearFocusedInlineLink();
-  return book_nav::SetPage(book, ts, target_page) ? FOLLOW_JUMPED : FOLLOW_NONE;
+  return JumpAndDraw(book, ts, target_page, true) ? FOLLOW_JUMPED : FOLLOW_NONE;
 }
 
 static bool TryTouchTarget(Book *book, Text *ts, int tx, int ty, bool selection) {
@@ -412,8 +411,7 @@ static bool HandleNotePopup(App &app, Book *book, Text *ts,
     const uint16_t target = g_note_popup.target_page;
     CloseNotePopup(book, ts);
     ExitInlineLinkFocus(&app, book);
-    PushBackEntry(book, target);
-    book_nav::SetPage(book, ts, target);
+    JumpAndDraw(book, ts, target, true);
     return true;
   }
   if (delta != 0) {
@@ -600,8 +598,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
               ? app_flow_utils::BookmarkJumpDirection::Previous
               : app_flow_utils::BookmarkJumpDirection::Next);
       if (jump.found) {
-        book->SetPosition(jump.page);
-        book_nav::DrawPage(book, ts);
+        JumpAndDraw(book, ts, jump.page, false);
         status_dirty = true;
       }
     }

@@ -2,6 +2,7 @@
 // reset when the page changes, untouched when it is already shown.
 #include <cassert>
 #include <cstdio>
+#include <stdint.h>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,9 @@ struct Book {
   int GetPosition() const { return position; }
   void SetPosition(int page) { position = page; }
   NavStack &GetNavBackStack() { return back; }
+  bool IsCbz() const { return false; }
+  void ResetCbzFailureState() {}
+  void ClearFocusedInlineLink() {}
 };
 namespace book_renderer {
 void ResetFixedLayoutViewportForNavigation(Book *book) {
@@ -48,6 +52,7 @@ public:
   void ActivateSelected();
 };
 
+#include "jump_owner.inc"
 #include "activate_owner.inc"
 
 static void Check(const char *label, bool fixed, u16 target, int resets) {

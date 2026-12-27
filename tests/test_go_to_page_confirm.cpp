@@ -1,4 +1,5 @@
 #include <cassert>
+#include <stdint.h>
 #include <memory>
 #include <vector>
 #include "settings/go_to_page_slider_utils.h"
@@ -13,6 +14,9 @@ struct Book {
   int resets = 0, draws = 0;
   NavStack back;
   NavStack &GetNavBackStack() { return back; }
+  bool IsCbz() const { return false; }
+  void ResetCbzFailureState() {}
+  void ClearFocusedInlineLink() {}
   int GetPageCount() const { return 80; }
   int GetPosition() const { return position; }
   bool IsFixedLayout() const { return fixed; }
@@ -53,6 +57,7 @@ public:
   explicit GoToPageDialog(App &app) : app_(app) {}
   bool Confirm();
 };
+#include "jump_owner.inc"
 #include "go_to_confirm_owner.inc"
 int main() {
   App success;
