@@ -4522,6 +4522,14 @@ static void TestSharedReflowPreparation() {
       test::ExpectTrue("v28 becomes resident v31",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
       test::ExpectEq("published cache has the current version",(int)(unsigned char)ReadFileBytes(file)[4],(int)reflow_block_cache::Version(reflow_block_cache::Mobi));
       book.Close();
+      // A damaged v28 file must not leave its partial pages behind.
+      prep.Cancel();
+      WriteFileBytes(file,v28.substr(0,v28.size()-1));
+      test::ExpectTrue("begin with a damaged v28 cache",prep.Begin(&book,source,512*1024));
+      while(prep.Step()==ReflowPreparation::Pending) {}
+      test::ExpectTrue("damaged v28 cache is parsed again",prep.GetResult()==ReflowPreparation::Complete && book.GetPageCount()==expected.size());
+      test::ExpectEq("a current cache replaces the damaged one",(int)(unsigned char)ReadFileBytes(file)[4],(int)reflow_block_cache::Version(reflow_block_cache::Mobi));
+      book.Close();
     }
     // Cancel a fresh layout after it has produced pages; the original cache survives.
     std::map<std::string,std::string> previous;
