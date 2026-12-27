@@ -30,6 +30,14 @@ docker run --rm -v "$(pwd):/project" -w /project \
   sh -lc 'make clean && make -j2 && make zip-sdmc && make debug-3dsx'
 ```
 
+To build everything a release contains, replace the last line with:
+
+```bash
+  sh -lc 'make clean && make -j2 && make zip-sdmc && make debug-3dsx && make cia && make debug-cia && make source-release'
+```
+
+That creates `3dslibris.cia`, `3dslibris-debug.cia`, `3dslibris.3dsx`, `3dslibris-debug.3dsx`, `dist/3dslibris-sdmc.zip` and `dist/3dslibris-source.tar.gz`.
+
 ## Automated tests
 
 | Command | Scope |
