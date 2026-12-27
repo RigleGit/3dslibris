@@ -13,11 +13,13 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <dirent.h>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+#include <zlib.h>
 
 #ifdef DSLIBRIS_TEST_CLOCK
 long long dslibris_test_clock = 0;
@@ -499,7 +501,63 @@ void TestPageLongerThanPageBufferRoundtrips() {
         "a page over the stored limit is not rewritten");
 }
 
+// A page number past the end in a chapter, a document start or an anchor makes
+// the whole cache refused, even with a correct checksum: jumping there would
+// leave the book.
+void TestPagesPastTheEndAreRefused() {
+  Fixture f;
+  f.AddPages(3);
+  f.book.AddChapter(1, "ChapterMark", 0);
+  f.book.SetChapterDocStartPage("DocumentMark", 1);
+  f.book.SetChapterAnchorPage("AnchorMark#a", 1);
+  WriteBook(f, f.Path("range.mpc"), 3, 0);
+  std::string good;
+  FILE *fp = fopen(f.Path("range.mpc").c_str(), "rb");
+  Require(fp != NULL, "written cache");
+  for (int c; (c = fgetc(fp)) != EOF;)
+    good.push_back((char)c);
+  fclose(fp);
+  // The page comes before the text length, and a chapter has a level between.
+  const struct {
+    const char *text;
+    size_t page_before;
+  } marks[] = {{"ChapterMark", 5}, {"DocumentMark", 4}, {"AnchorMark#a", 4}};
+  for (const auto &mark : marks)
+    for (uint16_t page = 2; page <= 3; ++page) {
+      std::string bytes = good;
+      const size_t at = bytes.rfind(mark.text);
+      Require(at != std::string::npos, "mark in the index");
+      uint16_t stored = 0;
+      memcpy(&stored, &bytes[at - mark.page_before], 2);
+      Require(stored == 1, "page of the mark");
+      memcpy(&bytes[at - mark.page_before], &page, 2);
+      uint64_t index_offset = 0;
+      uint32_t index_size = 0;
+      memcpy(&index_offset, &bytes[16], 8);
+      memcpy(&index_size, &bytes[24], 4);
+      const uint32_t crc = (uint32_t)crc32(
+          0, (const Bytef *)bytes.data() + index_offset, index_size);
+      memcpy(&bytes[28], &crc, 4);
+      fp = fopen(f.Path("range.mpc").c_str(), "wb");
+      Require(fp && fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size(),
+              "rewrite cache");
+      fclose(fp);
+      Book loaded(f.ctx);
+      reflow_block_cache::Reader reader;
+      reader.Begin(&loaded, f.Path("range.mpc"), 0, false,
+                   reflow_block_cache::Mobi);
+      while (reader.Step() == reflow_block_cache::Pending) {
+      }
+      Check(reader.GetResult() == (page < 3 ? reflow_block_cache::Complete
+                                            : reflow_block_cache::Corrupt),
+            mark.text);
+      reader.Close();
+      loaded.Close();
+    }
+}
+
 int main() {
+  TestPagesPastTheEndAreRefused();
   TestManyChaptersAreReadBack();
   TestPolicy();
   TestUncompressedBlocksStayReadable();
