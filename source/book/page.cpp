@@ -206,8 +206,6 @@ Page::Page(Book *b) {
   buf = NULL;
   length = 0;
   capacity = 0;
-  start = 0;
-  end = 0;
   cached_inline_link_count_ = -1;
 }
 

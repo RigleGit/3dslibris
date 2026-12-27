@@ -181,9 +181,7 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
     Page *page = p->book->AppendPage();
     page->SetBuffer(p->buf, p->buflen);
     page->SetSearchEvents(p->search_events);
-    page->start = p->pos;
     p->pos += p->buflen;
-    page->end = p->pos;
     p->pagecount++;
 
     parse_reset_page_buffer(p);

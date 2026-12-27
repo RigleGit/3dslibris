@@ -71,10 +71,6 @@ class Page {
 	int length;
 	//! Allocated capacity of buf.
 	int capacity;
-	//! In a book-long char buffer, where would i begin?
-	int start;
-	//! Ditto, for end char. 
-	int end;
 	Page(Book *b);
 	Page(Book *b, Text *t);
 	~Page();
