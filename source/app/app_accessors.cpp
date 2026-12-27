@@ -2,7 +2,8 @@
     3dslibris - app_accessors.cpp
     Extracted from app.cpp to reduce the size of the App god-file.
     Contains trivial getters/setters and small forwarders for opening state,
-    session IDs, PDF touch tracking, inline-link interaction, lifecycle queries, and page-repeat helpers.
+    session IDs, PDF touch tracking, inline-link interaction, lifecycle
+    queries, and page-repeat helpers.
 
     No behavior change — pure code motion.
 */
