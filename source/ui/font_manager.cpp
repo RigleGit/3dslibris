@@ -33,6 +33,27 @@
 
 namespace {
 
+// Always outlines: embedded bitmaps are often 1-bit, which the renderer cannot
+// draw, and they would not match the measured advances.
+static const FT_Int32 kMeasureFlags = FT_LOAD_DEFAULT | FT_LOAD_NO_BITMAP;
+static const FT_Int32 kRenderFlags =
+    FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL | FT_LOAD_NO_BITMAP;
+
+// Copies an 8-bit coverage bitmap into one without row padding. Anything else
+// becomes empty.
+static void CopyGrayBitmap(const FT_Bitmap &src, FT_Bitmap *dst) {
+  const bool gray = src.buffer && src.pixel_mode == FT_PIXEL_MODE_GRAY;
+  dst->rows = gray ? src.rows : 0;
+  dst->width = gray ? src.width : 0;
+  dst->buffer = new unsigned char[dst->rows * dst->width];
+  for (unsigned y = 0; y < dst->rows; y++) {
+    // A negative pitch stores the rows bottom-up.
+    const unsigned row = src.pitch < 0 ? dst->rows - 1 - y : y;
+    memcpy(dst->buffer + y * dst->width, src.buffer + row * abs(src.pitch),
+           dst->width);
+  }
+}
+
 // Rendered bitmaps share one bounded LRU across sizes. Use the face's actual
 // size because the browser face stays at 12px and fallbacks follow the requester.
 static u32 GlyphCacheKey(u32 ucs, FT_Face face) {
@@ -356,6 +377,14 @@ FT_Error FontManager::CreateFace(int style) {
     return error;
   }
 
+  // A font with nothing but bitmaps has no glyph this renderer can use.
+  if (!FT_IS_SCALABLE(loaded_face)) {
+    printf("[FAIL] Bitmap-only font: %s\n", path.c_str());
+    FT_Done_Face(loaded_face);
+    free(loaded_mem);
+    return error = FT_Err_Unknown_File_Format;
+  }
+
   auto size = pixelsize;
   if (style == TEXT_STYLE_BROWSER)
     size = 12;
@@ -489,21 +518,21 @@ int FontManager::CacheGlyph(u32 ucs, FT_Face face) {
 #endif
   }
 
-  FT_Load_Char(face, ucs, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL);
+  // A glyph that fails to load is cached empty, with no advance, as measured.
+  const bool loaded = !FT_Load_Char(face, ucs, kRenderFlags);
   FT_GlyphSlot src = face->glyph;
-  FT_GlyphSlot dst = new FT_GlyphSlotRec;
-  int x = src->bitmap.rows;
-  int y = src->bitmap.width;
-  dst->bitmap.buffer = new unsigned char[x * y];
-  memcpy(dst->bitmap.buffer, src->bitmap.buffer, x * y);
-  dst->bitmap.rows = src->bitmap.rows;
-  dst->bitmap.width = src->bitmap.width;
-  dst->bitmap_top = src->bitmap_top;
-  dst->bitmap_left = src->bitmap_left;
-  dst->advance = src->advance;
+  FT_GlyphSlot dst = new FT_GlyphSlotRec();
+  if (loaded) {
+    CopyGrayBitmap(src->bitmap, &dst->bitmap);
+    dst->bitmap_top = src->bitmap_top;
+    dst->bitmap_left = src->bitmap_left;
+    dst->advance = src->advance;
+  } else {
+    dst->bitmap.buffer = new unsigned char[0];
+  }
   // Layout measures fallback glyphs from hmtx (GetAdvance); draw the same.
   if (IsFallbackFace(face)) {
-    const int px = FallbackAdvancePx(face, src->glyph_index);
+    const int px = FallbackAdvancePx(face, FT_Get_Char_Index(face, ucs));
     if (px >= 0)
       dst->advance.x = (FT_Pos)px << 6;
   }
@@ -550,7 +579,7 @@ FT_GlyphSlot FontManager::GetGlyph(u32 ucs, int flags, FT_Face face) {
   if (face && fallback_count_ > 0) {
     bool needs_fallback = !FT_Get_Char_Index(face, ucs);
     if (!needs_fallback && ucs >= 0xFE70u && ucs <= 0xFEFFu) {
-      FT_Error load_err = FT_Load_Char(face, ucs, FT_LOAD_DEFAULT);
+      FT_Error load_err = FT_Load_Char(face, ucs, kMeasureFlags);
       if (!load_err && IsGhostGlyph(ucs, face->glyph)) {
         needs_fallback = true;
       }
@@ -570,7 +599,7 @@ FT_GlyphSlot FontManager::GetGlyph(u32 ucs, int flags, FT_Face face) {
       parent->tr->SetHit(false);
     if (!face)
       return nullptr;
-    FT_Load_Char(face, ucs, flags);
+    FT_Load_Char(face, ucs, flags | FT_LOAD_NO_BITMAP);
     return face->glyph;
   }
   const u32 cache_key = GlyphCacheKey(ucs, face);
@@ -589,7 +618,7 @@ FT_GlyphSlot FontManager::GetGlyph(u32 ucs, int flags, FT_Face face) {
   if (i >= 0)
     return face_cache->cacheMap[cache_key];
 
-  FT_Load_Char(face, ucs, flags);
+  FT_Load_Char(face, ucs, flags | FT_LOAD_NO_BITMAP);
   return face->glyph;
 }
 
@@ -693,7 +722,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
 #ifdef DSLIBRIS_DEBUG
     const u64 advance_load_begin = osGetTime();
 #endif
-    error = FT_Load_Glyph(face, gindex, FT_LOAD_DEFAULT);
+    error = FT_Load_Glyph(face, gindex, kMeasureFlags);
 #ifdef DSLIBRIS_DEBUG
     advance_perf_.load_ms += osGetTime() - advance_load_begin;
 #endif
@@ -724,7 +753,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
 #ifdef DSLIBRIS_DEBUG
     const u64 advance_load_begin = osGetTime();
 #endif
-    error = FT_Load_Char(face, ucs, FT_LOAD_DEFAULT);
+    error = FT_Load_Char(face, ucs, kMeasureFlags);
 #ifdef DSLIBRIS_DEBUG
     advance_perf_.load_ms += osGetTime() - advance_load_begin;
 #endif
@@ -759,7 +788,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
     const u64 advance_load_begin = osGetTime();
 #endif
 
-      error = FT_Load_Char(fb, ucs, FT_LOAD_DEFAULT);
+      error = FT_Load_Char(fb, ucs, kMeasureFlags);
 #ifdef DSLIBRIS_DEBUG
     advance_perf_.load_ms += osGetTime() - advance_load_begin;
 #endif
@@ -793,7 +822,7 @@ u8 FontManager::GetAdvance(u32 ucs, FT_Face face) {
     const u64 advance_load_begin = osGetTime();
 #endif
 
-      error = FT_Load_Char(fb, ucs, FT_LOAD_DEFAULT);
+      error = FT_Load_Char(fb, ucs, kMeasureFlags);
 #ifdef DSLIBRIS_DEBUG
     advance_perf_.load_ms += osGetTime() - advance_load_begin;
 #endif
@@ -977,6 +1006,13 @@ bool FontManager::SetFallbackFile(int index, const char *path) {
   err = FT_Select_Charmap(face, FT_ENCODING_UNICODE);
   if (err) {
     printf("[FAIL] Fallback charmap(%d): %s\n", err, resolved.c_str());
+    FT_Done_Face(face);
+    FreeFallbackStream(stream);
+    return false;
+  }
+
+  if (!FT_IS_SCALABLE(face)) {
+    printf("[FAIL] Bitmap-only fallback font: %s\n", resolved.c_str());
     FT_Done_Face(face);
     FreeFallbackStream(stream);
     return false;
