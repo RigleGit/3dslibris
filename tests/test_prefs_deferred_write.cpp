@@ -558,6 +558,29 @@ static void TestCorruptMainRecovery() {
   CleanPrefsFiles();
   puts("PASS: corrupt main falls back to backup without losing it");
 }
+// Re-entering a folder builds new Book objects; the date of a book read since
+// the settings file was loaded must be the new one.
+static void TestLastOpenedSurvivesReentry() {
+  CleanPrefsFiles();
+  WriteXml("<dslibris><books><book file=\"a.epub\" folder=\"f\" page=\"2\" lastOpened=\"100\"/>"
+           "<book file=\"b.epub\" folder=\"f\" lastOpened=\"100\"/></books></dslibris>");
+  App app; app.ts.reset(new Text()); Prefs prefs(&app);
+  assert(prefs.Read() == 0);
+  Book a, b; a.folder=b.folder="f"; a.filename="a.epub"; b.filename="b.epub";
+  prefs.ApplySavedBookState(&a); prefs.ApplySavedBookState(&b);
+  assert(a.last_opened == 100 && b.last_opened == 100);
+  a.last_opened=200; app.books={&a, &b};
+  assert(prefs.Write() == 0);
+  Book again; again.folder="f"; again.filename="a.epub";
+  prefs.ApplySavedBookState(&again);
+  assert(again.last_opened == 200 && "the old date must not come back");
+  // An entry without a saved position still keeps its date.
+  Book other; other.folder="f"; other.filename="b.epub";
+  prefs.ApplySavedBookState(&other);
+  assert(other.last_opened == 100);
+  CleanPrefsFiles();
+  puts("PASS: last-opened date survives re-entering a folder");
+}
 static void TestConfiguredPaths() {
   CleanPrefsFiles();
   const std::string fonts="/sd/My Fonts & more/";
@@ -724,5 +747,6 @@ int main() {
   TestParagraphPreferenceContracts();
   TestCorruptMainRecovery();
   TestConfiguredPaths();
+  TestLastOpenedSurvivesReentry();
   puts("PASS: real preference save/read/restart, retry, migration and folder restoration");
 }

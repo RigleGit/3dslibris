@@ -257,8 +257,6 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
         settings::ReadPublisherHorizontalMargins(
             attr, state.style_publisher_block_margins);
 
-    if (filename[0] && state.last_opened > 0)
-      p->prefs->RememberSavedLastOpened(folder, filename, state.last_opened);
     if (filename[0]) {
       p->prefs->RememberSavedBookState(folder, filename, state);
       p->prefs->BeginSavedBookBookmarks(folder, filename);
@@ -450,7 +448,6 @@ Prefs::~Prefs() {}
 int Prefs::Read() {
   int err = 0;
   ClearPendingCurrentBookRestore();
-  last_opened_by_book_key.clear();
   saved_state_by_book_key.clear();
 
   const std::string main_path = paths::GetPrefsFile();
@@ -607,34 +604,20 @@ void Prefs::RememberSavedBookBookmark(uint16_t page) {
 
 void Prefs::EndSavedBookBookmarks() { saved_bookmarks_key.clear(); }
 
-void Prefs::RememberSavedLastOpened(const char *folder, const char *filename,
-                                    uint32_t last_opened) {
-  if (!filename || !filename[0] || last_opened == 0)
-    return;
-  last_opened_by_book_key[MakeSavedBookKey(folder, filename)] = last_opened;
-}
-
 void Prefs::ApplySavedBookState(Book *book) const {
   if (!book)
     return;
-  const std::string book_key = MakeSavedBookKey(book->GetFolderName(), book->GetFileName());
-  const auto state_it =
-      saved_state_by_book_key.find(book_key);
-  if (state_it != saved_state_by_book_key.end()) {
-    const SavedBookState &state = state_it->second;
-    ApplySavedOverrides(book, state);
-    if (state.position > 0)
-      book->SetPosition(state.position - 1);
-    if (state.last_opened > 0)
-      book->SetLastOpenedTime(state.last_opened);
-    for (size_t i = 0; i < state.bookmarks.size(); i++)
-      book->GetBookmarks().push_back(state.bookmarks[i]);
-  }
-
-  const auto it =
-      last_opened_by_book_key.find(book_key);
-  if (it != last_opened_by_book_key.end())
-    book->SetLastOpenedTime(it->second);
+  const SavedBookState *state = FindSavedBookState(
+      saved_state_by_book_key, book->GetFolderName(), book->GetFileName());
+  if (!state)
+    return;
+  ApplySavedOverrides(book, *state);
+  if (state->position > 0)
+    book->SetPosition(state->position - 1);
+  if (state->last_opened > 0)
+    book->SetLastOpenedTime(state->last_opened);
+  for (size_t i = 0; i < state->bookmarks.size(); i++)
+    book->GetBookmarks().push_back(state->bookmarks[i]);
 }
 
 //! Coalesce rapid settings changes; normal exit still writes immediately.
@@ -1019,7 +1002,6 @@ void Prefs::Init() {
   write_due_ms = 0;
   modtime = 0; // fill this in with gettimeofday()
   last_seen_version.clear();
-  last_opened_by_book_key.clear();
   saved_state_by_book_key.clear();
   ClearPendingCurrentBookRestore();
 }

@@ -40,8 +40,6 @@ public:
   void AddPendingCurrentBookBookmark(uint16_t page);
   void EndPendingCurrentBookRestoreEntry();
   bool ApplyPendingCurrentBookRestore();
-  void RememberSavedLastOpened(const char *folder, const char *filename,
-                               uint32_t last_opened);
   void RememberSavedBookState(const char *folder, const char *filename,
                               const SavedBookState &state);
   void BeginSavedBookBookmarks(const char *folder, const char *filename);
@@ -88,7 +86,6 @@ private:
   std::string pending_current_folder;
   std::string pending_current_filename;
   SavedBookState pending_current_state; // bookmarks collect as they are read
-  std::unordered_map<std::string, uint32_t> last_opened_by_book_key;
   SavedBookStateMap saved_state_by_book_key;
   std::string saved_bookmarks_key;
   void Init();

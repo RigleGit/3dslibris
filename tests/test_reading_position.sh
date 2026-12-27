@@ -22,7 +22,7 @@ for signature in 'static std::string XmlEscapeAttr(' 'static void Appendf(' 'sta
     'void Prefs::AddPendingCurrentBookBookmark(' 'void Prefs::EndPendingCurrentBookRestoreEntry()' \
     'bool Prefs::ApplyPendingCurrentBookRestore()' 'void Prefs::RememberSavedBookState(' \
     'void Prefs::BeginSavedBookBookmarks(' 'void Prefs::RememberSavedBookBookmark(' \
-    'void Prefs::EndSavedBookBookmarks()' 'void Prefs::RememberSavedLastOpened(' \
+    'void Prefs::EndSavedBookBookmarks()' \
     'void Prefs::ApplySavedBookState(' 'int Prefs::Write()'; do
   extract settings/prefs.cpp "$signature" prefs
 done
