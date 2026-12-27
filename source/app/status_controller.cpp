@@ -324,11 +324,12 @@ void StatusController::UpdateStatus()
     }
 
     // Inline-link hint: shown at the far right of the status bar when the
-    // current page has links. Shifts the progress % left to make room.
+    // current page has links. Shifts the progress % left to make room, so only
+    // one hint is shown: both together leave no width for the progress bar.
     int right_edge = 232;
     if (mode == AppMode::Book)
     {
-      const char *hint = HasBackTarget(current_book) ? READER_NAV_BACK_HINT " Y:select"
+      const char *hint = HasBackTarget(current_book) ? READER_NAV_BACK_HINT
                                                      : "Y:select";
       if (focused_page) {
         hint = "A:go";

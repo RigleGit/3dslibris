@@ -88,7 +88,8 @@ struct Text {
   void ClearRect(int x0, int y0, int x1, int y1) {
     cleared.push_back(Cleared{screen, x0, y0, x1, y1});
   }
-  void DrawRect(int, int, int, int, u16) {}
+  int bar_width = 0;
+  void DrawRect(int x0, int, int x1, int, u16) { bar_width = x1 - x0; }
   void FillRect(int, int, int, int, u16) {}
 };
 
@@ -189,7 +190,33 @@ static void CheckBatteryRefreshBudget() {
   battery_available = false;
 }
 
+// After a link jump the hint names only the way back, so the progress bar keeps
+// a readable width.
+static void CheckBackHintLeavesRoomForProgress() {
+  App app;
+  Book book;
+  app.book = &book;
+  app.mode = AppMode::Book;
+  app.ts->orientation = orientation_utils::ORIENT_TURNED_LEFT;
+  battery_available = true;
+  StatusController status(app);
+  status.UpdateStatus();
+  const int normal = app.ts->bar_width;
+  test::ExpectTrue("portrait HUD draws a progress bar", normal > 0);
+  book.back.Push(1);
+  app.ts->printed.clear();
+  app.ts->bar_width = 0;
+  status.RequestStatusRedraw();
+  status.UpdateStatus();
+  bool back = false;
+  for (const auto &line : app.ts->printed) back |= line.value == "X:back";
+  test::ExpectTrue("portrait HUD names the way back", back);
+  test::ExpectTrue("way back does not shrink the bar", app.ts->bar_width >= normal);
+  battery_available = false;
+}
+
 int main() {
+  CheckBackHintLeavesRoomForProgress();
   CheckOpening(orientation_utils::ORIENT_LANDSCAPE);
   CheckOpening(orientation_utils::ORIENT_TURNED_LEFT);
   CheckOpening(orientation_utils::ORIENT_TURNED_RIGHT);
