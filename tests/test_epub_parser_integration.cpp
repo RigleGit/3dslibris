@@ -9,7 +9,6 @@
 #include "expat.h"
 #include "formats/common/page_cache_utils.h"
 #include "formats/epub/epub_page_cache.h"
-#include "legacy_page_cache_writers.h"
 #include "formats/common/page_text_extract_utils.h"
 #include "shared/text_token_constants.h"
 #include "shared/app_flow_utils.h"
@@ -557,19 +556,8 @@ void TestCoverPageIsNotFollowedByBlankPage() {
 }
 
 // ---------------------------------------------------------------------------
-// Cache layout params matching the Text stub fixed metrics.
+// Cache files
 // ---------------------------------------------------------------------------
-
-static const char *kCacheBookPath = "/tmp/3dslibris_cache_roundtrip_book.epub";
-static const int   kCachePx       = 14;
-static const int   kCacheLS       = 2;
-static const int   kCachePS       = 0;
-static const int   kCachePI       = 0;
-static const int   kCacheOri      = 0;
-static const int   kCacheMl       = 12;
-static const int   kCacheMr       = 12;
-static const int   kCacheMt       = 10;
-static const int   kCacheMb       = 36;
 
 // Discover the file the serializer actually wrote. Recomputing a hash here
 // previously let obsolete cache keys make every corruption case miss the file.
@@ -587,219 +575,6 @@ static std::string CacheFilePath(const char *cache_dir) {
   closedir(dir);
   ExpectTrue("serializer created cache artifact", !path.empty());
   return path;
-}
-
-static std::string V29Path(Book *book, const char *path) {
-  return epub_page_cache::CachePath(
-      book, path,
-      page_cache_utils::BuildLayoutParams(path, kCachePx, kCacheLS, kCachePS,
-                                          kCachePI, kCacheOri, kCacheMl,
-                                          kCacheMr, kCacheMt, kCacheMb,
-                                          nullptr));
-}
-
-// The v29 file that older versions wrote.
-static void InvokeSave(Book *book, const char *path) {
-  ExpectTrue("write v29 cache",
-             legacy_cache::WriteEpubV29(*book, V29Path(book, path)));
-}
-
-static bool InvokeTryLoad(Book *book, const char *path) {
-  epub_page_cache::LoadSession session;
-  auto result = session.Begin(book, V29Path(book, path));
-  while (result == epub_page_cache::LoadSession::Pending)
-    result = session.Step();
-  return result == epub_page_cache::LoadSession::Complete;
-}
-
-// ---------------------------------------------------------------------------
-// Roundtrip test
-// ---------------------------------------------------------------------------
-
-void TestEpubPageCacheRoundtrip() {
-  char cache_dir[] = "/tmp/3dslibris-cache-rt-XXXXXX";
-  ExpectTrue("cache roundtrip directory", mkdtemp(cache_dir) != nullptr);
-  epub_page_cache::SetCacheDirForTest(cache_dir);
-
-  // Build a Book with 2 pages, 1 chapter, a title, and an inline link href.
-  Book *book = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  book->SetTitle("Cache Roundtrip Title");
-  book->AppendPage();   // page 0 (empty buffer)
-  Page *linked_page = book->AppendPage();
-  const u16 href_id = book->RegisterInlineLinkHref("OEBPS/ch1.xhtml#section");
-  const uint32_t linked_buffer[] = {TEXT_LINK_START, href_id, 'G',
-                                    'o', TEXT_LINK_END};
-  linked_page->SetBuffer(linked_buffer,
-                         (int)(sizeof(linked_buffer) / sizeof(linked_buffer[0])));
-  book->AddChapter(0, "Cache Chapter One", 0);
-  book->SetChapterAnchorPage("OEBPS/ch1.xhtml#section", 1);
-
-  InvokeSave(book, kCacheBookPath);
-
-  // Load into a fresh Book.
-  Book *book2 = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  bool loaded = InvokeTryLoad(book2, kCacheBookPath);
-
-  ExpectTrue("cache roundtrip: v29 load completes", loaded);
-  ExpectTrue("cache roundtrip: page count matches",
-             (int)book2->GetPageCount() == (int)book->GetPageCount());
-  const char *t = book2->GetTitle();
-  ExpectTrue("cache roundtrip: title survives",
-             t && std::string(t) == "Cache Roundtrip Title");
-  ExpectTrue("cache roundtrip: chapter count matches",
-             book2->GetChapters().size() == 1);
-  if (!book2->GetChapters().empty())
-    ExpectTrue("cache roundtrip: chapter title survives",
-               book2->GetChapters()[0].title == "Cache Chapter One");
-  ExpectTrue("cache roundtrip: inline href count survives",
-             book2->GetInlineLinkHrefCount() == 1);
-  const std::string *href = book2->GetInlineLinkHref(1);
-  ExpectTrue("cache roundtrip: inline href survives",
-             href && *href == "OEBPS/ch1.xhtml#section");
-  Page *loaded_linked_page = book2->GetPage(1);
-  ExpectTrue("cache roundtrip: link token page survives",
-             loaded_linked_page && loaded_linked_page->GetSelectableCount() == 1);
-  u16 anchor_page = 0;
-  ExpectTrue("cache roundtrip: inline anchor target survives",
-             book2->FindChapterAnchorPage("OEBPS/ch1.xhtml#section",
-                                          &anchor_page) &&
-                 anchor_page == 1);
-
-  book->Close();
-  book2->Close();
-  delete book;
-  delete book2;
-
-  // Cleanup
-  epub_page_cache::SetCacheDirForTest(nullptr);
-  std::string cache_file = CacheFilePath(cache_dir);
-  if (!cache_file.empty())
-    remove(cache_file.c_str());
-  rmdir(cache_dir);
-  ExpectTrue("cache directory removed", access(cache_dir, F_OK) != 0);
-}
-
-// ---------------------------------------------------------------------------
-// Header validation tests (using the same temp dir trick)
-// ---------------------------------------------------------------------------
-
-static std::vector<unsigned char> ReadBytes(const std::string &path) {
-  FILE *fp = fopen(path.c_str(), "rb");
-  ExpectTrue("read cache artifact", fp != nullptr);
-  std::vector<unsigned char> bytes;
-  unsigned char buffer[256];
-  size_t n;
-  while ((n = fread(buffer, 1, sizeof(buffer), fp)) > 0)
-    bytes.insert(bytes.end(), buffer, buffer + n);
-  ExpectTrue("cache artifact read completes", !ferror(fp));
-  fclose(fp);
-  return bytes;
-}
-
-static void WriteBytes(const std::string &path,
-                       const std::vector<unsigned char> &bytes) {
-  FILE *fp = fopen(path.c_str(), "wb");
-  ExpectTrue("write cache artifact", fp != nullptr);
-  ExpectTrue("complete cache write", fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size());
-  ExpectTrue("cache write closes", fclose(fp) == 0);
-}
-
-void TestEpubPageCacheHeaderValidation() {
-  char cache_dir[] = "/tmp/3dslibris-cache-hv-XXXXXX";
-  ExpectTrue("cache validation directory", mkdtemp(cache_dir) != nullptr);
-  epub_page_cache::SetCacheDirForTest(cache_dir);
-  Book *source = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  source->SetTitle("Cache validation");
-  const uint32_t text[] = {'A', 'B', 'C'};
-  source->AppendPage()->SetBuffer(text, 3);
-  source->AddChapter(0, "Persisted chapter", 0);
-  source->SetChapterAnchorPage("OEBPS/ch1.xhtml#target", 0);
-  source->RegisterInlineLinkHref("OEBPS/ch1.xhtml#target");
-  InvokeSave(source, kCacheBookPath);
-  const std::string path = CacheFilePath(cache_dir);
-  const std::vector<unsigned char> valid = ReadBytes(path);
-  ExpectGt("cache includes body after current header", (int)valid.size(), 32);
-  Book *loaded = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  ExpectTrue("uncorrupted v29 cache loads before mutations", InvokeTryLoad(loaded, kCacheBookPath));
-  ExpectTrue("positive control has real text", loaded->GetPage(0)->GetLength() == 3 &&
-             loaded->GetPage(0)->GetBuffer()[1] == 'B');
-  loaded->Close();
-
-  // Byte offsets are the on-disk field contract. Every mutation preserves
-  // the valid version and body except for the single field under test.
-  struct Mutation { size_t offset; size_t size; uint32_t value; };
-  const Mutation mutations[] = {
-      {0, 4, 0xDEADBEEF}, {4, 2, 0xFFFF}, {6, 2, 1001},
-      {8, 4, 0}, {8, 4, 50001}, {12, 4, 4001}, {16, 4, 4001},
-      {20, 4, 8193}, {24, 4, 65536}, {28, 4, 65536}};
-  for (const Mutation &mutation : mutations) {
-    std::vector<unsigned char> corrupt = valid;
-    for (size_t i = 0; i < mutation.size; ++i)
-      corrupt[mutation.offset + i] = (unsigned char)(mutation.value >> (8 * i));
-    WriteBytes(path, corrupt);
-    ExpectFalse("reject mutated cache header", InvokeTryLoad(loaded, kCacheBookPath));
-    ExpectTrue("invalid header cannot expose partial pages", loaded->GetPageCount() == 0);
-    loaded->Close();
-  }
-  const size_t lengths[] = {4, 32, valid.size() - 1};
-  for (size_t length : lengths) {
-    WriteBytes(path, std::vector<unsigned char>(valid.begin(), valid.begin() + length));
-    ExpectFalse("reject truncated actual cache", InvokeTryLoad(loaded, kCacheBookPath));
-    ExpectTrue("truncated body clears partially decoded pages", loaded->GetPageCount() == 0);
-    ExpectTrue("truncated body clears partially decoded chapters", loaded->GetChapters().empty());
-    ExpectTrue("truncated body clears link registry", loaded->GetInlineLinkHrefCount() == 0);
-    loaded->Close();
-  }
-  WriteBytes(path, valid);
-  ExpectTrue("restored original cache loads after negative controls", InvokeTryLoad(loaded, kCacheBookPath));
-  ExpectTrue("restored title survives", std::string(loaded->GetTitle()) == "Cache validation");
-  source->Close();
-  loaded->Close();
-  delete source;
-  delete loaded;
-  epub_page_cache::SetCacheDirForTest(nullptr);
-  ExpectTrue("remove cache artifact", remove(path.c_str()) == 0);
-  ExpectTrue("remove cache directory", rmdir(cache_dir) == 0);
-}
-
-// A damaged cache of an older version is replaced, not left to fail again.
-void TestCorruptOldCacheIsReplaced() {
-  char dir[] = "/tmp/3dslibris-cache-replace-XXXXXX";
-  ExpectTrue("replace directory", mkdtemp(dir) != nullptr);
-  epub_page_cache::SetCacheDirForTest(dir);
-  epub_relayout_memo::Clear();
-  TestCtx ctx;
-  Book book(ctx.ctx);
-  book.format = FORMAT_EPUB;
-  book.SetFolderName(TEST_FIXTURES_DIR "/books");
-  book.SetFileName("basic.epub");
-  const std::string source = TEST_FIXTURES_DIR "/books/basic.epub";
-  epub_parser::Preparation prep;
-  ExpectTrue("replace: first open begins", prep.Begin(&book, source));
-  while (prep.Step() == epub_parser::Preparation::Pending) {
-  }
-  const int pages = book.GetPageCount();
-  const std::string file = CacheFilePath(dir);
-  // Old versions used the same file name.
-  ExpectTrue("replace: write v29 cache",
-             legacy_cache::WriteEpubV29(book, file));
-  std::vector<unsigned char> damaged = ReadBytes(file);
-  damaged.resize(damaged.size() - 1);
-  WriteBytes(file, damaged);
-  book.Close();
-  epub_relayout_memo::Clear();
-  ExpectTrue("replace: reopen begins", prep.Begin(&book, source));
-  while (prep.Step() == epub_parser::Preparation::Pending) {
-  }
-  ExpectTrue("replace: damaged old cache parses again",
-             prep.GetResult() == epub_parser::Preparation::Complete &&
-                 book.GetPageCount() == pages);
-  ExpectTrue("replace: a current cache takes its place",
-             ReadBytes(file)[4] != 29);
-  book.Close();
-  epub_relayout_memo::Clear();
-  epub_page_cache::SetCacheDirForTest(nullptr);
-  RemoveDirectory(dir);
 }
 
 void TestNavSpineOrderAndAnchors() {
@@ -1585,9 +1360,6 @@ int main() {
   TestBandPlateAfterShortDocumentTakesFreeScreen();
   TestTocChapterStartsOnNewPage();
   TestLeadingBlankLineDoesNotPushPlate();
-  TestEpubPageCacheRoundtrip();
-  TestEpubPageCacheHeaderValidation();
-  TestCorruptOldCacheIsReplaced();
   TestEmptyLastDocumentKeepsCacheUsable();
 
   fprintf(stderr, "Results: %d/%d passed, %d failed\n", g_pass, g_pass + g_fail,

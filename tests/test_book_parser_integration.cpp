@@ -29,7 +29,6 @@
 #include "formats/mobi/mobi_parser.h"
 #include "formats/common/page_cache_utils.h"
 #include "formats/epub/epub_page_cache.h"
-#include "legacy_page_cache_writers.h"
 #include "formats/epub/epub_toc_title_match_utils.h"
 #include <unistd.h>
 #include "minizip/unzip.h"
@@ -4917,52 +4916,6 @@ static void TestSharedReflowPreparation() {
     }
 
     book.Close();
-    if(std::string(name)=="images.mobi") {
-      // Produce a real v28 file through the legacy writer, then migrate it.
-      Book legacy(ctx);legacy.SetFolderName(folder);legacy.SetFileName(name);
-      test::ExpectEq("full diagnostic reader opens before v28 fixture",book_parser::Open(&legacy),0);
-      const auto deps=BuildBookParseDeps(&legacy);const auto &l=deps.layout;
-      const auto params=page_cache_utils::BuildLayoutParams(source.c_str(),
-          l.pixel_size,l.linespacing,deps.paragraph_spacing,deps.paragraph_indent,
-          deps.orientation,l.margin_left,l.margin_right,l.margin_top,l.margin_bottom,
-          l.regular_font_path.c_str());
-      test::ExpectTrue("write v28 fixture",legacy_cache::WriteMobiV28(legacy,
-          mobi_page_cache::CachePath(&legacy,source.c_str(),params)));
-      legacy.Close();
-      const std::string file=CacheFiles(directory)[0];
-      const std::string v28=ReadFileBytes(file);
-      test::ExpectEq("legacy fixture really is v28",(unsigned char)v28[4],28);
-      // An unavailable temporary must retain the old valid cache and prepared pages.
-      const std::string blocked=file+".tmp";
-      mkdir(blocked.c_str(),0700);WriteFileBytes(blocked+"/keep","owned by fixture");
-      // Migration must read the valid legacy layout without reparsing MOBI.
-      const std::string migration_source=ReadFileBytes(source);
-      struct stat migration_info;stat(source.c_str(),&migration_info);
-      const utimbuf migration_times={migration_info.st_atime,migration_info.st_mtime};
-      WriteFileBytes(source,std::string(migration_source.size(),'\0'));
-      utime(source.c_str(),&migration_times);
-      test::ExpectTrue("start migration with unwritable temporary",prep.Begin(&book,source,512*1024));
-      while(prep.Step()==ReflowPreparation::Pending) {}
-      test::ExpectTrue("persistence failure still allows reading",prep.GetResult()==ReflowPreparation::Complete && prep.PersistenceFailed() && book.GetPageCount()==expected.size());
-      test::ExpectTrue("failed migration keeps original v28",ReadFileBytes(file)==v28);
-      prep.Cancel();
-      test::ExpectEq("cancelled preparation releases pages",book.GetPageCount(),0);
-      remove((blocked+"/keep").c_str());rmdir(blocked.c_str());
-      WriteFileBytes(source,migration_source);utime(source.c_str(),&migration_times);
-      test::ExpectTrue("restart v28 migration",prep.Begin(&book,source,512*1024));
-      while(prep.Step()==ReflowPreparation::Pending) {}
-      test::ExpectTrue("v28 becomes resident v31",prep.GetResult()==ReflowPreparation::Complete && !prep.PersistenceFailed() && book.HasReflowPageCache());
-      test::ExpectEq("published cache has the current version",(int)(unsigned char)ReadFileBytes(file)[4],(int)reflow_block_cache::Version(reflow_block_cache::Mobi));
-      book.Close();
-      // A damaged v28 file must not leave its partial pages behind.
-      prep.Cancel();
-      WriteFileBytes(file,v28.substr(0,v28.size()-1));
-      test::ExpectTrue("begin with a damaged v28 cache",prep.Begin(&book,source,512*1024));
-      while(prep.Step()==ReflowPreparation::Pending) {}
-      test::ExpectTrue("damaged v28 cache is parsed again",prep.GetResult()==ReflowPreparation::Complete && book.GetPageCount()==expected.size());
-      test::ExpectEq("a current cache replaces the damaged one",(int)(unsigned char)ReadFileBytes(file)[4],(int)reflow_block_cache::Version(reflow_block_cache::Mobi));
-      book.Close();
-    }
     // Cancel a fresh layout after it has produced pages; the original cache survives.
     std::map<std::string,std::string> previous;
     for(const auto &f:CacheFiles(directory)) previous[f]=ReadFileBytes(f);
@@ -5962,11 +5915,83 @@ void TestOpeningKeepsLibraryMetadata() {
   test::ExpectEq("working directory restored", chdir(previous), 0);
 }
 
+// EPUB v29 and MOBI v28: a header, one page reading "OLD", no search events.
+// Releases up to 4.1.3 could read these but never wrote them, and their pages
+// lack what later layouts carry, so a file like this is parsed again.
+void TestOldPageCacheIsRefused() {
+  const char *root = getenv("TEST_CBZ_READING_DIR");
+  const std::string directory = std::string(root) + "/old-page-cache";
+  mkdir(directory.c_str(), 0777);
+  epub_page_cache::SetCacheDirForTest(directory.c_str());
+  mobi_page_cache::SetCacheDirForTest(directory.c_str());
+  const std::string books = TEST_FIXTURES_DIR "/books";
+  const struct {
+    std::string folder, name;
+    u32 magic;
+    u16 version;
+  } cases[] = {
+      {books, "basic.epub", 0x45504347U, 29},
+      {getenv("TEST_MOBI_READING_DIR"), "palmdoc.mobi", 0x4d504347U, 28},
+  };
+  for (const auto &c : cases) {
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    book.SetFolderName(c.folder.c_str());
+    book.SetFileName(c.name.c_str());
+    book.format = app_flow_utils::DetectBookFormat(c.name.c_str());
+    ReflowPreparation prep;
+    auto open = [&]() {
+      test::ExpectTrue((c.name + ": begins").c_str(),
+                       prep.Begin(&book, c.folder + "/" + c.name, 0));
+      while (prep.Step() == ReflowPreparation::Pending) {}
+      test::ExpectTrue((c.name + ": opens").c_str(),
+                       prep.GetResult() == ReflowPreparation::Complete);
+    };
+    open();
+    const int pages = book.GetPageCount();
+    const auto expected = CapturePageData(&book);
+    const std::vector<std::string> files = CacheFiles(directory);
+    test::ExpectEq((c.name + ": one cache file").c_str(), (int)files.size(), 1);
+    const std::string current = ReadFileBytes(files[0]);
+    book.Close();
+
+    std::string old;
+    auto put = [&old](u32 value, size_t size) {
+      old.append(reinterpret_cast<const char *>(&value), size);
+    };
+    put(c.magic, 4);
+    put(c.version, 2);
+    put(0, 2);  // title length
+    put(1, 4);  // pages
+    old.append(32 - old.size(), 0); // no chapters, pictures or links
+    put(3, 2);
+    for (const char letter : {'O', 'L', 'D'})
+      put(letter, 4);
+    put(0, 2);  // search events
+    WriteFileBytes(files[0], old);
+
+    open();
+    test::ExpectEq((c.name + ": parsed again").c_str(), book.GetPageCount(), pages);
+    test::ExpectTrue((c.name + ": no old page").c_str(),
+                     CapturePageData(&book) == expected);
+    test::ExpectTrue((c.name + ": current cache written").c_str(),
+                     ReadFileBytes(files[0]).substr(0, 6) == current.substr(0, 6));
+    book.Close();
+    remove(files[0].c_str());
+    remove((files[0] + ".bak").c_str());
+  }
+  epub_page_cache::SetCacheDirForTest(nullptr);
+  mobi_page_cache::SetCacheDirForTest(nullptr);
+}
+
 #include "format_list_cases.h"
 
 int main(int argc, char **argv) {
   if(argc==2) {
-    if(std::string(argv[1])=="mobi-lookahead") TestMobiLookaheadEnd();
+    if(std::string(argv[1])=="old-page-cache") TestOldPageCacheIsRefused();
+    else if(std::string(argv[1])=="mobi-lookahead") TestMobiLookaheadEnd();
     else if(std::string(argv[1])=="reflow-preparation") TestSharedReflowPreparation();
     else if(std::string(argv[1])=="format-lists") TestFormatListsAgree();
     else if(std::string(argv[1])=="inline-zip") TestInlineZipLifetime();
@@ -6129,6 +6154,7 @@ int main(int argc, char **argv) {
   TestApplyEmbeddedTitleFromMetadata();
   TestUnknownEncodingWithMalformedBytes();
   TestNullAndEmptyInputHandling();
+  TestOldPageCacheIsRefused();
   TestFormatListsAgree();
   return 0;
 }

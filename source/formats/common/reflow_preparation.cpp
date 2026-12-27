@@ -63,7 +63,6 @@ struct ReflowPreparation::State {
   std::unique_ptr<fb2_parser::Preparation> fb2;
   // DOCX has no page cache: the parse itself is the whole preparation.
   std::unique_ptr<docx_loader::Preparation> docx;
-  std::unique_ptr<mobi_page_cache::LegacyLoader> legacy;
   std::unique_ptr<reflow_block_cache::Reader> reader;
   reflow_block_cache::Writer writer;
   reflow_block_cache::Format format = reflow_block_cache::Epub;
@@ -76,7 +75,6 @@ struct ReflowPreparation::State {
        persistence_failed = false, writing = false, parsed = false;
   enum Phase {
     Cache,
-    Legacy,
     Parse,
     Append,
     Commit,
@@ -423,36 +421,14 @@ bool ReflowPreparation::Begin(Book *book, const std::string &source,
   const size_t slash = s.path.find_last_of('/');
   if (slash != std::string::npos)
     mkdir(s.path.substr(0, slash).c_str(), 0777);
-  bool legacy = false;
-  if (s.format == reflow_block_cache::Mobi) {
-    FILE *fp = fopen(s.path.c_str(), "rb");
-    if (fp) {
-      u32 magic = 0;
-      u16 version = 0;
-      fread(&magic, 1, 4, fp);
-      fread(&version, 1, 2, fp);
-      fclose(fp);
-      legacy = magic == 0x4d504347U && version == 28;
-    }
+  s.reader.reset(new (std::nothrow) reflow_block_cache::Reader);
+  if (!s.reader) {
+    s.result = NoMemory;
+    return false;
   }
-  if (legacy) {
-    s.legacy.reset(new (std::nothrow) mobi_page_cache::LegacyLoader);
-    if (!s.legacy) {
-      s.result = NoMemory;
-      return false;
-    }
-    s.legacy->Begin(book, s.path);
-    s.phase = State::Legacy;
-  } else {
-    s.reader.reset(new (std::nothrow) reflow_block_cache::Reader);
-    if (!s.reader) {
-      s.result = NoMemory;
-      return false;
-    }
-    const auto r = s.reader->Begin(book, s.path, budget, false, s.format);
-    if (r == reflow_block_cache::NoMemory)
-      s.result = NoMemory;
-  }
+  const auto r = s.reader->Begin(book, s.path, budget, false, s.format);
+  if (r == reflow_block_cache::NoMemory)
+    s.result = NoMemory;
   return true;
 }
 void ReflowPreparation::SignalPause() {
@@ -507,32 +483,17 @@ ReflowPreparation::Result ReflowPreparation::Step() {
   }
   if (s.result != Pending)
     return s.result;
-  if (s.phase == State::Cache || s.phase == State::Legacy) {
-    const auto r =
-        s.phase == State::Legacy ? s.legacy->Step() : s.reader->Step();
+  if (s.phase == State::Cache) {
+    const auto r = s.reader->Step();
     if (r == reflow_block_cache::Pending)
       return Pending;
     if (r == reflow_block_cache::Complete) {
-      if (s.phase == State::Legacy) {
-        s.legacy.reset();
-        s.parsed = true;
-        s.BeginWriter();
-        if (s.writing && s.writer.AppendDocument(0, s.book->GetPageCount())) {
-          s.written = s.scanned = s.book->GetPageCount();
-          s.phase = State::Append;
-        } else {
-          s.WriterFailed();
-          return s.Finish();
-        }
-      } else {
-        if (!s.book->AdoptPreparedReflowPageCache(s.reader.get()))
-          return s.result = Failed;
-        s.reader.release();
-        s.book->MarkMobiRenderSettingsApplied(s.book->GetMobiLineWrapFix());
-        return s.Finish();
-      }
+      if (!s.book->AdoptPreparedReflowPageCache(s.reader.get()))
+        return s.result = Failed;
+      s.reader.release();
+      s.book->MarkMobiRenderSettingsApplied(s.book->GetMobiLineWrapFix());
+      return s.Finish();
     } else {
-      s.legacy.reset();
       s.reader.reset();
       const unsigned session = s.book->GetOpenSessionId();
       s.book->Close();
@@ -718,7 +679,6 @@ void ReflowPreparation::Cancel() {
   }
   s.writer.Abort();
   s.reader.reset();
-  s.legacy.reset();
   s.ReleaseParser();
   s.ReleaseBallast();
   s.book->Close();
@@ -773,7 +733,6 @@ const char *ReflowPreparation::Label() const {
     return "cache unavailable; A: read / B: back";
   switch (s.phase) {
   case State::Cache:
-  case State::Legacy:
     return "loading cache... B: cancel";
   case State::Parse:
   case State::Append:

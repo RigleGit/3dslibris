@@ -49,33 +49,4 @@ std::string BuildPageCachePath(const std::string &cache_dir,
                                const std::string &book_path,
                                const PageCacheLayoutParams &params);
 
-bool ReadRawString(FILE *fp, size_t length, std::string *out);
-
-bool ReadLengthPrefixedString16(FILE *fp, uint16_t max_bytes, bool allow_empty,
-                                std::string *out);
-
-// Reading from a pre-fetched memory buffer avoids the per-record stdio overhead
-// that dominates cache-hit time on large EPUBs (~1.3ms per page via fread()).
-struct BufReader {
-  const uint8_t *cur;
-  const uint8_t *end;
-
-  BufReader(const uint8_t *data, size_t size)
-      : cur(data), end(data + size) {}
-
-  bool Remaining(size_t n) const {
-    return (size_t)(end - cur) >= n;
-  }
-  bool ReadRaw(void *dst, size_t n) {
-    if (!Remaining(n))
-      return false;
-    if (n)
-      memcpy(dst, cur, n);
-    cur += n;
-    return true;
-  }
-};
-
-bool ReadRawString(BufReader *r, size_t length, std::string *out);
-
 } // namespace page_cache_utils

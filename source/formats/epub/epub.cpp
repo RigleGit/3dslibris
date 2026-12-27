@@ -647,13 +647,12 @@ struct Preparation::State {
     Finished
   } phase;
   Result result;
-  bool cached, metadata, legacy, persistence_failed, writer_open, migration;
+  bool cached, metadata, persistence_failed, writer_open;
   // Hyphenation is on but the language is still unknown, so the cache key
   // cannot be final until the package supplies it.
   bool key_pending = false;
   unsigned before;
-  std::vector<unsigned> ranges;
-  size_t range, residency_budget;
+  size_t residency_budget;
   bool resident;
   // First open with residency: page buffers already serialized to the cache
   // were released, so the book can only be read back from that cache.
@@ -670,9 +669,8 @@ struct Preparation::State {
 #endif
   State()
       : book(NULL), data(), zip(NULL), phase(Cache), result(Pending),
-        cached(false), metadata(false), legacy(false),
-        persistence_failed(false), writer_open(false), migration(false),
-        before(0), range(0), residency_budget(0), resident(false),
+        cached(false), metadata(false), persistence_failed(false),
+        writer_open(false), before(0), residency_budget(0), resident(false),
         released(false), reopened(false), unreleased_from(0), written_bytes(0),
         started(osGetTime()), parse_ms(0), cache_ms(0), memo_reused(false) {}
   ~State() {
@@ -691,7 +689,7 @@ struct Preparation::State {
   // only once the written text exceeds twice the residency window are pages
   // released, and from then on after every document.
   void ReleaseWritten(unsigned first, unsigned end) {
-    if (!residency_budget || migration)
+    if (!residency_budget)
       return;
     for (unsigned i = first; i < end && i < book->GetPageCount(); ++i) {
       Page *page = book->GetPage((int)i);
@@ -735,7 +733,6 @@ struct Preparation::State {
       return result = IoError;
     resident = true;
     reopened = true;
-    legacy = false;
     cached = false;
     phase = Cache;
     return result = Pending;
@@ -813,23 +810,6 @@ struct Preparation::State {
     }
     return writer_open;
   }
-  void Migration() {
-    migration = true;
-    ranges.push_back(0);
-    for (const auto &v : book->GetChapterDocStartPages())
-      if (v.second < book->GetPageCount())
-        ranges.push_back(v.second);
-    ranges.push_back(book->GetPageCount());
-    std::sort(ranges.begin(), ranges.end());
-    ranges.erase(std::unique(ranges.begin(), ranges.end()), ranges.end());
-    if (StartWriter() && ranges.size() > 1) {
-      writer.AppendDocument(ranges[0], ranges[1]);
-      phase = WriteDocument;
-    } else {
-      phase = Finished;
-      result = Complete;
-    }
-  }
 };
 Preparation::Preparation() : state_(NULL) {}
 Preparation::~Preparation() {
@@ -887,7 +867,6 @@ bool Preparation::Begin(Book *book, const std::string &source,
     u16 version = 0;
     fread(&magic, 1, 4, fp);
     fread(&version, 1, 2, fp);
-    s.legacy = magic == 0x45504347U && version == 29;
     indexed = magic == 0x45504347U &&
               version == reflow_block_cache::Version(reflow_block_cache::Epub);
     fclose(fp);
@@ -943,16 +922,14 @@ unsigned Preparation::Progress() const {
     return 0;
   if (state_->phase == State::Cache)
     return state_->resident ? 0 : state_->loader.Progress();
-  return state_->migration ? state_->writer.Progress()
-                           : (unsigned)state_->spine.next;
+  return (unsigned)state_->spine.next;
 }
 unsigned Preparation::Total() const {
   if (!state_)
     return 0;
   if (state_->phase == State::Cache)
     return state_->resident ? 0 : state_->loader.Total();
-  return state_->migration ? state_->book->GetPageCount()
-                           : (unsigned)state_->hrefs.size();
+  return (unsigned)state_->hrefs.size();
 }
 void Preparation::Cancel() {
   if (!state_)
@@ -1025,12 +1002,8 @@ Preparation::Result Preparation::Step() {
       remove(s.path.c_str());
     s.cached = r == epub_page_cache::LoadSession::Complete;
     if (s.cached && s.metadata && !s.book->GetChapters().empty()) {
-      if (s.legacy)
-        s.Migration();
-      else {
-        s.phase = State::Finished;
-        s.result = Complete;
-      }
+      s.phase = State::Finished;
+      s.result = Complete;
     } else
       s.phase = State::Package;
   } else if (s.phase == State::Package) {
@@ -1065,12 +1038,8 @@ Preparation::Result Preparation::Step() {
         ResolveEpubTocFromPackageData(s.zip, s.book, s.data, s.folder,
                                       s.page_starts, s.deps.reporter);
       }
-      if (s.legacy)
-        s.Migration();
-      else {
-        s.phase = State::Finished;
-        s.result = Complete;
-      }
+      s.phase = State::Finished;
+      s.result = Complete;
     } else {
       s.hrefs = BuildEpubSpineDocumentList(s.data);
       if (s.identity.Valid())
@@ -1118,18 +1087,7 @@ Preparation::Result Preparation::Step() {
       s.persistence_failed = true;
       if (s.released)
         return s.result = IoError;
-      if (s.migration) {
-        s.phase = State::Finished;
-        s.result = Complete;
-      } else
-        s.phase = s.spine.done ? State::Toc : State::Spine;
-    } else if (s.migration) {
-      if (++s.range + 1 < s.ranges.size())
-        s.writer.AppendDocument(s.ranges[s.range], s.ranges[s.range + 1]);
-      else {
-        s.writer.Finish();
-        s.phase = State::Commit;
-      }
+      s.phase = s.spine.done ? State::Toc : State::Spine;
     } else {
       s.ReleaseWritten(s.before, s.book->GetPageCount());
       s.phase = s.spine.done ? State::Toc : State::Spine;
@@ -1206,7 +1164,6 @@ Preparation::Result Preparation::Step() {
       s.validator.release();
       s.resident = true;
       s.metadata = true;
-      s.legacy = false;
       s.phase = State::Cache;
     } else {
       s.validator.reset();

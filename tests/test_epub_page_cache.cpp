@@ -6,7 +6,6 @@
 #include "formats/epub/epub_page_cache.h"
 #include "formats/common/reflow_block_cache.h"
 #include "file_write_failure_utils.h"
-#include "legacy_page_cache_writers.h"
 #include "shared/status_reporter.h"
 
 #include <cstdio>
@@ -59,11 +58,6 @@ extern "C" int ObserveUncompress(Bytef *out, uLongf *size, const Bytef *in,
   return uncompress(out, size, in, n);
 }
 
-#ifdef DSLIBRIS_TEST_CLOCK
-long long dslibris_test_clock = 0;
-long long dslibris_test_clock_step = 1;
-#endif
-
 namespace {
 
 int failures = 0;
@@ -82,13 +76,6 @@ void Check(bool ok, const char *label) {
     ++failures;
   }
 }
-
-// The file header is part of the persistent format, not a production seam.
-struct CacheHeader {
-  u32 magic;
-  u16 version, title_len;
-  u32 pages, chapters, docs, anchors, images, links;
-};
 
 struct Fixture {
   BookContext ctx;
@@ -140,54 +127,7 @@ struct Fixture {
                                             10, 36, NULL));
   }
 
-  // The v29 file that older versions wrote for this book.
-  void Save() {
-    Require(legacy_cache::WriteEpubV29(source, Path()), "v29 cache written");
-  }
-
-  epub_page_cache::LoadSession::Result LoadResult(Book *book) {
-    epub_page_cache::LoadSession session;
-    auto result = session.Begin(book, Path());
-    while (result == epub_page_cache::LoadSession::Pending)
-      result = session.Step();
-    return result;
-  }
-
-  bool Load(Book *book) {
-    return LoadResult(book) == epub_page_cache::LoadSession::Complete;
-  }
-
-  CacheHeader ReadHeader() {
-    CacheHeader header;
-    FILE *fp = fopen(CacheFile().c_str(), "rb");
-    Require(fp != NULL, "open saved cache");
-    Require(fread(&header, 1, sizeof(header), fp) == sizeof(header), "read header");
-    fclose(fp);
-    return header;
-  }
-
-  void PatchPageIndex(long offset, u16 value) {
-    FILE *fp = fopen(CacheFile().c_str(), "r+b");
-    Require(fp != NULL, "open cache for mutation");
-    Require(fseek(fp, offset, SEEK_SET) == 0, "seek mutation");
-    Require(fwrite(&value, 1, sizeof(value), fp) == sizeof(value), "write mutation");
-    fclose(fp);
-  }
 };
-
-void CheckRejected(Fixture &fixture, const char *label) {
-  Book loaded(fixture.ctx);
-  loaded.SetOpenSessionId(317);
-  // Corrupt is what makes the preparation delete the file and rebuild it.
-  Check(fixture.LoadResult(&loaded) == epub_page_cache::LoadSession::Corrupt,
-        label);
-  Check(loaded.GetOpenSessionId() == 317,
-        "failed cache load preserves opening session");
-  Check(loaded.GetPageCount() == 0, "rejection clears partially loaded pages");
-  Check(loaded.GetChapterDocStartPages().empty() &&
-            loaded.GetChapterAnchorPages().empty(),
-        "rejection clears partially loaded navigation");
-}
 
 bool SaveBlocks(Book &book, const std::string &path) {
   reflow_block_cache::Writer writer;
@@ -212,17 +152,10 @@ bool LoadBlocks(Book &book, const std::string &path) {
   return reader.GetResult() == reflow_block_cache::Complete;
 }
 
-void TestPreviousLayoutCacheIsRejected() {
+void TestLayoutCacheIdentity() {
   Fixture fixture;
-  fixture.AddPages(1);
-  fixture.Save();
-  Check(fixture.CacheFile() == fixture.directory + "/df226dcf559087c9.epc",
+  Check(fixture.Path() == fixture.directory + "/df226dcf559087c9.epc",
         "EPUB layout cache identity (includes paragraph composition vB)");
-  for (u16 version : {21,22,23}) {
-    fixture.Save();
-    fixture.PatchPageIndex(sizeof(u32), version);
-    CheckRejected(fixture, "layouts measured before the font fix are rebuilt");
-  }
 }
 
 void TestBufferedWriteFailureRemovesCache() {
@@ -238,32 +171,6 @@ void TestBufferedWriteFailureRemovesCache() {
   Check(LoadBlocks(loaded, path) && loaded.GetPageCount() == 2,
         "EPUB cache can be saved and reopened after a write failure");
   loaded.Close();
-}
-
-void TestNavigationIndicesAreValidated() {
-  // Both readers own validation separately; exercise the actual size cutoff.
-  for (bool large : {false, true}) {
-    const int count = large ? 4200 : 1;
-    const int length = large ? 1024 : 2;
-    for (int anchor = 0; anchor < 2; ++anchor) {
-      for (u16 invalid : {u16(count), u16(65535)}) {
-        Fixture fixture;
-        fixture.AddPages(count, length);
-        if (anchor)
-          fixture.source.SetChapterAnchorPage("chapter.xhtml#start", 0);
-        else
-          fixture.source.SetChapterDocStartPage("chapter.xhtml", 0);
-        fixture.Save();
-        const CacheHeader header = fixture.ReadHeader();
-        // Page records, then one empty search-events record for every page.
-        const long navigation = sizeof(header) + header.title_len +
-            count * (2 * sizeof(u16) + length * sizeof(u32));
-        fixture.PatchPageIndex(navigation, invalid);
-        CheckRejected(fixture, anchor ? "out-of-range anchor rejects cache"
-                                      : "out-of-range document start rejects cache");
-      }
-    }
-  }
 }
 
 void TestSaveOmitsUnresolvedNavigation() {
@@ -291,24 +198,6 @@ void TestSaveOmitsUnresolvedNavigation() {
             !loaded.FindChapterAnchorPage("bad.xhtml#end", &page),
         "unresolved navigation is omitted instead of invalidating every reopen");
   loaded.Close();
-}
-
-void TestLargeCachePreservesEarlierReadFailure(bool search_record) {
-  Fixture fixture;
-  fixture.AddPages(4200, 1024);
-  fixture.Save();
-  struct stat st;
-  Require(stat(fixture.CacheFile().c_str(), &st) == 0 &&
-              st.st_size > 16 * 1024 * 1024,
-          "fixture reaches production streaming cutoff");
-  const CacheHeader header = fixture.ReadHeader();
-  const long pages_begin = sizeof(header) + header.title_len;
-  const long offset = search_record
-      ? pages_begin + 4200L * (sizeof(u16) + 1024 * sizeof(u32))
-      : pages_begin;
-  fixture.PatchPageIndex(offset, 65535);
-  CheckRejected(fixture, search_record ? "stream search failure cannot be reset by chapters"
-                                       : "stream page failure cannot be reset by chapters");
 }
 
 void TestBlockWriterCountsMatchSerializedPages() {
@@ -681,15 +570,15 @@ void TestLongBlockIndexStrings() {
   remove(path.c_str());
 }
 
-void TestCooperativeLegacyLoad() {
+void TestCooperativeLoad() {
   Fixture fixture;
   fixture.AddPages(60, 1024);
-  fixture.Save();
+  const std::string path = fixture.directory + "/steps.epc";
+  Require(SaveBlocks(fixture.source, path), "save cache to reload");
   Book loaded(fixture.ctx);
   epub_page_cache::LoadSession reader;
-  Check(reader.Begin(&loaded, fixture.CacheFile()) ==
-            epub_page_cache::LoadSession::Pending,
-        "legacy load opens without decoding all pages");
+  Check(reader.Begin(&loaded, path) == epub_page_cache::LoadSession::Pending,
+        "load opens without decoding all pages");
   Check(loaded.GetPageCount() == 0,
         "begin never exposes partial page collection");
   unsigned steps = 0;
@@ -697,60 +586,18 @@ void TestCooperativeLegacyLoad() {
     ++steps;
   Check(reader.GetResult() == epub_page_cache::LoadSession::Complete &&
             steps > 1 && loaded.GetPageCount() == 60,
-        "bounded buffered load restores complete book");
+        "bounded load restores complete book");
   loaded.Close();
-  reader.Begin(&loaded, fixture.CacheFile());
+  reader.Begin(&loaded, path);
   reader.Step();
   reader.Cancel();
   Check(reader.GetResult() == epub_page_cache::LoadSession::Cancelled &&
             loaded.GetPageCount() == 0,
         "cancelling clears partial pages");
-  Check(access(fixture.CacheFile().c_str(), R_OK) == 0,
+  Check(access(path.c_str(), R_OK) == 0,
         "cancellation preserves valid input file");
+  remove(path.c_str());
 }
-
-#if defined(DSLIBRIS_DEBUG) && defined(DSLIBRIS_TEST_CLOCK)
-struct MetricsReporter : IStatusReporter {
-  std::string load;
-  void PrintStatus(const char *message) override {
-    if (strstr(message, "EPUB cache load: hdr=")) load = message;
-  }
-  void PrintStatus(std::string message) override { PrintStatus(message.c_str()); }
-};
-
-unsigned long long Metric(const std::string &message, const char *key) {
-  const size_t start = message.find(key);
-  Check(start != std::string::npos, key);
-  return start == std::string::npos ? 0 :
-      strtoull(message.c_str() + start + strlen(key), NULL, 10);
-}
-
-void TestCacheLoadMetricsStayWithinTotal() {
-  // Exercise both real reader branches with a monotonic platform clock.
-  for (bool large : {false, true}) {
-    Fixture fixture;
-    fixture.AddPages(large ? 4200 : 2, large ? 1024 : 2);
-    fixture.source.AddChapter(1, "Second page", 1);
-    fixture.source.SetChapterDocStartPage("chapter.xhtml", 0);
-    fixture.source.SetChapterAnchorPage("chapter.xhtml#start", 1);
-    fixture.Save();
-    MetricsReporter reporter;
-    BookContext ctx = fixture.ctx;
-    ctx.status_reporter = &reporter;
-    Book loaded(ctx);
-    if (large)
-      dslibris_test_clock_step = 100;
-    Require(fixture.Load(&loaded), "load real cache for metrics");
-    dslibris_test_clock_step = 1;
-    const unsigned long long total = Metric(reporter.load, " total=");
-    Check(total > 0, "load metrics use elapsed platform time");
-    for (const char *key : {" hdr=", " pages=", " chapters=", " doc_starts=",
-                            " anchors=", " images=", " hrefs="})
-      Check(Metric(reporter.load, key) <= total,
-            "each cache load phase fits within total time");
-  }
-}
-#endif
 
 } // namespace
 
@@ -949,13 +796,10 @@ int main(int argc, char **argv) {
   TestHyphenationInvalidates();
   TestTextAlignModeInvalidates();
   const std::string selected = argc > 1 ? argv[1] : "all";
-  if (argc > 2 || (selected != "all" && selected != "maps" &&
-      selected != "maps-load" && selected != "maps-save" &&
-      selected != "load-large-pages" && selected != "load-large-search" &&
-      selected != "block-counts" && selected != "write-failure" &&
-      selected != "metrics")) {
-    fprintf(stderr, "usage: %s [all|maps|maps-load|maps-save|load-large-pages|"
-                    "load-large-search|block-counts|write-failure|metrics]\n", argv[0]);
+  if (argc > 2 || (selected != "all" && selected != "maps-save" &&
+      selected != "block-counts" && selected != "write-failure")) {
+    fprintf(stderr, "usage: %s [all|maps-save|block-counts|write-failure]\n",
+            argv[0]);
     return 2;
   }
   if (selected == "all") {
@@ -964,26 +808,16 @@ int main(int argc, char **argv) {
     TestMobiBlockIdentity();
     TestLongBlockIndexStrings();
     TestBlockCacheRoundtrip();
-    TestCooperativeLegacyLoad();
-    TestPreviousLayoutCacheIsRejected();
+    TestCooperativeLoad();
+    TestLayoutCacheIdentity();
     TestOldBlockLayoutsAreRejected();
   }
   if (selected == "all" || selected == "write-failure")
     TestBufferedWriteFailureRemovesCache();
-  if (selected == "all" || selected == "maps" || selected == "maps-load")
-    TestNavigationIndicesAreValidated();
-  if (selected == "all" || selected == "maps" || selected == "maps-save")
+  if (selected == "all" || selected == "maps-save")
     TestSaveOmitsUnresolvedNavigation();
-  if (selected == "all" || selected == "load-large-pages")
-    TestLargeCachePreservesEarlierReadFailure(false);
-  if (selected == "all" || selected == "load-large-search")
-    TestLargeCachePreservesEarlierReadFailure(true);
   if (selected == "all" || selected == "block-counts")
     TestBlockWriterCountsMatchSerializedPages();
-#if defined(DSLIBRIS_DEBUG) && defined(DSLIBRIS_TEST_CLOCK)
-  if (selected == "all" || selected == "metrics")
-    TestCacheLoadMetricsStayWithinTotal();
-#endif
   printf("EPUB cache owner: %d failures\n", failures);
   return failures ? 1 : 0;
 }

@@ -3,17 +3,10 @@ set -eu
 source "$(dirname "$0")/test_build.sh"
 source "$TEST_ROOT/tests/mupdf_bidi_host.sh"
 
-for mode in release debug; do
-  flags=()
-  if [ "$mode" = debug ]; then
-    flags+=(-DDSLIBRIS_DEBUG -DDSLIBRIS_TEST_CLOCK)
-  fi
-
 "${CXX:-c++}" -std=c++11 \
   ${CXXFLAGS:-} \
   -DDSLIBRIS_HOST_TEST -Dread=ObserveBlockRead -Dwrite=ObserveBlockWrite -Duncompress=ObserveUncompress \
   -include "$TEST_ROOT/tests/host_stdio_first.h" \
-  ${flags[@]+"${flags[@]}"} \
   "-I$TEST_ROOT/tests/stubs" \
   "-I$TEST_ROOT/include" \
   "-I$TEST_ROOT/third_party/utf8proc" \
@@ -57,14 +50,9 @@ for mode in release debug; do
   "${THIRD_PARTY_OBJS[@]}" \
   ${LDFLAGS:-} \
   -lz \
-  -o "$TEST_OUTDIR/test_epub_page_cache_$mode"
+  -o "$TEST_OUTDIR/test_epub_page_cache"
 
-  if [ -n "${DSLIBRIS_COVERAGE_BIN:-}" ]; then
-    export LLVM_PROFILE_FILE="$DSLIBRIS_COVERAGE_BIN/../test_epub_page_cache_$mode-%p-%m.profraw"
-  fi
-  if [ "$mode" = debug ]; then
-    "$TEST_OUTDIR/test_epub_page_cache_$mode" metrics
-  else
-    "$TEST_OUTDIR/test_epub_page_cache_$mode" "$@"
-  fi
-done
+if [ -n "${DSLIBRIS_COVERAGE_BIN:-}" ]; then
+  export LLVM_PROFILE_FILE="$DSLIBRIS_COVERAGE_BIN/../test_epub_page_cache-%p-%m.profraw"
+fi
+"$TEST_OUTDIR/test_epub_page_cache" "$@"

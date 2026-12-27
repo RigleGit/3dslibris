@@ -106,38 +106,6 @@ void TestBuildPathVariantToken() {
   ExpectFalse("variant token should affect path", path1 == path2);
 }
 
-// The strings of an old MOBI cache: a 16-bit length, then the bytes.
-void TestReadLengthPrefixedString() {
-  char tmp_name[] = "/tmp/3dslibris-page-cache-string-XXXXXX";
-  FILE *fp = OpenTempFile(tmp_name);
-
-  const uint16_t length = 13;
-  ExpectTrue("write fixture",
-             fwrite(&length, 1, sizeof(length), fp) == sizeof(length) &&
-                 fwrite("chapter title", 1, length, fp) == length);
-  std::string value;
-  ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
-  ExpectTrue("read bounded string",
-             page_cache_utils::ReadLengthPrefixedString16(fp, 2048, true,
-                                                          &value));
-  ExpectEq("bounded string", value, "chapter title");
-
-  ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
-  ExpectFalse("longer than the limit fails",
-              page_cache_utils::ReadLengthPrefixedString16(fp, 12, true,
-                                                           &value));
-  // Reopen it: glibc may still serve the bytes it buffered before the cut.
-  fclose(fp);
-  ExpectTrue("truncate", truncate(tmp_name, 7) == 0);
-  fp = fopen(tmp_name, "rb");
-  ExpectTrue("reopen", fp != NULL);
-  ExpectFalse("truncated string fails",
-              page_cache_utils::ReadLengthPrefixedString16(fp, 2048, true,
-                                                           &value));
-  fclose(fp);
-  std::remove(tmp_name);
-}
-
 void TestBuildPathDifferentBookPaths() {
   page_cache_utils::PageCacheLayoutParams params = SampleParams();
   const std::string p1 = page_cache_utils::BuildPageCachePath(
@@ -153,7 +121,6 @@ int main() {
   TestBuildPathStable();
   TestEffectiveLayoutKeepsExistingCacheKey();
   TestBuildPathVariantToken();
-  TestReadLengthPrefixedString();
   TestBuildPathDifferentBookPaths();
   return 0;
 }
