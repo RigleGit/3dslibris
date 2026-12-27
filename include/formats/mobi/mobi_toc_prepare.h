@@ -1,7 +1,7 @@
 /*
     3dslibris - mobi_toc_prepare.h
 
-    Wrapper helpers for MOBI structured TOC prepare/deferred load.
+    Wrapper helpers for MOBI structured TOC prepare.
 */
 
 #pragma once
@@ -39,15 +39,5 @@ bool Prepare(const std::string &raw, const std::vector<u32> &offsets,
              bool *structured_from_filepos, IStatusReporter *reporter,
              const mobi_structured_toc_parser::PositionResolver
                  *kf8_resolver = NULL);
-
-bool LoadDeferred(
-    const std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>
-        &cached_toc,
-    bool have_cached_toc, const std::string &markup_utf8, u32 text_len,
-    const std::string &source_path,
-    const StructuredCallbacks &structured_callbacks,
-    const InlineTitleCallbacks &inline_title_callbacks,
-    std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> *out,
-    bool *structured_from_filepos, IStatusReporter *reporter);
 
 } // namespace mobi_toc_prepare

@@ -1,7 +1,7 @@
 /*
     3dslibris - mobi_toc_resolver.h
 
-    MOBI TOC resolver helpers (inline filepos fallback + deferred loading).
+    MOBI TOC resolver helpers (inline filepos fallback).
 */
 
 #pragma once
@@ -27,7 +27,6 @@ struct InlineTitleCallbacks {
 struct PrepareCallbacks {
   mobi_structured_toc_parser::ParseCallbacks structured;
   InlineTitleCallbacks inline_title;
-  std::string (*decode_bytes_to_utf8)(const std::string &in, u32 encoding);
 };
 
 bool ParseInlineFileposToc(const std::string &markup_utf8, u32 text_len,
@@ -42,13 +41,6 @@ bool PrepareStructuredToc(
     std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> *out,
     bool *structured_from_filepos, IStatusReporter *reporter,
     const mobi_structured_toc_parser::PositionResolver *kf8_resolver = NULL);
-
-bool LoadDeferredStructuredToc(
-    const std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> *cached_toc,
-    bool have_cached_toc, const std::string &markup_utf8, u32 text_len_for_pos,
-    const std::string &source_path, const PrepareCallbacks &callbacks,
-    std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> *out,
-    bool *structured_from_filepos, IStatusReporter *reporter);
 
 } // namespace mobi_toc_resolver
 

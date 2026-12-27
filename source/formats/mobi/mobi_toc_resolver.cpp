@@ -1,7 +1,7 @@
 /*
     3dslibris - mobi_toc_resolver.cpp
 
-    MOBI TOC resolver helpers (inline filepos fallback + deferred loading).
+    MOBI TOC resolver helpers (inline filepos fallback).
 */
 
 #include "formats/mobi/mobi_toc_resolver.h"
@@ -14,16 +14,12 @@
 
 #include "shared/debug_log.h"
 #include "formats/common/html_entity_utils.h"
-#include "formats/common/file_read_utils.h"
-#include "formats/mobi/mobi_record_decode.h"
-#include "formats/mobi/mobi_record_scan.h"
 #include "shared/status_reporter.h"
 
 namespace {
 
 static const u32 kMobiNullIndex = mobi_structured_toc_parser::kMobiNullIndex;
 typedef mobi_structured_toc_parser::MobiStructuredTocEntry MobiStructuredTocEntry;
-static const size_t kMobiMaxBytes = 64 * 1024 * 1024;
 
 bool DecodeHtmlEntity(const std::string &entity, std::string *out) {
   return html_entity_utils::DecodeHtmlEntityUtf8(entity, out);
@@ -498,99 +494,6 @@ bool PrepareStructuredToc(const std::string &raw, const std::vector<u32> &offset
     return true;
   }
 
-  return false;
-}
-
-bool LoadDeferredStructuredToc(
-    const std::vector<MobiStructuredTocEntry> *cached_toc, bool have_cached_toc,
-    const std::string &markup_utf8, u32 text_len_for_pos,
-    const std::string &source_path, const PrepareCallbacks &callbacks,
-    std::vector<MobiStructuredTocEntry> *out, bool *structured_from_filepos,
-    IStatusReporter *reporter) {
-  if (!out)
-    return false;
-  if (structured_from_filepos)
-    *structured_from_filepos = false;
-
-  if (cached_toc && have_cached_toc) {
-    *out = *cached_toc;
-    if (reporter) {
-      DBG_LOGF(reporter, "MOBI: deferred structured TOC reuse entries=%u",
-               (unsigned)out->size());
-    }
-    return true;
-  }
-
-  out->clear();
-
-  if (!markup_utf8.empty() &&
-      ParseInlineFileposToc(markup_utf8, text_len_for_pos, callbacks.inline_title,
-                            out, reporter)) {
-    if (structured_from_filepos)
-      *structured_from_filepos = true;
-    return true;
-  }
-
-  if (source_path.empty() || !callbacks.decode_bytes_to_utf8)
-    return false;
-
-  std::string raw;
-  if (!file_read_utils::ReadPathToStringLimited(source_path.c_str(), &raw,
-                                                kMobiMaxBytes))
-    return false;
-
-  std::vector<u32> offsets;
-  if (!mobi_record_scan::ParseRecordOffsets(raw, &offsets) || offsets.size() < 3)
-    return false;
-
-  const u8 *data = (const u8 *)raw.data();
-  const u32 rec0_start = offsets[0];
-  const u32 rec0_end = offsets[1];
-  if (rec0_end <= rec0_start || rec0_end - rec0_start < 16)
-    return false;
-  const u8 *rec0 = data + rec0_start;
-  const size_t rec0_len = (size_t)(rec0_end - rec0_start);
-
-  mobi_record_decode::MobiRecord0Header rec0_header;
-  if (!mobi_record_decode::ParseRecord0Header(rec0, rec0_len, &rec0_header))
-    return false;
-  if (rec0_header.compression != 1 && rec0_header.compression != 2 &&
-      rec0_header.compression != 17480)
-    return false;
-
-  u32 max_text_records = (u32)offsets.size() - 2;
-  if (rec0_header.text_rec_count == 0 ||
-      rec0_header.text_rec_count > max_text_records) {
-    rec0_header.text_rec_count = max_text_records;
-  }
-  if (rec0_header.resource_start > 1) {
-    u32 boundary = rec0_header.resource_start - 1;
-    if (boundary > 0 && boundary < rec0_header.text_rec_count)
-      rec0_header.text_rec_count = boundary;
-  }
-
-  if (mobi_structured_toc_parser::ParseStructuredToc(
-          raw, offsets, rec0_header.indx_index, rec0_header.encoding,
-          callbacks.structured, out, reporter)) {
-    return true;
-  }
-
-  std::string merged;
-  if (!mobi_record_decode::BuildMergedText(raw, offsets, rec0_header, &merged))
-    return false;
-
-  std::string utf8 =
-      callbacks.decode_bytes_to_utf8(merged, rec0_header.encoding);
-  if (ParseInlineFileposToc(
-          utf8,
-          (rec0_header.text_len > 0) ? rec0_header.text_len : (u32)merged.size(),
-          callbacks.inline_title, out, reporter)) {
-    if (structured_from_filepos)
-      *structured_from_filepos = true;
-    return true;
-  }
-
-  out->clear();
   return false;
 }
 

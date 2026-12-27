@@ -169,7 +169,6 @@ mobi_toc_resolver::PrepareCallbacks PrepareCallbacks() {
   cb.structured.normalize_title = &IdentityNormalize;
   cb.structured.reject_title = &NeverRejectTitle;
   cb.inline_title = InlineCallbacks();
-  cb.decode_bytes_to_utf8 = &IdentityDecode;
   return cb;
 }
 
