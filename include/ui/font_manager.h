@@ -118,7 +118,6 @@ private:
   } advance_perf_;
   void LogAdvancePerf();
 #endif
-  FT_Int charmap_index;
   int pixelsize;
   u32 font_revision_ = 0;
   struct {

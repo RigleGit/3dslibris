@@ -90,7 +90,7 @@ static std::string ResolveFontPath(const std::string &fontdir,
 }
 
 FontManager::FontManager(Text *owner)
-    : parent(owner), library(nullptr), error(0), charmap_index(0),
+    : parent(owner), library(nullptr), error(0),
       pixelsize(12), fallback_count_(0) {
   faces.fill(NULL);
   face_load_attempted_.fill(false);
