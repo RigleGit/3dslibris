@@ -359,6 +359,11 @@ static void EmitPreformattedUtf8Segment(
 
   size_t unit_index = 0;
   while (unit_index < pre_run.size()) {
+    // A highlighted line arrives in many pieces and may fill the buffer.
+    if (p->linebegan &&
+        parse_page_buffer_low(p, ReadingWidthForParseScreen(p, ts),
+                              ts->GetAdvance(' ')))
+      fns.advance_page_overflow(p, lineheight);
     // Re-resolve per iteration: a page advance may move to a screen with a
     // different wrap width in landscape.
     const int max_pre_line_width =

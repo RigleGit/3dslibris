@@ -83,6 +83,18 @@ const BufferTail &parse_buffer_tail(const parsedata_t *data) {
   return tail;
 }
 
+bool parse_page_buffer_low(const parsedata_t *data, int line_width,
+                           int space_advance) {
+  // The most characters a line can hold, were they all as narrow as a space.
+  const int chars = line_width / (space_advance > 0 ? space_advance : 1);
+  // A whole line gets two words per such character, about four per letter:
+  // highlighted code changes colour and weight every other letter. What is
+  // left of an open line gets one. The 32 pay for the words around a line:
+  // margins, the newline, the screen break, and a new page's style marks.
+  const int needed = (data->linebegan ? chars : 2 * chars) + 32;
+  return PAGEBUFSIZE - data->buflen < needed;
+}
+
 static void parse_note_page_buffer_overflow(parsedata_t *data, size_t bytes) {
   if (!data || bytes == 0)
     return;

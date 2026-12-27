@@ -164,6 +164,17 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
     return;
 
   Text *ts = p->ts;
+  // A page can fill its buffer before its screens. It ends here then, or the
+  // rest of the text would be dropped.
+  if (parse_page_buffer_low(p, text_screen_geometry::ResolveReadingScreenGeometry(
+                                   p->book->GetOrientation(), p->screen).width,
+                            ts->GetAdvance(' '))) {
+    p->perf_page_overflows++;
+    do
+      AdvanceParsedScreen(p);
+    while (p->screen != 0);
+    return;
+  }
   const int leftBottomMargin = ts->margin.bottom;
   const int rightBottomMargin =
       text_render_layout_utils::ResolveCompactReadingBottomMargin(ts->margin.bottom);

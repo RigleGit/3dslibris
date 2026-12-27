@@ -330,6 +330,10 @@ size_t parse_append_page_bytes_soft(parsedata_t *data, const u32 *src,
 bool parse_in(parsedata_t *data, context_t context);
 context_t parse_pop(parsedata_t *data);
 bool parse_page_buffer_overflowed(const parsedata_t *data);
+//! Whether the page buffer is too full for what may still come: a whole line
+//! when the pen is not on one, else the rest of the open line.
+bool parse_page_buffer_low(const parsedata_t *data, int line_width,
+                           int space_advance);
 void parse_reset_page_buffer(parsedata_t *data);
 //! What was last written to the page buffer. Only words appended since the
 //! previous call are read, so asking after every word costs one pass per page.

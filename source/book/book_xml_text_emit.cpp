@@ -919,7 +919,9 @@ void EmitFlowedShapedText(
     // after any wrap) itself cannot be drawn. A candidate line may be valid
     // even when there is no room for a following line.
     {
-      if (!CurrentLineFitsEmitMetrics(p, p->pen.y, metrics)) {
+      if (!CurrentLineFitsEmitMetrics(p, p->pen.y, metrics) ||
+          parse_page_buffer_low(p, metrics.display_width,
+                                metrics.spaceadvance)) {
 #if defined(DSLIBRIS_DEBUG) && EPUB_LINE_TRACE
         TraceParserLineEvent(p, metrics, "overflow-before-advance", p->pen.y,
                              p->pen.x, segment_text.c_str());

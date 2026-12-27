@@ -771,6 +771,106 @@ void TestTokenArgumentsAreNotReadAsText() {
                    !book_xml_screen_advance::Blankline(&parsed));
 }
 
+// With the smallest letters a page fills its buffer before its screens: it has
+// to end there, not drop the rest of the line.
+void TestFullPageBufferLosesNoText() {
+  const auto lost = [](int size, const char *tag, const char *style,
+                       bool coloured, int words, bool dense = false,
+                       const char *between = " and ") {
+    Text text;
+    text.SetPixelSize(size);
+    text.linespacing = 0;
+    // The stand-in letters are wide: narrow margins hold as many on a page as
+    // the real ones do.
+    text.margin.left = text.margin.right = 2;
+    text.margin.top = text.margin.bottom = 2;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const char *none[] = {nullptr};
+    const char *block[] = {"style", style, nullptr};
+    const char *colour[] = {"style", "color:#008800;font-weight:bold", nullptr};
+    const char *other[] = {
+        "style", "color:#000088;font-style:italic;text-decoration:underline",
+        nullptr};
+    const auto say = [&](const std::string &s) {
+      xml::book::chardata(&parsed, s.c_str(), (int)s.size());
+    };
+    xml::book::start(&parsed, "body", none);
+    xml::book::start(&parsed, tag, block);
+    std::string all;
+    char word[8];
+    for (int i = 0; i < words; ++i) {
+      snprintf(word, sizeof(word), "W%04d", i);
+      if (dense) {
+        // Every letter in a colour of its own, more than a line start allows
+        // for.
+        const std::string line =
+            std::string(word) + (coloured ? "abcdefghijklmnopqrstuvwxyz0123456789\n" : " ");
+        for (size_t c = 0; c < line.size(); ++c) {
+          xml::book::start(&parsed, "span", c % 2 ? colour : other);
+          say(line.substr(c, 1));
+          xml::book::end(&parsed, "span");
+        }
+      } else if (coloured) {
+        // One highlighted line of code: a colour change every few letters.
+        for (const char *token : {"if", " i", "[", "j", "] == ", "0", ": ",
+                                  "f", "(", "i", ", "}) {
+          xml::book::start(&parsed, "span", colour);
+          say(token);
+          xml::book::end(&parsed, "span");
+        }
+        say(std::string(word) + ")\n");
+      } else {
+        all += std::string(word) + between;
+      }
+    }
+    if (!coloured && !dense)
+      say(all);
+    xml::book::end(&parsed, tag);
+    std::string laid;
+    const auto read = [&](const u32 *buf, int len) {
+      for (int i = 0; i < len;
+           i = (int)text_token_utils::NextToken(buf, len, i))
+        if (buf[i] > ' ' && buf[i] < 128)
+          laid += (char)buf[i];
+    };
+    for (int i = 0; i < book.GetPageCount(); ++i)
+      read(book.GetPage(i)->GetBuffer(), book.GetPage(i)->GetLength());
+    read(parsed.buf, parsed.buflen);
+    int missing = 0;
+    for (int i = 0; i < words; ++i) {
+      snprintf(word, sizeof(word), "W%04d", i);
+      // The end of a line is what a full buffer drops.
+      missing += laid.find(dense && coloured
+                               ? word + std::string(
+                                     "abcdefghijklmnopqrstuvwxyz0123456789")
+                               : std::string(word)) == std::string::npos;
+    }
+    return missing;
+  };
+  test::ExpectEq("words lost, left aligned",
+                 lost(8, "p", "margin:0", false, 2400), 0);
+  test::ExpectEq("words lost, justified",
+                 lost(8, "p", "margin:0;text-align:justify", false, 2400), 0);
+  // Right-to-left words take the other line builder.
+  test::ExpectEq("words lost beside Hebrew",
+                 lost(8, "p", "margin:0", false, 2400, false,
+                      " \xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d "), 0);
+  test::ExpectEq("coloured code lines lost",
+                 lost(9, "pre", "margin:0", true, 400), 0);
+  test::ExpectEq("densely coloured code lines lost",
+                 lost(9, "pre", "margin:0", true, 100, true), 0);
+  test::ExpectEq("densely coloured words lost",
+                 lost(8, "p", "margin:0", false, 600, true), 0);
+}
+
 // A picture is six words: on a nearly full page they go whole to the next one.
 void TestPictureWordsAreNeverCutByThePageLimit() {
   Text text;
@@ -5758,6 +5858,7 @@ int main(int argc, char **argv) {
   TestImagePathsWithPercentEncoding();
   TestPageFontFaceTransitions();
   TestTokenArgumentsAreNotReadAsText();
+  TestFullPageBufferLosesNoText();
   TestOpaqueInlineCacheBudget();
   TestOnlyScreenBreakChangesScreen();
   TestPageAlignmentRedrawMeasurements();
