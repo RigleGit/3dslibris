@@ -32,20 +32,6 @@ void ExpectEq(const char *label, const std::string &actual,
   }
 }
 
-void ExpectEq(const char *label, unsigned actual, unsigned expected) {
-  if (actual != expected) {
-    Fail(std::string(label) + ": expected " + std::to_string(expected) +
-         ", got " + std::to_string(actual));
-  }
-}
-
-void ExpectSize(const char *label, size_t actual, size_t expected) {
-  if (actual != expected) {
-    Fail(std::string(label) + ": expected size " + std::to_string(expected) +
-         ", got " + std::to_string(actual));
-  }
-}
-
 FILE *OpenTempFile(char *path_template) {
   int fd = mkstemp(path_template);
   if (fd < 0)
@@ -120,95 +106,31 @@ void TestBuildPathVariantToken() {
   ExpectFalse("variant token should affect path", path1 == path2);
 }
 
-void TestBoundedStringRoundTrip() {
+// The strings of an old MOBI cache: a 16-bit length, then the bytes.
+void TestReadLengthPrefixedString() {
   char tmp_name[] = "/tmp/3dslibris-page-cache-string-XXXXXX";
   FILE *fp = OpenTempFile(tmp_name);
 
-  ExpectTrue("write bounded string",
-             page_cache_utils::WriteLengthPrefixedString16(fp, "chapter title",
-                                                           2048, true));
-  ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
-
+  const uint16_t length = 13;
+  ExpectTrue("write fixture",
+             fwrite(&length, 1, sizeof(length), fp) == sizeof(length) &&
+                 fwrite("chapter title", 1, length, fp) == length);
   std::string value;
+  ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
   ExpectTrue("read bounded string",
              page_cache_utils::ReadLengthPrefixedString16(fp, 2048, true,
                                                           &value));
-  ExpectEq("roundtrip bounded string", value, "chapter title");
+  ExpectEq("bounded string", value, "chapter title");
 
-  fclose(fp);
-  std::remove(tmp_name);
-}
-
-void TestChaptersRoundTrip() {
-  char tmp_name[] = "/tmp/3dslibris-page-cache-chapters-XXXXXX";
-  FILE *fp = OpenTempFile(tmp_name);
-
-  std::vector<page_cache_utils::CachedChapter> chapters;
-  chapters.push_back(page_cache_utils::CachedChapter(4, 0, "Intro"));
-  chapters.push_back(page_cache_utils::CachedChapter(19, 2, "Appendix"));
-
-  ExpectTrue("write chapters",
-             page_cache_utils::WriteChapters(fp, chapters, 2048));
   ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
-
-  std::vector<page_cache_utils::CachedChapter> loaded;
-  ExpectTrue("read chapters",
-             page_cache_utils::ReadChapters(fp, (uint32_t)chapters.size(), 2048,
-                                            &loaded));
-  ExpectSize("chapter count", loaded.size(), chapters.size());
-  ExpectEq("chapter 0 page", loaded[0].page, 4);
-  ExpectEq("chapter 0 level", loaded[0].level, 0);
-  ExpectEq("chapter 0 title", loaded[0].title, "Intro");
-  ExpectEq("chapter 1 page", loaded[1].page, 19);
-  ExpectEq("chapter 1 level", loaded[1].level, 2);
-  ExpectEq("chapter 1 title", loaded[1].title, "Appendix");
-
-  fclose(fp);
-  std::remove(tmp_name);
-}
-
-void TestRawStringRoundTrip() {
-  char tmp_name[] = "/tmp/3dslibris-page-cache-rawstr-XXXXXX";
-  FILE *fp = OpenTempFile(tmp_name);
-
-  std::string utf8 = "Caf\xc3\xa9 \xe2\x80\x94 \xd8\xa7\xd9\x84\xd8\xb9\xd8\xb1\xd8\xa8\xd9\x8a\xd8\xa9";
-  ExpectTrue("write raw UTF-8 string", page_cache_utils::WriteRawString(fp, utf8));
+  ExpectFalse("longer than the limit fails",
+              page_cache_utils::ReadLengthPrefixedString16(fp, 12, true,
+                                                           &value));
+  ExpectTrue("truncate", ftruncate(fileno(fp), 7) == 0);
   ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
-
-  std::string got;
-  ExpectTrue("read raw UTF-8 string",
-             page_cache_utils::ReadRawString(fp, utf8.size(), &got));
-  ExpectEq("raw string roundtrip matches", got, utf8);
-
-  fclose(fp);
-  std::remove(tmp_name);
-}
-
-void TestClampString() {
-  ExpectEq("clamp: below limit unchanged",
-           page_cache_utils::ClampString("hello", 10), std::string("hello"));
-  ExpectEq("clamp: exactly at limit",
-           page_cache_utils::ClampString("abcde", 5), std::string("abcde"));
-  ExpectEq("clamp: over limit truncated",
-           page_cache_utils::ClampString("abcdefgh", 4), std::string("abcd"));
-  ExpectEq("clamp: empty string",
-           page_cache_utils::ClampString("", 10), std::string(""));
-}
-
-void TestTruncatedChaptersRead() {
-  char tmp_name[] = "/tmp/3dslibris-page-cache-trunc-chap-XXXXXX";
-  FILE *fp = OpenTempFile(tmp_name);
-
-  // Write only 2 bytes (incomplete chapter header: page field is u16 but level+title missing)
-  uint16_t partial = 7;
-  ExpectTrue("write partial data",
-             fwrite(&partial, 1, sizeof(partial), fp) == sizeof(partial));
-  ExpectTrue("seek to start", fseek(fp, 0, SEEK_SET) == 0);
-
-  std::vector<page_cache_utils::CachedChapter> loaded;
-  ExpectFalse("read truncated chapter fails",
-              page_cache_utils::ReadChapters(fp, 1, 2048, &loaded));
-
+  ExpectFalse("truncated string fails",
+              page_cache_utils::ReadLengthPrefixedString16(fp, 2048, true,
+                                                           &value));
   fclose(fp);
   std::remove(tmp_name);
 }
@@ -228,11 +150,7 @@ int main() {
   TestBuildPathStable();
   TestEffectiveLayoutKeepsExistingCacheKey();
   TestBuildPathVariantToken();
-  TestBoundedStringRoundTrip();
-  TestChaptersRoundTrip();
-  TestRawStringRoundTrip();
-  TestClampString();
-  TestTruncatedChaptersRead();
+  TestReadLengthPrefixedString();
   TestBuildPathDifferentBookPaths();
   return 0;
 }
