@@ -19,8 +19,9 @@ namespace paragraph_direction {
 
 enum Direction { UNDECIDED = 0, LEFT_TO_RIGHT, RIGHT_TO_LEFT };
 
-// The first letter of the open paragraph that has a direction of its own gives
-// it to the whole paragraph. `text` is read up to its first newline.
+// Reads more of the open paragraph. The first letter that has a direction of
+// its own gives it to the whole paragraph; in a book written from the right,
+// only a right-to-left letter does.
 void NoteText(parsedata_t *p, const char *text, size_t len);
 
 // For formats that state the direction.

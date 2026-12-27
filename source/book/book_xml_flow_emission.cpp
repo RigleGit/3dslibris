@@ -178,6 +178,12 @@ static void OverflowThunkLocal(parsedata_t *p, int lh, void *ctx) {
   c->fns->advance_page_overflow(p, lh);
 }
 
+// Bytes before the first newline.
+static size_t LineLength(const char *txt, size_t len) {
+  const void *end = memchr(txt, '\n', len);
+  return end ? (size_t)(static_cast<const char *>(end) - txt) : len;
+}
+
 static void EmitFlowedUtf8Segment(
     parsedata_t *p, const char *txt, size_t txtlen,
     const ParsedTextMeasureContext &measure_ctx,
@@ -366,7 +372,8 @@ static void EmitPreformattedUtf8Segment(
       // Every preformatted line is a paragraph of its own.
       paragraph_direction::End(p);
       const size_t after = unit.text.byte_offset + unit.text.byte_length;
-      paragraph_direction::NoteText(p, txt + after, txtlen - after);
+      paragraph_direction::NoteText(p, txt + after,
+                                    LineLength(txt + after, txtlen - after));
       unit_index++;
       continue;
     }
@@ -538,7 +545,6 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
     return;
 
   Text *ts = p->ts;
-  paragraph_direction::NoteText(p, txt, (size_t)txtlen);
   SyncParsedTextStyleLocal(ts, p->bold, p->italic, p->mono);
   const ParsedTextMeasureContext measure_ctx =
       MakeParsedTextMeasureContext(p, ts, p->bold, p->italic, p->mono);
@@ -561,6 +567,13 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
 
   const book_xml_css_style_utils::WhiteSpaceMode white_space =
       ResolveActiveWhiteSpaceLocal(p);
+  // Where line breaks are kept, each line is a paragraph of its own.
+  const bool keeps_lines =
+      white_space == book_xml_css_style_utils::WhiteSpaceMode::Pre ||
+      white_space == book_xml_css_style_utils::WhiteSpaceMode::PreWrap ||
+      white_space == book_xml_css_style_utils::WhiteSpaceMode::PreLine;
+  paragraph_direction::NoteText(
+      p, txt, keeps_lines ? LineLength(txt, (size_t)txtlen) : (size_t)txtlen);
   book_xml_text_emit::FlowEmitMetrics emit_metrics{};
   emit_metrics.display_width = ts->display.width;
   {
@@ -821,8 +834,9 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
       p->linebegan = false;
       fns.advance_page_overflow(p, lineheight);
       paragraph_direction::End(p);
-      paragraph_direction::NoteText(p, normalized.c_str() + nl + 1,
-                                    normalized.size() - nl - 1);
+      paragraph_direction::NoteText(
+          p, normalized.c_str() + nl + 1,
+          LineLength(normalized.c_str() + nl + 1, normalized.size() - nl - 1));
       start = nl + 1;
     }
     return;

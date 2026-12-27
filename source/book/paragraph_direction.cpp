@@ -60,8 +60,8 @@ void Set(parsedata_t *p, Direction direction) {
 void NoteText(parsedata_t *p, const char *text, size_t len) {
   if (!p || !text)
     return;
-  for (size_t at = 0;
-       p->paragraph_direction == UNDECIDED && at < len && text[at] != '\n';) {
+  const bool rtl_book = BookLanguageIsRtl(p);
+  for (size_t at = 0; p->paragraph_direction == UNDECIDED && at < len;) {
     uint32_t cp = 0;
     const size_t used = text_unicode_utils::DecodeNextDisplayCodepoint(
         text + at, len - at, &cp);
@@ -74,23 +74,27 @@ void NoteText(parsedata_t *p, const char *text, size_t len) {
       continue;
     p->paragraph_has_text = true;
     const int bidi_class = ucdn_get_bidi_class(cp);
-    if (bidi_class == UCDN_BIDI_CLASS_L)
-      Set(p, LEFT_TO_RIGHT);
-    else if (bidi_class == UCDN_BIDI_CLASS_R ||
-             bidi_class == UCDN_BIDI_CLASS_AL)
+    if (bidi_class == UCDN_BIDI_CLASS_R || bidi_class == UCDN_BIDI_CLASS_AL) {
       Set(p, RIGHT_TO_LEFT);
+    } else if (bidi_class == UCDN_BIDI_CLASS_L) {
+      p->paragraph_has_ltr_letter = true;
+      if (!rtl_book)
+        Set(p, LEFT_TO_RIGHT);
+    }
   }
 }
 
 void End(parsedata_t *p) {
   if (!p)
     return;
-  if (p->paragraph_has_text && BookLanguageIsRtl(p))
+  if (p->paragraph_has_text && !p->paragraph_has_ltr_letter &&
+      BookLanguageIsRtl(p))
     Set(p, RIGHT_TO_LEFT);
   if (p->paragraph_direction == RIGHT_TO_LEFT)
     parse_append_page_byte(p, TEXT_PARAGRAPH_LTR);
   p->paragraph_direction = UNDECIDED;
   p->paragraph_has_text = false;
+  p->paragraph_has_ltr_letter = false;
   p->paragraph_start = p->buflen;
 }
 

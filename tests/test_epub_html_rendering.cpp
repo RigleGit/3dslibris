@@ -2590,6 +2590,43 @@ void TestArabicNoteCallStaysOnItsLine() {
              call->y < first->y && first->y - call->y < d.tc.text.GetHeight());
 }
 
+// In a book written from the right, one right-to-left letter anywhere in the
+// paragraph is enough.
+void TestDirectionInRightToLeftBook() {
+  for (const char *language : {"he", "ar"}) {
+    ExpectLine("Latin first", "<p>iPhone " H_AB "</p>", BA U" iPhone", true,
+               "", language);
+    ExpectLine("list item opening in Latin",
+               "<ul><li>iPhone " H_AB "</li></ul>", BA U" iPhone \u2022", true,
+               "", language);
+    ExpectLine("letter after a style change",
+               "<p>abc <b>de</b> <i>" H_AB "</i></p>", BA U" abc de", true, "",
+               language);
+    ExpectLine("no right-to-left letter", "<p>abc <b>de</b>.</p>", U"abc de.",
+               false, "", language);
+    ExpectLine("digits only", "<p>12.</p>", U".12", true, "", language);
+  }
+  ExpectLine("Latin first, English book", "<p>iPhone " H_AB "</p>",
+             U"iPhone " BA, false, "", "en");
+
+  // The letter that decides comes lines later.
+  std::string body = "<p>";
+  for (int i = 0; i < 30; i++)
+    body += "word ";
+  DrawnHtml d;
+  d.language = "he";
+  d.Run("", body + "<b>" H_AB "</b></p>");
+  ExpectTrue("several rows", d.rows.size() > 3);
+  const int right_edge =
+      d.tc.text.LogicalWidthFor(true) - d.tc.text.margin.right;
+  for (const DrawnHtml::Row &row : d.rows)
+    ExpectIntEq("every row on the right", row.x1, right_edge);
+
+  // A line break in the source is only a space.
+  ExpectLine("first letter on the next source line",
+             "<p>12\n" H_AB "</p>", BA U" 12", true, "", "en");
+}
+
 void TestParagraphDirection() {
   ExpectLine("bold inside Hebrew", "<p>" H_AB " <b>" H_GD "</b> " H_HV "</p>",
              VH U" " DG U" " BA, true);
@@ -2616,8 +2653,6 @@ void TestParagraphDirection() {
   ExpectLine("numbers only, Hebrew book", "<p>12.</p>", U".12", true, "", "he");
   ExpectLine("numbers only, English book", "<p>12.</p>", U"12.", false, "",
              "en");
-  ExpectLine("Latin first in a Hebrew book", "<p>abc " H_AB "</p>",
-             U"abc " BA, false, "", "he");
 
   // The mark that closes the paragraph does not hide its last line break.
   DrawnHtml broken, plain;
@@ -2795,6 +2830,7 @@ int main() {
   TestLongLtrParagraphWithRtlWordsWraps();
   TestArabicNoteCallStaysOnItsLine();
   TestParagraphDirection();
+  TestDirectionInRightToLeftBook();
   TestMinifiedListItemsStartTheirOwnLine();
   TestHrOnLastLineOfFirstScreen();
   TestNestedPublisherMarginsAreCapped();

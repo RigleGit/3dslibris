@@ -218,6 +218,7 @@ struct parsedata_t {
 	//! Text direction of the open paragraph, see book/paragraph_direction.h.
 	u8 paragraph_direction = 0;
 	bool paragraph_has_text = false;
+	bool paragraph_has_ltr_letter = false;
 	int paragraph_start = 0; //!< where its marker goes in buf
 	mutable BufferTail tail;
 	page_search::Events search_events;
