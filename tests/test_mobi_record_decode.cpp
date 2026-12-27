@@ -299,9 +299,168 @@ void TestParseRecord0HeaderKf8IndicesNeedDeclaredHeader() {
   ExpectEqU32("shorter: fdst count", h.fdst_count, 0);
 }
 
+// A HUFF/CDIC book where every compressed byte is the index of an entry.
+struct HuffEntry {
+  bool literal;
+  std::string bytes;
+};
+
+struct HuffBook {
+  std::string raw;
+  std::vector<uint32_t> offsets;
+  mobi_record_decode::MobiRecord0Header header;
+  mobi_record_decode::TextRecordDecoder decoder;
+
+  explicit HuffBook(const std::vector<HuffEntry> &entries,
+                    unsigned code_length = 8) {
+    const uint32_t off1 = 16;
+    const uint32_t off2 = off1 + 256 * 4;
+    std::string huff((size_t)off2 + 32 * 8, '\0');
+    memcpy(&huff[0], "HUFF", 4);
+    WriteBE32(&huff, 8, off1);
+    WriteBE32(&huff, 12, off2);
+    for (uint32_t i = 0; i < 256; i++)
+      WriteBE32(&huff, off1 + i * 4,
+                ((code_length ? 2 * i : 0) << 8) | 0x80u | code_length);
+
+    std::string cdic(16, '\0');
+    memcpy(&cdic[0], "CDIC", 4);
+    WriteBE32(&cdic, 4, 16);
+    WriteBE32(&cdic, 8, (uint32_t)entries.size());
+    WriteBE32(&cdic, 12, 8);
+    std::string table(entries.size() * 2, '\0');
+    std::string bodies;
+    for (size_t i = 0; i < entries.size(); i++) {
+      WriteBE16(&table, i * 2, (uint16_t)(table.size() + bodies.size()));
+      std::string length(2, '\0');
+      WriteBE16(&length, 0,
+                (uint16_t)(entries[i].bytes.size() |
+                           (entries[i].literal ? 0x8000u : 0u)));
+      bodies += length + entries[i].bytes;
+    }
+    cdic += table + bodies;
+
+    raw = "HEADER";
+    offsets.push_back(0);
+    offsets.push_back((uint32_t)raw.size());
+    raw += huff;
+    offsets.push_back((uint32_t)raw.size());
+    raw += cdic;
+    offsets.push_back((uint32_t)raw.size());
+    header.compression = 17480;
+    header.huffcdic_record_index = 1;
+    header.num_huffcdic_records = 2;
+    Expect(decoder.Begin(raw, offsets, header), "HUFF/CDIC tables load");
+  }
+
+  bool Decode(const std::string &record, std::string *out) {
+    return decoder.Decode((const uint8_t *)record.data(), record.size(), out);
+  }
+};
+
+std::string Refs(int index, size_t count = 1) {
+  return std::string(count, (char)index);
+}
+
+void TestHuffSelfReference() {
+  HuffBook book({{false, Refs(0)}});
+  std::string out;
+  Expect(!book.Decode(Refs(0), &out), "self-referencing entry is rejected");
+  Expect(!book.Decode(Refs(0), &out), "and rejected again");
+}
+
+void TestHuffTwoEntryCycle() {
+  HuffBook book({{false, Refs(1)}, {false, Refs(0)}, {true, "ok"}});
+  std::string out;
+  Expect(!book.Decode(Refs(0), &out), "two-entry cycle is rejected");
+  Expect(book.Decode(Refs(2), &out), "good entry still decodes");
+  ExpectEq("good entry", out, "ok");
+}
+
+void TestHuffNestedEntries() {
+  HuffBook book({{true, "ab"},
+                 {false, Refs(0, 2)},
+                 {false, Refs(1) + Refs(0) + Refs(1)}});
+  std::string out;
+  for (int pass = 0; pass < 2; pass++) {
+    Expect(book.Decode(Refs(2) + Refs(1), &out), "nested entries decode");
+    ExpectEq("nested", out, "ababababababab");
+  }
+}
+
+std::vector<HuffEntry> Chain(int length) {
+  std::vector<HuffEntry> entries(1, HuffEntry{true, "z"});
+  for (int i = 1; i < length; i++)
+    entries.push_back(HuffEntry{false, Refs(i - 1)});
+  return entries;
+}
+
+void TestHuffDepthLimit() {
+  std::string out;
+  HuffBook shallow(Chain(20));
+  Expect(shallow.Decode(Refs(19), &out), "20 levels decode");
+  ExpectEq("chain", out, "z");
+  HuffBook deep(Chain(200));
+  Expect(!deep.Decode(Refs(199), &out), "200 levels are rejected");
+}
+
+void TestHuffOutputLimit() {
+  HuffBook book({{true, std::string(100, 'x')},
+                 {false, Refs(0, 100)},
+                 {false, Refs(1, 100)}});
+  std::string out;
+  Expect(book.Decode(Refs(1), &out), "10000 bytes decode");
+  ExpectEqU32("size", (uint32_t)out.size(), 10000);
+  Expect(!book.Decode(Refs(2), &out), "a megabyte from one code is rejected");
+  Expect(!book.Decode(Refs(1, 100), &out), "so is a megabyte record");
+}
+
+void TestHuffExpandedDictionaryLimit() {
+  std::vector<HuffEntry> entries(1, HuffEntry{true, std::string(100, 'x')});
+  for (int i = 1; i < 256; i++)
+    entries.push_back(HuffEntry{false, Refs(0, 600)});
+  HuffBook book(entries);
+  std::string out;
+  int decoded = 1;
+  while (decoded < 256 && book.Decode(Refs(decoded), &out))
+    decoded++;
+  Expect(decoded > 64 && decoded < 256, "expanded entries have a total limit");
+}
+
+void TestHuffZeroLengthCode() {
+  HuffBook book({{true, ""}}, 0);
+  std::string out;
+  Expect(!book.Decode(Refs(0), &out), "a code that consumes no bits is rejected");
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+  if (argc == 2) {
+    const std::string name(argv[1]);
+    if (name == "self")
+      TestHuffSelfReference();
+    else if (name == "cycle")
+      TestHuffTwoEntryCycle();
+    else if (name == "nested")
+      TestHuffNestedEntries();
+    else if (name == "depth")
+      TestHuffDepthLimit();
+    else if (name == "output")
+      TestHuffOutputLimit();
+    else if (name == "total")
+      TestHuffExpandedDictionaryLimit();
+    else if (name == "zero")
+      TestHuffZeroLengthCode();
+    return 0;
+  }
+  TestHuffNestedEntries();
+  TestHuffSelfReference();
+  TestHuffTwoEntryCycle();
+  TestHuffDepthLimit();
+  TestHuffOutputLimit();
+  TestHuffExpandedDictionaryLimit();
+  TestHuffZeroLengthCode();
   TestParseRecord0HeaderReadsEncryptionAndVersion();
   TestParseRecord0HeaderUsesWholeRecordOffsets();
   TestParseRecord0HeaderStopsAtDeclaredHeader();

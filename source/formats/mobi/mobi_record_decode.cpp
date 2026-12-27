@@ -9,6 +9,12 @@
 namespace mobi_record_decode {
 namespace {
 
+// Limits against damaged HUFF/CDIC data, far above what real books use: text
+// records decode to 4 KB and dictionary entries nest a few levels.
+const unsigned kMaxDictionaryDepth = 32; // the 3DS stack is small
+const size_t kMaxHuffOutputBytes = 64u * 1024u;
+const size_t kMaxExpandedDictionaryBytes = 8u * 1024u * 1024u;
+
 struct HuffTable1Entry {
   bool found;
   uint8_t code_length;
@@ -23,15 +29,18 @@ struct HuffTable2Entry {
 struct HuffDictionaryEntry {
   std::string value;
   bool decompressed;
+  bool expanding; // on the current recursion path: a cycle if met again
 };
 
 struct HuffCdicDecoder {
   std::vector<HuffTable1Entry> table1;
   std::vector<HuffTable2Entry> table2;
   std::vector<HuffDictionaryEntry> dictionary;
+  size_t expanded_bytes;
   bool ready;
 
-  HuffCdicDecoder() : table1(256), table2(33), ready(false) {}
+  HuffCdicDecoder()
+      : table1(256), table2(33), expanded_bytes(0), ready(false) {}
 };
 
 static uint16_t ReadBE16(const uint8_t *p) {
@@ -117,10 +126,11 @@ static uint32_t Read32Bits(const uint8_t *data, size_t len, size_t from_bit) {
 }
 
 static bool DecodeHuffBits(HuffCdicDecoder *decoder, const uint8_t *src,
-                           size_t src_len, std::string *out);
+                           size_t src_len, std::string *out,
+                           unsigned depth = 0);
 
 static bool ExpandDictionaryEntry(HuffCdicDecoder *decoder, size_t index,
-                                  std::string *out) {
+                                  std::string *out, unsigned depth) {
   if (!decoder || !out || index >= decoder->dictionary.size())
     return false;
   HuffDictionaryEntry &entry = decoder->dictionary[index];
@@ -128,10 +138,18 @@ static bool ExpandDictionaryEntry(HuffCdicDecoder *decoder, size_t index,
     *out = entry.value;
     return true;
   }
-  std::string expanded;
-  if (!DecodeHuffBits(decoder, (const uint8_t *)entry.value.data(),
-                      entry.value.size(), &expanded))
+  if (entry.expanding || depth >= kMaxDictionaryDepth)
     return false;
+  entry.expanding = true;
+  std::string expanded;
+  const bool ok =
+      DecodeHuffBits(decoder, (const uint8_t *)entry.value.data(),
+                     entry.value.size(), &expanded, depth + 1);
+  entry.expanding = false;
+  if (!ok || expanded.size() >
+                 kMaxExpandedDictionaryBytes - decoder->expanded_bytes)
+    return false;
+  decoder->expanded_bytes += expanded.size();
   entry.value.swap(expanded);
   entry.decompressed = true;
   *out = entry.value;
@@ -139,7 +157,7 @@ static bool ExpandDictionaryEntry(HuffCdicDecoder *decoder, size_t index,
 }
 
 static bool DecodeHuffBits(HuffCdicDecoder *decoder, const uint8_t *src,
-                           size_t src_len, std::string *out) {
+                           size_t src_len, std::string *out, unsigned depth) {
   if (!decoder || !decoder->ready || !src || !out)
     return false;
 
@@ -159,6 +177,8 @@ static bool DecodeHuffBits(HuffCdicDecoder *decoder, const uint8_t *src,
       value = decoder->table2[code_length].value;
     }
 
+    if (code_length == 0)
+      return false; // would never advance
     bit += code_length;
     if (bit > bit_length)
       break;
@@ -168,7 +188,8 @@ static bool DecodeHuffBits(HuffCdicDecoder *decoder, const uint8_t *src,
       return false;
     uint32_t code = value - prefix;
     std::string decoded;
-    if (!ExpandDictionaryEntry(decoder, code, &decoded))
+    if (!ExpandDictionaryEntry(decoder, code, &decoded, depth) ||
+        decoded.size() > kMaxHuffOutputBytes - out->size())
       return false;
     *out += decoded;
   }
@@ -211,6 +232,7 @@ static bool InitHuffCdicDecoder(const std::string &raw,
   }
 
   out->dictionary.clear();
+  out->expanded_bytes = 0;
   for (uint32_t i = 1; i < header.num_huffcdic_records; i++) {
     const uint8_t *cdic = NULL;
     size_t cdic_len = 0;
@@ -245,7 +267,7 @@ static bool InitHuffCdicDecoder(const std::string &raw,
         return false;
       out->dictionary.push_back(
           {std::string((const char *)buffer + entry_off + 2, length),
-           decompressed});
+           decompressed, false});
     }
   }
 
