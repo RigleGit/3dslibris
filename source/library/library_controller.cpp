@@ -593,84 +593,12 @@ int LibraryController::FindBooks() {
   gradient_ctx_.color_mode = &app_.colorMode;
 
   std::set<std::string> seen_keys;
-  auto scan_with_native_fs = [&](const std::string &dir) -> int {
-    FS_Archive sdmc_archive;
-    Result rc = FSUSER_OpenArchive(&sdmc_archive, ARCHIVE_SDMC,
-                                   fsMakePath(PATH_EMPTY, ""));
-    if (R_FAILED(rc))
-      return 1;
-
-    std::string rel_path = SdmcToArchiveRelPath(dir);
-    Handle dir_handle = 0;
-    rc = FSUSER_OpenDirectory(&dir_handle, sdmc_archive,
-                              fsMakePath(PATH_ASCII, rel_path.c_str()));
-    if (R_FAILED(rc)) {
-      FSUSER_CloseArchive(sdmc_archive);
-      return 1;
-    }
-
-    while (true) {
-      FS_DirectoryEntry entries[16];
-      u32 read_count = 0;
-      rc = FSDIR_Read(dir_handle, &read_count, 16, entries);
-      if (R_FAILED(rc) || read_count == 0)
-        break;
-
-      for (u32 i = 0; i < read_count; i++) {
-        std::string filename;
-        if (!Utf16NameToUtf8(entries[i].name, &filename))
-          continue;
-        if (filename.empty())
-          continue;
-        if (entries[i].attributes & FS_ATTRIBUTE_DIRECTORY)
-          AppendFolderEntry(&app_, dir, filename, &gradient_ctx_, &seen_keys);
-        else
-          AppendBookFromFilename(&app_, &gradient_ctx_, dir, filename.c_str(), &seen_keys);
-      }
-    }
-
-    FSDIR_Close(dir_handle);
-    FSUSER_CloseArchive(sdmc_archive);
+  const std::string dir = LibraryBookSource(app_.bookdir);
+  // Native FS path only supports the SDMC archive.
+  if (dir.find("sdmc:/") == 0 &&
+      AppendBooksFromNativeDirectory(&app_, &gradient_ctx_, dir, &seen_keys) == 0)
     return 0;
-  };
-
-  auto scan_with_posix_fallback = [&](const std::string &dir) -> int {
-    DIR *dp = opendir(dir.c_str());
-    if (!dp)
-      return 1;
-    struct dirent *ent;
-    while ((ent = readdir(dp))) {
-      if (ent->d_name[0] == '.')
-        continue;
-      std::string child = dir + "/" + ent->d_name;
-      if (PathIsDirectory(child))
-        AppendFolderEntry(&app_, dir, ent->d_name, &gradient_ctx_, &seen_keys);
-      else
-        AppendBookFromFilename(&app_, &gradient_ctx_, dir, ent->d_name, &seen_keys);
-    }
-    closedir(dp);
-    return 0;
-  };
-
-  bool found_any_source = false;
-  std::vector<std::string> scan_dirs;
-  scan_dirs.push_back(LibraryBookSource(app_.bookdir));
-
-  for (size_t i = 0; i < scan_dirs.size(); i++) {
-    const std::string &dir = scan_dirs[i];
-    bool scanned = false;
-
-    // Native FS path only supports SDMC archive.
-    if (dir.find("sdmc:/") == 0)
-      scanned = (scan_with_native_fs(dir) == 0);
-    if (!scanned)
-      scanned = (scan_with_posix_fallback(dir) == 0);
-
-    if (scanned)
-      found_any_source = true;
-  }
-
-  return found_any_source ? 0 : 1;
+  return AppendBooksFromPosixDirectory(&app_, &gradient_ctx_, dir, &seen_keys);
 }
 
 void LibraryController::PrepareLibrary() {
