@@ -75,17 +75,6 @@ static bool ParseInAnyEasyParagraphTightBlock(const parsedata_t *p) {
   return false;
 }
 
-static bool IsBlockLevelElement(const char *el) {
-  return !strcmp(el, "p") || !strcmp(el, "div") ||
-         !strcmp(el, "h1") || !strcmp(el, "h2") || !strcmp(el, "h3") ||
-         !strcmp(el, "h4") || !strcmp(el, "h5") || !strcmp(el, "h6") ||
-         !strcmp(el, "section") || !strcmp(el, "article") ||
-         !strcmp(el, "aside") || !strcmp(el, "blockquote") ||
-         !strcmp(el, "header") || !strcmp(el, "footer") ||
-         !strcmp(el, "figure") || !strcmp(el, "dl") ||
-         !strcmp(el, "dt") || !strcmp(el, "dd");
-}
-
 // BLOCK_MARGIN_TRACE: per-block Margin[...] diagnostics. Off by default;
 // fires twice (top + bottom) per block element on every page-emit call —
 // dominant log volume on large EPUBs (~700k entries observed). Flip to 1
@@ -179,27 +168,13 @@ static book_xml_css_style_utils::MarginTopResult ResolveBlockTextIndent(
   return indent;
 }
 
-static FlowEmissionFns MakeLocalFlowEmissionFns() {
-  FlowEmissionFns f;
-  f.advance_screen = [](parsedata_t *p) {
-    book_xml_screen_advance::AdvanceParsedScreen(p);
-  };
-  f.advance_page_overflow = [](parsedata_t *p, int lh) {
-    book_xml_screen_advance::AdvanceParsedPageOnOverflow(p, lh);
-  };
-  f.flush_pending_block = [](parsedata_t *p, const char *tag) {
-    book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(p, tag);
-  };
-  return f;
-}
-
 static void QueueTopMargin(parsedata_t *p, Text *ts, const char **attr,
                            const epub_css_class_map::CssClassMargins &elem_css,
                            const char *tag, const char *reason,
                            int default_lf) {
   const book_xml_css_style_utils::MarginTopResult mtr =
       ParsePublisherElementMarginTop(p, attr, elem_css);
-  const int line_h = ts->GetHeight() + ts->linespacing;
+  const int line_h = book_xml_screen_advance::LineStep(ts);
   book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
       p, tag, reason, mtr, line_h, default_lf);
 }
@@ -236,7 +211,7 @@ static void StartMinorHeading(
   const book_xml_css_style_utils::MarginTopResult mtr =
       ParsePublisherElementMarginTop(p, attr, elem_css);
   ApplyPublisherBlockMargins(p, ts, attr, elem_css);
-  const int line_h = ts->GetHeight() + ts->linespacing;
+  const int line_h = book_xml_screen_advance::LineStep(ts);
   const int default_lf = !book_xml_screen_advance::Blankline(p) ? 2 : 0;
   const int lf_count = book_xml_parser_style_utils::ResolveBlockTopLinefeeds(
       default_lf, mtr, line_h,
@@ -258,7 +233,7 @@ static void StartRule(parsedata_t *p, Text *ts, const char **attr,
   const book_xml_css_style_utils::MarginTopResult mtr =
       ParsePublisherElementMarginTop(p, attr, elem_css);
   ApplyPublisherBlockMargins(p, ts, attr, elem_css);
-  const int line_h = ts->GetHeight() + ts->linespacing;
+  const int line_h = book_xml_screen_advance::LineStep(ts);
   const int default_lf =
       !book_xml_screen_advance::Blankline(p) ? 1 : 0;
   const int lf_count = book_xml_parser_style_utils::ResolveBlockTopLinefeeds(
@@ -325,7 +300,7 @@ static void StartRule(parsedata_t *p, Text *ts, const char **attr,
     parse_append_page_byte(p, x0_u);
     parse_append_page_byte(p, x1_u);
     p->current_screen_has_drawable_content = true;
-    p->pen.y += ts->GetHeight() + ts->linespacing;
+    p->pen.y += book_xml_screen_advance::LineStep(ts);
     p->pen.x = ts->margin.left;
     p->linebegan = false;
   }
@@ -356,7 +331,7 @@ static bool StartListItem(parsedata_t *p, Text *ts, const char **attr) {
     // marker, or the marker lands on that item's line.
     if (p->linebegan)
       book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(p, "li");
-    if (p->linebegan && p->buflen > 0 && p->buf[p->buflen - 1] != '\n')
+    if (book_xml_screen_advance::IsMidLine(p))
       book_xml_screen_advance::Linefeed(p);
     // Prevent orphan markers: if the marker's line is the last usable line
     // on the screen (chardata would immediately advance before the first
@@ -503,7 +478,7 @@ bool HandleBlockElementStart(
     book_xml_css_style_utils::MarginTopResult mtr;
     mtr = ParsePublisherElementMarginTop(p, attr, elem_css);
     ApplyPublisherBlockMargins(p, ts, attr, elem_css);
-    const int line_h = ts->GetHeight() + ts->linespacing;
+    const int line_h = book_xml_screen_advance::LineStep(ts);
     if (can_apply_top_margin && !after_standalone_band_image) {
       const int default_lf = 0;
       const int lf_count = book_xml_parser_style_utils::ResolveBlockTopLinefeeds(
@@ -571,7 +546,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   if (!p || !ts || !el)
     return false;
 
-  const FlowEmissionFns fns = MakeLocalFlowEmissionFns();
+  const FlowEmissionFns fns = book_xml_parser_support::MakeFlowEmissionFns();
   if (!strcmp(el, "br")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(p, "br");
@@ -579,7 +554,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "aside")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           KeptBottomMargin(p, TAG_ASIDE);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
@@ -590,7 +565,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "blockquote")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           KeptBottomMargin(p, TAG_BLOCKQUOTE);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
@@ -601,7 +576,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "caption")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           KeptBottomMargin(p, TAG_CAPTION);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
@@ -612,7 +587,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "dd")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           KeptBottomMargin(p, TAG_DD);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
@@ -623,7 +598,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "figure")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           KeptBottomMargin(p, TAG_FIGURE);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
@@ -636,7 +611,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     if (p->paragraph_has_content &&
         !book_xml_list_utils::IsInsideListItem(p) &&
         !ParseInAnyEasyParagraphTightBlock(p)) {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       book_xml_css_style_utils::MarginTopResult mbr;
       if (p->book->GetPublisherBlockMarginsEnabled()) {
         mbr = ParsePublisherElementMarginBottom(
@@ -671,7 +646,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     if (!p->paragraph_has_content && p->paragraph_has_standalone_band_image &&
         !p->paragraph_has_decorative_band_image &&
         p->book->GetPublisherBlockMarginsEnabled()) {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
               p, p->last_p.style, p->last_p.klass, p->css_class_map, "p");
@@ -690,7 +665,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "div")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           KeptBottomMargin(p, TAG_DIV);
       book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
@@ -702,7 +677,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "h1")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
               p, p->last_h1.style, p->last_h1.klass, p->css_class_map, "h1");
@@ -725,7 +700,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "h2")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
               p, p->last_h2.style, p->last_h2.klass, p->css_class_map, "h2");
@@ -749,7 +724,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
              !strcmp(el, "h6") || !strcmp(el, "hr")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     if (!strcmp(el, "hr")) {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
               p, p->last_hr.style, p->last_hr.klass, p->css_class_map, "hr");
@@ -766,7 +741,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
           book_xml_screen_advance::Linefeed(p);
       }
     } else {
-      const int line_h = ts->GetHeight() + ts->linespacing;
+      const int line_h = book_xml_screen_advance::LineStep(ts);
       const book_xml_css_style_utils::MarginTopResult mbr =
           ParsePublisherElementMarginBottom(
               p, p->last_h.style, p->last_h.klass, p->css_class_map, el);
@@ -815,7 +790,7 @@ void ApplyDisplayBlockPromotion(
     const epub_css_class_map::CssClassMargins &elem_css) {
   if (!p || !ts || !el)
     return;
-  if (IsBlockLevelElement(el))
+  if (book_xml_parser_support::IsBlockLevelElement(el))
     return;
   // <br> is a single forced linefeed (emitted by its end handler); promoting
   // it to a block would add a second one when the author sets display:block.
@@ -830,7 +805,7 @@ void ApplyDisplayBlockPromotion(
   const book_xml_css_style_utils::MarginTopResult mtr =
       ParsePublisherElementMarginTop(p, attr, elem_css);
   ApplyPublisherBlockMargins(p, ts, attr, elem_css);
-  const int line_h = ts->GetHeight() + ts->linespacing;
+  const int line_h = book_xml_screen_advance::LineStep(ts);
   const int default_lf = 1;
   book_xml_screen_advance::QueueBlockSpacingFromMarginResult(
       p, el, "block-top", mtr, line_h, default_lf);

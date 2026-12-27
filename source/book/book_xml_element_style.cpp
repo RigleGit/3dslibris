@@ -239,7 +239,7 @@ void EnsureBlockBoundaryBeforeBlockStart(parsedata_t *p, const char *tag,
     return;
   }
 
-  const int line_step = p->ts->GetHeight() + p->ts->linespacing;
+  const int line_step = book_xml_screen_advance::LineStep(p->ts);
 
   auto advance_or_linefeed = [&]() {
     if (line_step <= 0) {

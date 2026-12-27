@@ -34,16 +34,6 @@
 
 namespace {
 
-static void AppendScreenBreakIfNeeded(parsedata_t *p) {
-  if (!p)
-    return;
-  if (p->buflen <= 0)
-    return;
-  if (p->buf[p->buflen - 1] == TEXT_SCREEN_BREAK)
-    return;
-  parse_append_page_byte(p, TEXT_SCREEN_BREAK);
-}
-
 static void LinefeedRLocal(parsedata_t *p, const char *tag,
                            const char *reason, int is_real) {
   (void)tag; (void)reason; (void)is_real;
@@ -124,8 +114,20 @@ void Linefeed(parsedata_t *p) {
     return;
   parse_append_page_byte(p, '\n');
   p->pen.x = p->ts->margin.left;
-  p->pen.y += p->ts->GetHeight() + p->ts->linespacing;
+  p->pen.y += LineStep(p->ts);
   p->linebegan = false;
+}
+
+int LineStep(Text *ts) { return ts->GetHeight() + ts->linespacing; }
+
+bool IsMidLine(const parsedata_t *p) {
+  return p->linebegan && p->buflen > 0 && p->buf[p->buflen - 1] != '\n';
+}
+
+void AppendScreenBreakIfNeeded(parsedata_t *p) {
+  if (!p || p->buflen <= 0 || p->buf[p->buflen - 1] == TEXT_SCREEN_BREAK)
+    return;
+  parse_append_page_byte(p, TEXT_SCREEN_BREAK);
 }
 
 bool Blankline(parsedata_t *p) {

@@ -12,6 +12,7 @@
 struct parsedata_t;
 struct SpreadCarry;
 class Book;
+class Text;
 
 namespace book_xml_css_style_utils {
 struct MarginTopResult;
@@ -22,6 +23,15 @@ namespace book_xml_screen_advance {
 // The pen is at the top of a screen that shows nothing yet: no screen opens
 // with blank lines.
 bool OpensScreen(const parsedata_t *p);
+
+// Height of a line with its spacing.
+int LineStep(Text *ts);
+
+// True if the current line has content and no '\n' closes it yet.
+bool IsMidLine(const parsedata_t *p);
+
+// Add TEXT_SCREEN_BREAK unless the page is empty or already ends with one.
+void AppendScreenBreakIfNeeded(parsedata_t *p);
 
 // Emit a '\n' token and advance pen to the next line.
 void Linefeed(parsedata_t *p);

@@ -9,6 +9,7 @@
     ShouldRenderHrRule is called from the hr start/end handlers.
 */
 
+#include "book/book_xml_screen_advance.h"
 #include "book/book_xml_parser_support.h"
 #include "book/book_xml_heading_handler.h"
 #include "book/book.h"
@@ -200,7 +201,7 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
   const book_xml_css_style_utils::MarginTopResult mtr =
       book_xml_block_handler::ParsePublisherElementMarginTop(p, attr, elem_css);
   book_xml_block_handler::ApplyPublisherBlockMargins(p, ts, attr, elem_css);
-  const int line_h = ts->GetHeight() + ts->linespacing;
+  const int line_h = book_xml_screen_advance::LineStep(ts);
   const int default_lf = 2;
   fns.queue_block_spacing(p, tag_name, "heading-top", mtr, line_h, default_lf);
   if (p->pending.blank_lines < 1)

@@ -8,6 +8,8 @@
     when the closing </table> tag is reached.
 */
 
+#include "book/book_xml_parser_support.h"
+#include "book/book_xml_screen_advance.h"
 #include "shared/string_utils.h"
 #include "book/book_xml_table_handler.h"
 #include "book/book_xml_css_resolver.h"
@@ -23,11 +25,6 @@
 namespace {
 
 // Trivial helpers duplicated from book_xml_parser.cpp (no shared state).
-
-static void HideCurrentStack(parsedata_t *p, bool hidden) {
-  if (!p || p->stacksize == 0) return;
-  p->elements[p->stacksize - 1].hidden = hidden;
-}
 
 static void HideFlags(const char **attr, bool *out) {
   book_xml_css_resolver::ParseElementHiddenFlags(attr, out);
@@ -150,7 +147,7 @@ static void EmitCapturedTable(parsedata_t *p, Text *ts,
   if (lines.empty()) return;
 
   fns.flush_inline_tail(p, ts);
-  if (p->linebegan && p->buflen > 0 && p->buf[p->buflen - 1] != '\n')
+  if (book_xml_screen_advance::IsMidLine(p))
     fns.linefeed(p);
 
   for (size_t i = 0; i < lines.size(); i++) {
@@ -248,7 +245,7 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
         !strcmp(el, "script") ? TAG_SCRIPT :
         !strcmp(el, "style") ? TAG_STYLE : TAG_UNKNOWN;
     parse_push(p, tag);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     if (!hidden) {
       AppendCapturedTableSeparator(p, ' ');
       if (tag == TAG_UNKNOWN) OpenCapturedEmphasis(p, el, attr, elem_css);
@@ -258,11 +255,11 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
 
   if (entering_table) {
     fns.flush_inline_tail(p, ts);
-    if (p->linebegan && p->buflen > 0 && p->buf[p->buflen - 1] != '\n')
+    if (book_xml_screen_advance::IsMidLine(p))
       fns.linefeed(p);
     ResetCapturedTable(p);
     parse_push(p, TAG_TABLE);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     p->in_paragraph = false;
     p->paragraph_has_content = false;
     return true;
@@ -270,24 +267,24 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
 
   if (!strcmp(el, "caption")) {
     parse_push(p, TAG_CAPTION);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     p->table.in_caption = !hidden;
     return true;
   }
   if (!strcmp(el, "thead")) {
     parse_push(p, TAG_THEAD);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     p->table.in_header_section = !hidden;
     return true;
   }
   if (!strcmp(el, "tbody")) {
     parse_push(p, TAG_TBODY);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     return true;
   }
   if (!strcmp(el, "tr")) {
     parse_push(p, TAG_TR);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     p->table.in_row = !hidden;
     p->table.row_cells.clear();
     p->table.row_header_flags.clear();
@@ -295,7 +292,7 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   }
   if (!strcmp(el, "th")) {
     parse_push(p, TAG_TH);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     p->table.in_cell = !hidden;
     p->table.cell_is_header = !hidden;
     p->table.cell_is_row_header = !hidden && AttrScopeEqualsRow(attr);
@@ -304,7 +301,7 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   }
   if (!strcmp(el, "td")) {
     parse_push(p, TAG_TD);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     p->table.in_cell = !hidden;
     p->table.cell_is_header = false;
     p->table.cell_is_row_header = false;
@@ -313,14 +310,14 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   }
   if (!strcmp(el, "br")) {
     parse_push(p, TAG_BR);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     if (!hidden) AppendCapturedTableSeparator(p, '\n');
     return true;
   }
   if (!strcmp(el, "p") || !strcmp(el, "div") || !strcmp(el, "li") ||
       !strcmp(el, "ul") || !strcmp(el, "ol") || !strcmp(el, "blockquote")) {
     parse_push(p, TAG_UNKNOWN);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     if (!hidden) {
       AppendCapturedTableSeparator(p, ' ');
       OpenCapturedEmphasis(p, el, attr, elem_css);
@@ -329,7 +326,7 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   }
   if (XmlNameMatches(el, "img") || XmlNameMatches(el, "image")) {
     parse_push(p, TAG_UNKNOWN);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     // Images in table cells can't be positioned in columns; suppress them
     // entirely. BuildTableLines skips empty cells, so image-only tables
     // produce no output. Images outside tables still render normally.
@@ -337,17 +334,17 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
   }
   if (!strcmp(el, "script")) {
     parse_push(p, TAG_SCRIPT);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     return true;
   }
   if (!strcmp(el, "style")) {
     parse_push(p, TAG_STYLE);
-    HideCurrentStack(p, hidden);
+    book_xml_parser_support::SetCurrentStackHidden(p, hidden);
     return true;
   }
 
   parse_push(p, TAG_UNKNOWN);
-  HideCurrentStack(p, hidden);
+  book_xml_parser_support::SetCurrentStackHidden(p, hidden);
   if (!hidden) OpenCapturedEmphasis(p, el, attr, elem_css);
   return true;
 }

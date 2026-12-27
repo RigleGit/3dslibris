@@ -370,7 +370,7 @@ void start(void *data, const char *el, const char **attr) {
         const book_xml_css_style_utils::MarginTopResult mtr =
             book_xml_css_style_utils::ParseMarginTop(el_style_raw);
         if (mtr.unit == book_xml_css_style_utils::MarginTopResult::Unit::None) {
-          const int line_h = ts->GetHeight() + ts->linespacing;
+          const int line_h = book_xml_screen_advance::LineStep(ts);
           QueueBlockSpacingFromMarginResult(
               p, el, "padding-top-inline", ptr, line_h, 0);
         }

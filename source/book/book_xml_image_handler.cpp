@@ -50,12 +50,6 @@ static const char *InlineImageLayoutModeToStringLocal(
   }
 }
 
-static bool BlankLineLocal(const parsedata_t *p) {
-  if (!p || p->buflen < 3 || p->buf[p->buflen - 3] == TEXT_HR_BOUNDS)
-    return true;
-  return (p->buf[p->buflen - 1] == '\n') && (p->buf[p->buflen - 2] == '\n');
-}
-
 static bool IsDecorativeLeadingBandImage(const InlineImageLayoutPlan &plan,
                                          bool leading_paragraph_image,
                                          int line_step) {
@@ -222,12 +216,12 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
 
   if (ParseElementClearLocal(attr, elem_css) !=
       book_xml_css_style_utils::ClearMode::None) {
-    if (!BlankLineLocal(p) && p->linebegan)
+    if (!book_xml_screen_advance::Blankline(p) && p->linebegan)
       fns.linefeed(p);
   }
 
   if (img_style) {
-    const int line_h = ts->GetHeight() + ts->linespacing;
+    const int line_h = book_xml_screen_advance::LineStep(ts);
     const book_xml_css_style_utils::MarginTopResult mtr =
         book_xml_css_style_utils::ParseMarginTop(img_style);
     const int default_lf = 0;
@@ -287,7 +281,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
     const int plan_pen_x = p->pen.x;
     const int plan_pen_y = p->pen.y;
     const bool plan_paragraph_has_content = p->paragraph_has_content;
-    const int line_step = ts->GetHeight() + ts->linespacing;
+    const int line_step = book_xml_screen_advance::LineStep(ts);
     const bool decorative_leading_band =
         IsDecorativeLeadingBandImage(image_plan, leading_paragraph_image,
                                      line_step);
@@ -320,7 +314,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
         epub_image_utils::LooksLikeSvgWrapper(resolved,
                                               std::vector<u8>())) {
       const char *fallback = "[illustration]";
-      if (!BlankLineLocal(p))
+      if (!book_xml_screen_advance::Blankline(p))
         fns.linefeed(p);
       fns.emit_chardata(p, fallback, (int)strlen(fallback));
       fns.linefeed(p);
@@ -419,7 +413,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
           resolved.empty() ? "-" : resolved.c_str());
     #endif
       if (img_style) {
-        const int line_h = ts->GetHeight() + ts->linespacing;
+        const int line_h = book_xml_screen_advance::LineStep(ts);
         const book_xml_css_style_utils::MarginTopResult mbr =
             book_xml_css_style_utils::ParseMarginBottom(img_style);
         const int lf_count =
@@ -449,7 +443,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
     }
   } else {
     const char *fallback = "[illustration]";
-    if (!BlankLineLocal(p))
+    if (!book_xml_screen_advance::Blankline(p))
       fns.linefeed(p);
     fns.emit_chardata(p, fallback, (int)strlen(fallback));
     fns.linefeed(p);

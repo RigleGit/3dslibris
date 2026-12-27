@@ -161,19 +161,6 @@ static void FinalizePlainPage(parsedata_t *p) {
   }
 }
 
-static void PlainAppendScreenBreakIfNeeded(parsedata_t *p) {
-  if (!p)
-    return;
-
-  if (p->buflen <= 0)
-    return;
-
-  if (p->buf[p->buflen - 1] == TEXT_SCREEN_BREAK)
-    return;
-
-  parse_append_page_byte(p, TEXT_SCREEN_BREAK);
-}
-
 static void PlainAdvanceScreen(parsedata_t *p) {
   if (!p || !p->ts || !p->book)
     return;
@@ -191,7 +178,7 @@ static void PlainAdvanceScreen(parsedata_t *p) {
     book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
     p->screen = 0;
   } else {
-    PlainAppendScreenBreakIfNeeded(p);
+    book_xml_screen_advance::AppendScreenBreakIfNeeded(p);
     p->screen = 1;
   }
 

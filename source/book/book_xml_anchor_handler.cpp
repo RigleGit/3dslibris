@@ -7,6 +7,7 @@
     them with the book, and emits TEXT_LINK_START/END tokens into the page buffer.
 */
 
+#include "book/book_xml_screen_advance.h"
 #include "shared/string_utils.h"
 #include "book/book_xml_anchor_handler.h"
 #include "book/book.h"
@@ -85,8 +86,7 @@ void HandleAnchorEnd(parsedata_t *p, const AnchorHandlerFns &fns) {
       parse_append_page_byte(p, TEXT_LINK_END);
   }
   // TOC/Nav documents are dense anchor lists; force line breaks for readability.
-  if (DocLooksLikeTocDoc(p) && p->linebegan && p->buflen > 0 &&
-      p->buf[p->buflen - 1] != '\n') {
+  if (DocLooksLikeTocDoc(p) && book_xml_screen_advance::IsMidLine(p)) {
     fns.linefeed(p);
   }
 }
