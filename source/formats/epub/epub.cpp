@@ -36,7 +36,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <new>
 #include <memory>
 
-#include "formats/epub/epub_cache.h"
 #include "formats/epub/epub_manifest.h"
 #include "formats/epub/epub_toc.h"
 
@@ -90,10 +89,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <unordered_map>
 #include <vector>
 
-#ifndef EPUB_METADATA_TRACE
-#define EPUB_METADATA_TRACE 0
-#endif
-
 typedef BookParseDeps EpubDeps;
 
 static EpubDeps BuildEpubDeps(Book *book) { return BuildBookParseDeps(book); }
@@ -104,12 +99,6 @@ static bool ShouldAbortEpubOpen(Book *book) {
            book->GetStatusReporter()->ShouldAbortWork()) ||
           book->IsOpenAbortRequested());
 }
-
-#ifdef DSLIBRIS_DEBUG
-static u64 SafeElapsedMs(u64 later, u64 earlier) {
-  return later >= earlier ? (later - earlier) : 0;
-}
-#endif
 
 using epub_toc_diag_utils::ClipForDiag;
 using epub_toc_diag_utils::LogResolvedChapterSamples;
@@ -282,20 +271,12 @@ static int ParseEpubSpineDocuments(
     unzFile uf, Book *book, epub_data_t *parsedata,
     const std::string &archive_path, const std::string &folder,
     const std::vector<std::string> &hrefs, const EpubDeps &deps,
-    std::map<std::string, u16> *page_start_by_href,
-    epub_page_cache::StreamWriter *stream_writer, SpineCursor *resume,
-    epub_relayout_memo::TocMemo *toc_memo
-#ifdef DSLIBRIS_DEBUG
-    ,
-    u64 *t_after_content
-#endif
-) {
+    std::map<std::string, u16> *page_start_by_href, SpineCursor &work,
+    epub_relayout_memo::TocMemo *toc_memo) {
   if (!uf || !book || !parsedata || !page_start_by_href)
     return 1;
 
   IStatusReporter *reporter = deps.reporter;
-  SpineCursor local;
-  SpineCursor &work = resume ? *resume : local;
   epub_zip_utils::ZipEntryIndex &zip_index = work.zip_index;
   int rc = 0;
   if (!work.initialized) {
@@ -335,7 +316,7 @@ static int ParseEpubSpineDocuments(
 #endif
   const size_t initial = work.next;
   for (size_t i = work.next; i < hrefs.size(); i++) {
-    if (resume && i != initial)
+    if (i != initial)
       return kSpinePending;
     work.next = i + 1;
     if (open_cancel_poll::Poll(book, reporter, "epub-spine-loop")) {
@@ -425,12 +406,6 @@ static int ParseEpubSpineDocuments(
           book->SetChapterDocStartPage(path_key, doc_first_page);
           if (page_start_by_href->find(path_key) == page_start_by_href->end())
             (*page_start_by_href)[path_key] = doc_first_page;
-          if (stream_writer && stream_writer->IsOpen()) {
-            if (!stream_writer->FlushPages(book, chapter_start_page)) {
-              rc = BOOK_ERR_CANCELLED;
-              break;
-            }
-          }
         }
         continue;
       }
@@ -452,12 +427,6 @@ static int ParseEpubSpineDocuments(
         if (page_start_by_href->find(path_key) == page_start_by_href->end())
           (*page_start_by_href)[path_key] = doc_first_page;
       }
-      if (stream_writer && stream_writer->IsOpen()) {
-        if (!stream_writer->FlushPages(book, chapter_start_page)) {
-          rc = BOOK_ERR_CANCELLED;
-          break;
-        }
-      }
 #ifdef DSLIBRIS_DEBUG
       if (reporter && (spine_doc_index % 20 == 0 || spine_doc_index == 1)) {
 #ifdef __3DS__
@@ -475,9 +444,6 @@ static int ParseEpubSpineDocuments(
                  heap_arena);
         }
 #endif
-        if (!resume && (spine_doc_index % 20 == 0 || spine_doc_index == 1))
-          book->NotifySpineProgress((unsigned)spine_doc_index,
-                                    (unsigned)hrefs.size());
 #ifdef DSLIBRIS_DEBUG
       if (reporter) {
         u64 doc_ms = osGetTime() - t_doc_begin;
@@ -508,13 +474,9 @@ static int ParseEpubSpineDocuments(
   // The last page may still be held back for a following plate; nothing
   // follows now.
   if (parsedata->spread_carry.pending) {
-    const u16 held_at = book->GetPageCount();
     book_xml_screen_advance::FlushSpreadCarryToBook(
         book, &parsedata->spread_carry, true);
     parsedata->spread_carry.Clear();
-    if (stream_writer && stream_writer->IsOpen() &&
-        !stream_writer->FlushPages(book, held_at))
-      rc = BOOK_ERR_CANCELLED;
   }
   work.done = true;
   parsedata->spread_carry.toc_doc_keys.clear();
@@ -529,8 +491,6 @@ static int ParseEpubSpineDocuments(
     work.css_zip = NULL;
   }
 #ifdef DSLIBRIS_DEBUG
-  if (t_after_content)
-    *t_after_content = osGetTime();
   if (reporter) {
     const text_layout_utils::PerfStats after =
         text_layout_utils::GetPerfStats();
@@ -606,191 +566,6 @@ static int ParseEpubSpineDocuments(
   }
 #endif
   return rc;
-}
-
-int epub(Book *book, std::string name, bool metadataonly) {
-  const EpubDeps deps = BuildEpubDeps(book);
-  IStatusReporter *reporter = deps.reporter;
-  int rc = 0;
-  epub_data_t parsedata{};
-#ifdef DSLIBRIS_DEBUG
-  u64 t_parse_begin = osGetTime();
-  u64 t_after_container = t_parse_begin;
-  u64 t_after_rootfile = t_parse_begin;
-  u64 t_after_content = t_parse_begin;
-#endif
-  if (reporter && (!metadataonly || EPUB_METADATA_TRACE))
-    DBG_LOG(reporter, "EPUB: parse begin");
-
-  bool cache_loaded = false;
-  if (!metadataonly && !ShouldAbortEpubOpen(book)) {
-    // The metadata cache supplies fields not stored in .epc (author, language,
-    // etc.). A complete page/TOC hit needs no ZIP or package XML at all.
-    const bool have_metadata = book->TryLoadMetadataFromCache();
-    // Hyphenation on with no known language names the hyphenation-off entry;
-    // wait for the manifest language instead of reusing those pages.
-    const bool key_known = have_metadata || !book->HyphenationNeedsLanguage();
-    cache_loaded = key_known && epub_page_cache::TryLoad(book, name.c_str(),
-                                deps.ts ? (int)deps.ts->GetPixelSize() : 0,
-                                deps.ts ? (int)deps.ts->linespacing : 0,
-                                deps.paragraph_spacing, deps.paragraph_indent,
-                                deps.orientation,
-                                deps.ts ? (int)deps.ts->margin.left : 0,
-                                deps.ts ? (int)deps.ts->margin.right : 0,
-                                deps.ts ? (int)deps.ts->margin.top : 0,
-                                deps.ts ? (int)deps.ts->margin.bottom : 0,
-                                deps.ts ? deps.ts->GetFontFile(TEXT_STYLE_REGULAR).c_str() : NULL);
-    if (cache_loaded && have_metadata && !book->GetChapters().empty()) {
-      if (reporter)
-        DBG_LOGF(reporter, "EPUB: page cache hit pages=%u chapters=%u (no ZIP)",
-                 (unsigned)book->GetPageCount(),
-                 (unsigned)book->GetChapters().size());
-      return FinalizeEpubParse(NULL, &parsedata, book, name, deps, 0, false);
-    }
-    if (ShouldAbortEpubOpen(book))
-      return FinalizeEpubParse(NULL, &parsedata, book, name, deps,
-                               BOOK_ERR_CANCELLED, false);
-  }
-
-  unzFile uf = NULL;
-  rc = OpenEpubArchive(name, &uf);
-  if (rc != 0)
-    return rc;
-
-  std::string folder;
-  rc = LoadEpubPackageForParse(
-      uf, book, &parsedata, &folder, metadataonly, deps
-#ifdef DSLIBRIS_DEBUG
-      ,
-      &t_after_container, &t_after_rootfile
-#endif
-  );
-  if (rc == 2) {
-    unzClose(uf);
-    epub_data_delete(&parsedata);
-    return rc;
-  }
-  if (rc == 0 && ShouldAbortEpubOpen(book))
-    return FinalizeEpubParse(uf, &parsedata, book, name, deps,
-                             BOOK_ERR_CANCELLED, false);
-
-  if (rc == 0)
-    ApplyEpubMetadataOnlyResult(book, parsedata, folder);
-
-  if (metadataonly) {
-    unzClose(uf);
-    epub_data_delete(&parsedata);
-    if (reporter && EPUB_METADATA_TRACE) {
-      DBG_LOGF(reporter,
-               "EPUB: metadata timing container=%llums opf=%llums total=%llums",
-               (unsigned long long)SafeElapsedMs(t_after_container,
-                                                 t_parse_begin),
-               (unsigned long long)SafeElapsedMs(t_after_rootfile,
-                                                 t_after_container),
-               (unsigned long long)SafeElapsedMs(osGetTime(), t_parse_begin));
-      DBG_LOG(reporter, "EPUB: metadata done");
-    }
-    return rc;
-  }
-
-  if (cache_loaded) {
-    if (reporter) {
-      DBG_LOGF(reporter, "EPUB: page cache hit pages=%u chapters=%u",
-               (unsigned)book->GetPageCount(),
-               (unsigned)book->GetChapters().size());
-#ifdef DSLIBRIS_DEBUG
-      DBG_LOGF(reporter, "EPUB: timing cache_total=%llums",
-               (unsigned long long)(osGetTime() - t_parse_begin));
-#endif
-    }
-    bool repaired_toc = false;
-    if (book->GetChapters().empty() && book->GetPageCount() > 0) {
-      std::map<std::string, u16> page_start_by_href;
-      BuildPageStartMapFromPackage(parsedata, folder, book, &page_start_by_href);
-      ResolveEpubTocFromPackageData(uf, book, parsedata, folder,
-                                    page_start_by_href, reporter);
-      repaired_toc = !book->GetChapters().empty();
-    }
-    return FinalizeEpubParse(uf, &parsedata, book, name, deps, 0, repaired_toc);
-  }
-
-  std::vector<std::string> hrefs = BuildEpubSpineDocumentList(parsedata);
-  if (ShouldAbortEpubOpen(book))
-    return FinalizeEpubParse(uf, &parsedata, book, name, deps,
-                             BOOK_ERR_CANCELLED, false);
-  std::map<std::string, u16> page_start_by_href;
-  epub_relayout_memo::TocMemo toc_memo;
-
-  epub_page_cache::StreamWriter stream_writer;
-  // Avoid SD cache writes on the critical first-open path. The pages remain
-  // resident for reading, and FinalizeEpubParse marks the cache save pending so
-  // it can be saved between reader inputs, or completed when the book is closed.
-  const bool use_stream = false;
-
-  rc = ParseEpubSpineDocuments(uf, book, &parsedata, name, folder, hrefs, deps,
-                               &page_start_by_href,
-                               use_stream ? &stream_writer : NULL, NULL,
-                               &toc_memo
-#ifdef DSLIBRIS_DEBUG
-                               ,
-                               &t_after_content
-#endif
-  );
-  if (rc == 0 && (ShouldAbortEpubOpen(book) || book->GetPageCount() == 0)) {
-    rc = ShouldAbortEpubOpen(book) ? BOOK_ERR_CANCELLED : 1;
-    if (reporter) {
-      DBG_LOGF(reporter,
-               "EPUB: empty-result rc=%d hrefs=%u docs=%u pages=%u aborted=%u",
-               rc, (unsigned)hrefs.size(), (unsigned)page_start_by_href.size(),
-               (unsigned)book->GetPageCount(),
-               ShouldAbortEpubOpen(book) ? 1u : 0u);
-    }
-  }
-  if (rc != 0) {
-    stream_writer.Abort();
-    return FinalizeEpubParse(uf, &parsedata, book, name, deps, rc, false);
-  }
-  if (open_cancel_poll::Poll(book, reporter, "epub-content-done")) {
-    stream_writer.Abort();
-    return FinalizeEpubParse(uf, &parsedata, book, name, deps,
-                             BOOK_ERR_CANCELLED, false);
-  }
-  if (reporter) {
-    char msg[96];
-    snprintf(msg, sizeof(msg), "EPUB: content done pages=%u",
-             (unsigned)book->GetPageCount());
-    DBG_LOG(reporter, msg);
-    DBG_LOGF(reporter,
-             "EPUB: timing container=%llums opf=%llums spine=%llums total=%llums docs=%u pages=%u",
-             (unsigned long long)SafeElapsedMs(t_after_container,
-                                               t_parse_begin),
-             (unsigned long long)SafeElapsedMs(t_after_rootfile,
-                                               t_after_container),
-             (unsigned long long)SafeElapsedMs(t_after_content,
-                                               t_after_rootfile),
-             (unsigned long long)SafeElapsedMs(t_after_content,
-                                               t_parse_begin),
-             (unsigned)page_start_by_href.size(),
-             (unsigned)book->GetPageCount());
-    }
-
-
-  ResolveEpubTocFromPackageData(uf, book, parsedata, folder, page_start_by_href,
-                                reporter, &toc_memo);
-  if (open_cancel_poll::Poll(book, reporter, "epub-toc-finalize")) {
-    stream_writer.Abort();
-    return FinalizeEpubParse(uf, &parsedata, book, name, deps,
-                             BOOK_ERR_CANCELLED, false);
-  }
-
-  bool stream_saved = false;
-  if (use_stream) {
-    stream_saved = stream_writer.Finalize(book);
-    if (!stream_saved)
-      stream_writer.Abort();
-  }
-  return FinalizeEpubParse(uf, &parsedata, book, name, deps, rc,
-                           !stream_saved);
 }
 
 int epub_extract_cover(Book *book, const std::string &epubpath) {
@@ -1311,13 +1086,8 @@ Preparation::Result Preparation::Step() {
     const u64 begin = osGetTime();
     const int rc =
         ParseEpubSpineDocuments(s.zip, s.book, &s.data, s.source, s.folder,
-                                s.hrefs, s.deps, &s.page_starts, NULL, &s.spine,
-                                &s.toc_memo
-#ifdef DSLIBRIS_DEBUG
-                                ,
-                                NULL
-#endif
-        );
+                                s.hrefs, s.deps, &s.page_starts, s.spine,
+                                &s.toc_memo);
     s.parse_ms += osGetTime() - begin;
     if (rc != 0 && rc != kSpinePending) {
       if (rc == BOOK_ERR_CANCELLED || ShouldAbortEpubOpen(s.book)) {

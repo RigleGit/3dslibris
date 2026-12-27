@@ -428,69 +428,6 @@ LoadSession::Result LoadSession::Step() {
   return s.result;
 }
 
-bool TryLoad(Book *book, const char *book_path, int pixel_size,
-             int line_spacing, int paragraph_spacing, int paragraph_indent,
-             int orientation, int margin_left, int margin_right, int margin_top,
-             int margin_bottom, const char *regular_font) {
-  if (!book || !book_path)
-    return false;
-  EnsureCacheDirs();
-  const page_cache_utils::PageCacheLayoutParams params =
-      page_cache_utils::BuildLayoutParams(
-          book_path, pixel_size, line_spacing, paragraph_spacing,
-          paragraph_indent, orientation, margin_left, margin_right, margin_top,
-          margin_bottom, regular_font);
-  const std::string path = BuildCachePath(book, book_path, params);
-  LoadSession reader;
-  LoadSession::Result result = reader.Begin(book, path);
-  while (result == LoadSession::Pending)
-    result = reader.Step();
-  if (result == LoadSession::Corrupt)
-    remove(path.c_str());
-  return result == LoadSession::Complete;
-}
-
-void Save(Book *book, const char *book_path, int pixel_size,
-          int line_spacing, int paragraph_spacing, int paragraph_indent,
-          int orientation, int margin_left, int margin_right, int margin_top,
-          int margin_bottom, const char *regular_font, bool closing) {
-  if (!book || !book_path || book->GetPageCount() == 0)
-    return;
-  StreamWriter writer;
-  if (!writer.Begin(book, book_path, pixel_size, line_spacing,
-                    paragraph_spacing, paragraph_indent, orientation,
-                    margin_left, margin_right, margin_top, margin_bottom,
-                    regular_font))
-    return;
-  if (!writer.FlushPages(book, 0, closing) || !writer.Finalize(book, closing))
-    writer.Abort();
-}
-
-void SavePending(Book *book, bool closing) {
-  if (!book || !book->HasPendingEpubPageCacheSave())
-    return;
-
-  const char *folder = book->GetFolderName();
-  const char *file = book->GetFileName();
-  if (!folder || !*folder || !file || !*file) {
-    book->SetPendingEpubPageCacheSave(false);
-    return;
-  }
-
-  std::string path(folder);
-  path.push_back('/');
-  path += file;
-
-  const Book::EpubCacheSaveParams &p = book->GetEpubCacheSaveParams();
-  Save(book, path.c_str(),
-       p.pixel_size, p.line_spacing, p.paragraph_spacing, p.paragraph_indent,
-       p.orientation, p.margin_left, p.margin_right, p.margin_top,
-       p.margin_bottom, p.regular_font.empty() ? NULL : p.regular_font.c_str(),
-       closing);
-
-  book->SetPendingEpubPageCacheSave(false);
-}
-
 struct StreamWriter::State {
   enum Stage { Pages, Search, Chapters, Documents, Anchors, Images, Links, Commit, Done };
   typedef std::unordered_map<std::string, u16> References;

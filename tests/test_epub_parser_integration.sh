@@ -125,7 +125,6 @@ EOF
   "$TEST_ROOT/source/formats/epub/epub_page_cache.cpp" \
   "$TEST_ROOT/source/formats/common/reflow_block_cache.cpp" \
   "$TEST_ROOT/source/formats/common/page_cache_codec.cpp" \
-  "$TEST_ROOT/source/formats/epub/epub_cache.cpp" \
   "$TEST_ROOT/source/formats/common/plain_parser.cpp" \
   "$TEST_ROOT/source/formats/common/plain_text_stream.cpp" \
   "$TEST_ROOT/source/formats/common/plain_text_perf_utils.cpp" \

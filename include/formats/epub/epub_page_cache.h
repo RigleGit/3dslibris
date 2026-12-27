@@ -45,19 +45,6 @@ private:
   LoadSession &operator=(const LoadSession &);
 };
 
-bool TryLoad(Book *book, const char *book_path, int pixel_size,
-             int line_spacing, int paragraph_spacing, int paragraph_indent,
-             int orientation, int margin_left, int margin_right, int margin_top,
-             int margin_bottom, const char *regular_font);
-
-void Save(Book *book, const char *book_path, int pixel_size,
-          int line_spacing, int paragraph_spacing, int paragraph_indent,
-          int orientation, int margin_left, int margin_right, int margin_top,
-          int margin_bottom, const char *regular_font,
-          bool closing = false);
-
-void SavePending(Book *book, bool closing = false);
-
 class StreamWriter {
 public:
   enum StepResult { Pending, Complete, Failed };
