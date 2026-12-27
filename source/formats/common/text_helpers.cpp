@@ -54,6 +54,18 @@ std::string DecodeMostlyUtf8WithCp1252Fallback(const std::string &in,
   return utf8_utils::DecodeMostlyUtf8WithCp1252Fallback(in, invalid_out);
 }
 
+// A UTF-8 file with a few damaged bytes still has far more lead+continuation
+// pairs than bad bytes; CP1252 text hardly forms any pair.
+static bool IsDamagedUtf8(const std::string &raw) {
+  size_t pairs = 0;
+  for (size_t i = 0; i + 1 < raw.size(); i++) {
+    if ((unsigned char)raw[i] >= 0xC0 &&
+        ((unsigned char)raw[i + 1] & 0xC0) == 0x80)
+      pairs++;
+  }
+  return pairs > 4 * utf8_utils::CountUtf8InvalidLeadBytes(raw);
+}
+
 std::string NormalizeTextUtf8(std::string raw) {
   if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF &&
       (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) {
@@ -61,6 +73,8 @@ std::string NormalizeTextUtf8(std::string raw) {
   }
   if (utf8_utils::IsValidUtf8(raw))
     return raw;
+  if (IsDamagedUtf8(raw))
+    return utf8_utils::DecodeMostlyUtf8WithCp1252Fallback(raw, NULL);
   return utf8_utils::DecodeCp1252ToUtf8(raw);
 }
 
