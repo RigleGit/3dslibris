@@ -275,10 +275,13 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
 
   Text *ts = p->ts;
   InlineImageLayoutPlan image_plan{};
-  p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x, p->pen.y,
-                                 p->linebegan, image_context, &image_plan, 0,
+  const int gap = book_xml_screen_advance::PictureTopGap(p);
+  p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
+                                 p->pen.y + gap, p->linebegan, image_context,
+                                 &image_plan, 0,
                                  text_token_utils::ScreenShowsContent(
                                      p->buf, p->buflen));
+  book_xml_screen_advance::SetPictureTopGap(&image_plan, gap);
 
   if (image_plan.advance_before)
     PlainAdvanceScreen(p);

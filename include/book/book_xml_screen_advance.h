@@ -13,6 +13,7 @@ struct parsedata_t;
 struct SpreadCarry;
 class Book;
 class Text;
+struct InlineImageLayoutPlan;
 
 namespace book_xml_css_style_utils {
 struct MarginTopResult;
@@ -33,10 +34,17 @@ bool IsMidLine(const parsedata_t *p);
 // Add TEXT_SCREEN_BREAK unless the page is empty or already ends with one.
 void AppendScreenBreakIfNeeded(parsedata_t *p);
 
+// Rows a picture must leave empty under the line above it, when that line is in
+// letters larger than the book's: their tails reach further down than the line
+// spacing.
+int PictureTopGap(const parsedata_t *p);
+// Adds them to a plan that puts the picture on rows of its own on this screen.
+void SetPictureTopGap(InlineImageLayoutPlan *plan, int gap);
+
 // Emit a '\n' token and advance pen to the next line.
 void Linefeed(parsedata_t *p);
 
-// True if the last two bytes in the page buffer are both '\n' (blank line).
+// True after a blank line or a rule, and on a page that is barely started.
 bool Blankline(parsedata_t *p);
 
 // Emit a linefeed only if the current line has content and is not already blank.

@@ -909,6 +909,124 @@ void TestSizeChangeKeepsTheBlankLine() {
   test::ExpectEq("screen breaks after a size change", screens("small"), 0);
 }
 
+// A picture starts below the tails of a line in larger letters. After a line in
+// the letters of the book it stays where it was.
+void TestPictureClearsLargerLettersAbove() {
+  // 100x80: too tall to sit inside a line, even a heading's.
+  const char *block =
+      "iVBORw0KGgoAAAANSUhEUgAAAGQAAABQCAAAAADKYo8zAAAAN0lEQVR42u3NMQEAAAwCIHPa"
+      "P4gt9gwKkB6IRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCS/kgEM1f0XVHoUigAAAABJRU5E"
+      "rkJggg==";
+  for (const unsigned char orientation : {0, 2})
+    for (const char *above : {"h1", "big", "inside h1", "body"}) {
+      Text text;
+      text.capture_rendered_text = true;
+      text.SetPixelSize(14);
+      std::vector<u16> top(400 * 400), bottom(400 * 400);
+      text.screentop = top.data();
+      text.screenbottom = bottom.data();
+      BookContext ctx;
+      ctx.text = &text;
+      ctx.orientation = &orientation;
+      Book book(ctx);
+      test::ExpectTrue("store picture",
+                       book.StoreFb2InlineImage("block", block));
+      parsedata_t parsed;
+      parse_init(&parsed);
+      parsed.ts = &text;
+      parsed.book = &book;
+      parsed.pen.x = text.margin.left;
+      parsed.pen.y = text.margin.top + text.GetHeight();
+      const char *none[] = {nullptr};
+      const char *image[] = {"src", "#block", nullptr};
+      const auto start = [&](const char *name, const char **attr) {
+        xml::book::start(&parsed, name, attr);
+      };
+      const auto end = [&](const char *name) {
+        xml::book::end(&parsed, name);
+      };
+      const auto picture = [&]() {
+        start("img", image);
+        end("img");
+      };
+      start("body", none);
+      const std::string kind = above;
+      if (kind == "inside h1") {
+        start("h1", none);
+        xml::book::chardata(&parsed, "A", 1);
+        picture();
+        end("h1");
+      } else {
+        const char *outer = kind == "h1" ? "h1" : "p";
+        start(outer, none);
+        if (kind == "big")
+          start("big", none);
+        xml::book::chardata(&parsed, "A", 1);
+        if (kind == "big")
+          end("big");
+        end(outer);
+        start("p", none);
+        picture();
+        end("p");
+      }
+      start("p", none);
+      xml::book::chardata(&parsed, "Z", 1);
+      end("p");
+      int paginated = parsed.pen.y;
+      for (int i = parsed.buflen - 1; i >= 0 && parsed.buf[i] != 'Z'; --i)
+        if (parsed.buf[i] == '\n')
+          paginated -= text.GetHeight() + text.linespacing;
+      Page *page = book.AppendPage();
+      page->SetBuffer(parsed.buf, parsed.buflen);
+      page->Draw(&text);
+      int baseline = 0, after = 0, line_size = 0;
+      for (const Text::RenderedGlyph &g : text.rendered_glyphs) {
+        if (g.codepoint == 'A') {
+          baseline = g.y;
+        }
+        if (g.codepoint == 'Z')
+          after = g.y;
+      }
+      // The size the line above was set in.
+      for (int i = 0; i + 1 < parsed.buflen && !line_size; ++i)
+        if (parsed.buf[i] == TEXT_FONT_SIZE)
+          line_size = parsed.buf[i + 1];
+      int image_top = -1;
+      for (const auto &entry : page->GetRenderedSelectables())
+        if (entry.kind == Page::IMAGE)
+          image_top = entry.bounds.y0;
+      const std::string label = kind + " o" + std::to_string(orientation);
+      if (kind == "body")
+        test::ExpectEq((label + " picture top").c_str(), image_top,
+                       baseline + text.linespacing);
+      else
+        test::ExpectEq((label + " picture top").c_str(), image_top,
+                       baseline + line_size / 4);
+      test::ExpectEq((label + " text after it").c_str(), after, paginated);
+    }
+  // The plain-text path, under a line of 21 pixel letters.
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectTrue("store picture", book.StoreFb2InlineImage("block", block));
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.ts = &text;
+  parsed.book = &book;
+  parsed.pen.x = text.margin.left;
+  parsed.pen.y = text.margin.top + 40;
+  for (u32 word : {(u32)TEXT_FONT_SIZE, (u32)21, (u32)'A', (u32)TEXT_FONT_SIZE,
+                   (u32)14, (u32)'\n'})
+    parse_append_page_byte(&parsed, word);
+  plain_parser::MakeContinueCallbacks().append_inline_image_to_parsedata(
+      &parsed, book.RegisterInlineImage("fb2:block"),
+      INLINE_IMAGE_CONTEXT_DEFAULT);
+  test::ExpectEq("plain text picture gap",
+                 (int)((parsed.buf[7] & (TEXT_IMAGE_PLAN_FLAG - 1)) >> 4),
+                 21 / 4 - text.linespacing);
+}
+
 // A picture is six words: on a nearly full page they go whole to the next one.
 void TestPictureWordsAreNeverCutByThePageLimit() {
   Text text;
@@ -5898,6 +6016,7 @@ int main(int argc, char **argv) {
   TestTokenArgumentsAreNotReadAsText();
   TestFullPageBufferLosesNoText();
   TestSizeChangeKeepsTheBlankLine();
+  TestPictureClearsLargerLettersAbove();
   TestOpaqueInlineCacheBudget();
   TestOnlyScreenBreakChangesScreen();
   TestPageAlignmentRedrawMeasurements();

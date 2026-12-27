@@ -40,6 +40,19 @@ static void LinefeedRLocal(parsedata_t *p, const char *tag,
   book_xml_screen_advance::Linefeed(p);
 }
 
+// The size the book is set in, under any element that changed it.
+static u8 BookPixelSize(const parsedata_t *p) {
+  for (u8 i = 0; i < p->stacksize; ++i) {
+    const ElementState &e = p->elements[i];
+    const u8 size = e.font_size_restore ? e.font_size_restore
+                    : e.heading_font_size_emitted ? e.heading_saved_font_size
+                                                  : 0;
+    if (size)
+      return size;
+  }
+  return p->ts->GetPixelSize();
+}
+
 // Height of the first row of the screen just opened. Page::Draw places the pen
 // of a page before it reads the page's first token, so with the size of the
 // book, even when the page opens inside smaller or larger letters. The second
@@ -47,21 +60,14 @@ static void LinefeedRLocal(parsedata_t *p, const char *tag,
 static int FirstRowHeight(const parsedata_t *p, int lineheight) {
   if (p->screen != 0)
     return lineheight;
-  for (u8 i = 0; i < p->stacksize; ++i) {
-    const ElementState &e = p->elements[i];
-    const u8 book_size = e.font_size_restore ? e.font_size_restore
-                         : e.heading_font_size_emitted
-                             ? e.heading_saved_font_size
-                             : 0;
-    if (!book_size)
-      continue;
-    const u8 size = p->ts->GetPixelSize();
-    p->ts->SetPixelSize(book_size);
-    const int height = p->ts->GetHeight();
-    p->ts->SetPixelSize(size);
-    return height;
-  }
-  return lineheight;
+  const u8 size = p->ts->GetPixelSize();
+  const u8 book_size = BookPixelSize(p);
+  if (book_size == size)
+    return lineheight;
+  p->ts->SetPixelSize(book_size);
+  const int height = p->ts->GetHeight();
+  p->ts->SetPixelSize(size);
+  return height;
 }
 
 static int CountRenderableLineSlots(int pen_y, int max_height,
@@ -105,6 +111,29 @@ bool OpensScreen(const parsedata_t *p) {
     if (text_token_utils::ScreenShowsContent(p->buf + i, 1))
       return false;
   return true;
+}
+
+void SetPictureTopGap(InlineImageLayoutPlan *plan, int gap) {
+  if (plan->mode != INLINE_IMAGE_LAYOUT_BAND || plan->advance_before)
+    return;
+  plan->top_gap = gap;
+  plan->vertical_space_after_draw += gap;
+}
+
+int PictureTopGap(const parsedata_t *p) {
+  if (!p || !p->ts)
+    return 0;
+  // The line right above: the open one, or the one a single newline ended.
+  const BufferTail &tail = parse_buffer_tail(p);
+  if (tail.line_breaks != (p->linebegan ? 0 : 1) ||
+      tail.line_size <= BookPixelSize(p))
+    return 0;
+  Text *ts = p->ts;
+  const u8 size = ts->GetPixelSize();
+  ts->SetPixelSize((u8)tail.line_size);
+  const int gap = (int)ts->GetDescent() - ts->linespacing;
+  ts->SetPixelSize(size);
+  return gap > 0 ? gap : 0;
 }
 
 void Linefeed(parsedata_t *p) {

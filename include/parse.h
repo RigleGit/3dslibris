@@ -197,6 +197,9 @@ struct BufferTail {
 	u32 content_before = 0; //!< the one like it before that
 	int content_at = -1;
 	bool rtl_line = false; //!< the open line holds right-to-left text
+	u32 size = 0;          //!< last size written; 0 = none, the book's
+	u32 line_size = 0;     //!< largest one in the last line with text
+	int line_breaks = 0;   //!< newlines written after that line
 };
 
 struct parsedata_t {

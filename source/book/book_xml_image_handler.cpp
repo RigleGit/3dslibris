@@ -268,15 +268,19 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
             : (leading_paragraph_image
                   ? INLINE_IMAGE_CONTEXT_LEADING_PARAGRAPH
                   : INLINE_IMAGE_CONTEXT_DEFAULT);
-    p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
-                                   p->pen.y, p->linebegan,
-                                   image_context, &image_plan, author_max_w,
-                                   text_token_utils::ScreenShowsContent(
-                                       p->buf, p->buflen));
-
-    if (float_mode != book_xml_css_style_utils::FloatMode::None)
-      ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
-                                    ts->linespacing);
+    const auto plan_here = [&]() {
+      const int gap = book_xml_screen_advance::PictureTopGap(p);
+      p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
+                                     p->pen.y + gap, p->linebegan,
+                                     image_context, &image_plan, author_max_w,
+                                     text_token_utils::ScreenShowsContent(
+                                         p->buf, p->buflen));
+      if (float_mode != book_xml_css_style_utils::FloatMode::None)
+        ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
+                                      ts->linespacing);
+      book_xml_screen_advance::SetPictureTopGap(&image_plan, gap);
+    };
+    plan_here();
 
     const int plan_pen_x = p->pen.x;
     const int plan_pen_y = p->pen.y;
@@ -326,14 +330,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
       // Page::Draw plans the picture after this newline: plan it from there
       // too, or a tall one can take the whole screen only when drawn.
       fns.linefeed(p);
-      p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
-                                     p->pen.y, p->linebegan, image_context,
-                                     &image_plan, author_max_w,
-                                     text_token_utils::ScreenShowsContent(
-                                         p->buf, p->buflen));
-      if (float_mode != book_xml_css_style_utils::FloatMode::None)
-        ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
-                                      ts->linespacing);
+      plan_here();
     }
 
     if (image_plan.advance_before) {
@@ -348,14 +345,7 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
       author_max_w = book_xml_css_resolver::ParseImgWidthPx(
           img_width_attr, img_style, text_w, ts->GetHeight(), root_font_px,
           screen_width);
-      p->book->PlanInlineImageLayout(ts, image_id, p->screen, p->pen.x,
-                                    p->pen.y, p->linebegan, image_context,
-                                    &image_plan, author_max_w,
-                                    text_token_utils::ScreenShowsContent(
-                                        p->buf, p->buflen));
-      if (float_mode != book_xml_css_style_utils::FloatMode::None)
-        ApplyFloatImageLayoutOverride(&image_plan, p->linebegan,
-                                      ts->linespacing);
+      plan_here();
     }
     if (image_plan.line_break_before && p->linebegan)
       fns.linefeed(p);

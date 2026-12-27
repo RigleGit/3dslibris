@@ -61,6 +61,7 @@ public:
 
   // Layout metrics
   u8 GetHeight() const { return (u8)pixelsize; }
+  u8 GetDescent() const { return (u8)(pixelsize / 4); }
   // U+00AD (soft hyphen) measures 0, as in the real Text.
   u8 GetAdvance(u32 c) const {
     ++advance_calls;

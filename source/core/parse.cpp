@@ -74,6 +74,21 @@ const BufferTail &parse_buffer_tail(const parsedata_t *data) {
       tail.content = token;
       tail.content_at = tail.scanned;
     }
+    if (token == TEXT_FONT_SIZE) {
+      tail.size = data->buf[tail.scanned + 1];
+    } else if (token == '\n') {
+      tail.line_breaks++;
+    } else if (token == TEXT_SCREEN_BREAK || token == TEXT_IMAGE ||
+               token == TEXT_HR || token == TEXT_HR_BOUNDS) {
+      tail.line_size = 0;
+      tail.line_breaks = 0;
+    } else if (token > ' ' && !text_token_utils::IsLayoutToken(token)) {
+      if (tail.line_breaks > 0)
+        tail.line_size = 0;
+      tail.line_breaks = 0;
+      if (tail.size > tail.line_size)
+        tail.line_size = tail.size;
+    }
     if (token == TEXT_RTL_LINE_PX)
       tail.rtl_line = true;
     else if (token == '\n' || token == TEXT_SCREEN_BREAK)

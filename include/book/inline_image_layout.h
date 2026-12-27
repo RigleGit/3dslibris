@@ -59,6 +59,8 @@ struct InlineImageLayoutPlan {
   int vertical_space_after_draw;
   int next_text_screen;
   int page_breaks;
+  // Rows left empty above a band, for the tails of larger letters over it.
+  int top_gap;
 };
 
 InlineImageLayoutPlan PlanInlineImageLayout(const InlineImageLayoutRequest &req,
@@ -77,7 +79,8 @@ inline void EncodeInlineImageTokens(const InlineImageLayoutPlan &plan,
                                     unsigned align, unsigned image_id,
                                     uint32_t out[INLINE_IMAGE_TOKEN_WORDS]) {
   out[0] = TEXT_IMAGE_PLAN;
-  out[1] = TEXT_IMAGE_PLAN_FLAG | (align << 2) | (unsigned)plan.mode;
+  out[1] = TEXT_IMAGE_PLAN_FLAG | ((unsigned)plan.top_gap << 4) |
+           (align << 2) | (unsigned)plan.mode;
   out[2] = TEXT_IMAGE_PLAN_FLAG | (unsigned)plan.draw_width;
   out[3] = TEXT_IMAGE_PLAN_FLAG | (unsigned)plan.draw_height;
   out[4] = TEXT_IMAGE;
@@ -93,7 +96,9 @@ inline unsigned DecodeInlineImagePlan(const uint32_t *args, int linespacing,
   plan->mode = (InlineImageLayoutMode)(args[0] & 3);
   plan->draw_width = (int)(args[1] & value);
   plan->draw_height = (int)(args[2] & value);
+  plan->top_gap = (int)((args[0] & value) >> 4);
   if (plan->mode == INLINE_IMAGE_LAYOUT_BAND)
-    plan->vertical_space_after_draw = plan->draw_height + linespacing;
+    plan->vertical_space_after_draw =
+        plan->top_gap + plan->draw_height + linespacing;
   return (args[0] >> 2) & 3;
 }

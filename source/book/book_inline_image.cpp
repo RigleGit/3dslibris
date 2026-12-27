@@ -843,7 +843,7 @@ bool Book::DrawInlineImage(Text *ts, u16 image_id,
       } else {
         start_x = ts->margin.left + (text_w - draw_w) / 2;
       }
-      start_y = line_top;
+      start_y = line_top + plan.top_gap;
     }
   }
 
