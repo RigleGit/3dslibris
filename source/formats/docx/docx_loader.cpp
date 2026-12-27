@@ -1157,15 +1157,12 @@ static void DocxCloseParagraph(DocxState *s) {
     s->last_ws = true;
     return;
   }
-  if (!s->has_words) {
-    // A picture-only paragraph: a block picture already ended the line, a
-    // small one is still on it.
-    if (s->parsedata->linebegan)
-      DocxEmitRaw(s, "\n", 1);
-    s->pending_space = false;
-    return;
-  }
-  DocxEmitRaw(s, "\n\n", 2);
+  if (s->has_words)
+    DocxEmitRaw(s, "\n\n", 2);
+  // A picture-only paragraph: a block picture already ended the line, a small
+  // one is still on it.
+  else if (s->parsedata->linebegan)
+    DocxEmitRaw(s, "\n", 1);
   if (s->heading_aligned) {
     s->heading_aligned = false;
     book_xml_parser_support::EndPreformattedAlign(s->parsedata);

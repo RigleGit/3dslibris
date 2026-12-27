@@ -320,6 +320,21 @@ def layout_docs(folder, base):
         jc('Q09', 'start', extra=bidi), jc('Q10', 'end', extra=bidi),
         jc('Q11', None, style='Centro'), jc('Q12', None, style='Hijo'),
         jc('Q13', 'right', style='Centro')]), styles())
+    def head(val, content):
+        return p(style='Titre1', extra_ppr='<w:jc w:val="%s"/>' % val, raw=content)
+
+    pictured = []
+    tag = 0
+    for val in ('center', 'right'):
+        for content in (drawing('rId5'), run('Named ') + drawing('rId5')):
+            tag += 1
+            pictured.append(head(val, content) + jc('Q%02d' % tag, None))
+    write(folder / 'headpicture.docx', base + [
+        ('word/_rels/document.xml.rels', DOC_RELS),
+        ('word/media/image1.png', png(40, 30, (30, 90, 200))),
+        ('word/styles.xml', styles()),
+        ('word/document.xml', doc(''.join(pictured)))])
+
     both = '<w:pPrDefault><w:pPr><w:jc w:val="both"/></w:pPr></w:pPrDefault>'
     styled('jcdefaults.docx', jc('Q01', None) + jc('Q02', 'left') +
            jc('Q03', None, style='Izquierda') + jc('Q04', None, style='Centro'),

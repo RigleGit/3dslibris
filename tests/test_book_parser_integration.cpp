@@ -2213,6 +2213,19 @@ void TestDocxAlignment() {
     }
     test::ExpectEq("jc nothing past the edge", run.d.past_right_edge, 0);
   }
+  // What follows a centred or right-aligned heading is aligned as usual,
+  // whether the heading holds words or only a picture.
+  {
+    LayoutRun run(0, false, 0);
+    test::ExpectEq("picture heading DOCX opens",
+                   run.d.Run("TEST_DOCX_READING_DIR", "headpicture.docx"), 0);
+    const char *after[] = {"Q01", "Q02", "Q03", "Q04"};
+    const char *label[] = {"centred picture", "centred words and picture",
+                           "right picture", "right words and picture"};
+    for (int i = 0; i < 4; ++i)
+      test::ExpectStrEq((std::string("after a ") + label[i] + " heading").c_str(),
+                        run.Alignment(after[i]).c_str(), "left");
+  }
   const struct { const char *doc, *tag, *expected; } defaults[] = {
       {"jcdefaults.docx", "Q01", "justify"},
       {"jcdefaults.docx", "Q02", "left"},
