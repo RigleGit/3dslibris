@@ -8,6 +8,8 @@
 
 namespace settings {
 
+const char kFixedLayoutValueLabel[] = "(fixed layout)";
+
 int ClampLineSpacingSetting(int value) {
   if (value < 0)
     return 0;
@@ -71,7 +73,7 @@ int EffectiveStyleValue(const StyleValueContext &context) {
 
 std::string FontSizeValueLabel(const StyleValueContext &context) {
   if (context.from_book && !context.uses_text_layout)
-    return std::string("(PDF fixed)");
+    return std::string(kFixedLayoutValueLabel);
 
   char label[64];
   if (context.from_book && context.override_value < 0) {
@@ -86,7 +88,7 @@ std::string FontSizeValueLabel(const StyleValueContext &context) {
 
 std::string LineSpacingValueLabel(const StyleValueContext &context) {
   if (context.from_book && !context.uses_text_layout)
-    return std::string("(PDF fixed)");
+    return std::string(kFixedLayoutValueLabel);
 
   char label[64];
   if (context.from_book && context.override_value < 0) {
@@ -101,7 +103,7 @@ std::string LineSpacingValueLabel(const StyleValueContext &context) {
 
 std::string ParagraphSpacingValueLabel(const StyleValueContext &context) {
   if (context.from_book && !context.uses_text_layout)
-    return std::string("(PDF fixed)");
+    return std::string(kFixedLayoutValueLabel);
 
   char label[64];
   if (context.from_book && context.override_value < 0) {

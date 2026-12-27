@@ -40,6 +40,9 @@ struct StyleValueContext {
 int ReadPublisherHorizontalMargins(const char *const *attributes,
                                    int legacy_margins);
 
+// Shown for text settings of a book whose pages are fixed (PDF, CBZ, XPS...).
+extern const char kFixedLayoutValueLabel[];
+
 int EffectiveStyleValue(const StyleValueContext &context);
 std::string FontSizeValueLabel(const StyleValueContext &context);
 std::string LineSpacingValueLabel(const StyleValueContext &context);

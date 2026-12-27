@@ -999,7 +999,7 @@ void SettingsController::PrefsRefreshButton(int index) {
                     : std::string("global style customization"));
     if (is_book_ctx && book && !book->UsesTextLayoutSettings()) {
       button.SetLabel2(
-          std::string("(PDF fixed)"));
+          std::string(settings::kFixedLayoutValueLabel));
     } else {
       button.SetLabel2(
           std::string(">"));
@@ -1170,7 +1170,7 @@ void SettingsController::PrefsRefreshButton(int index) {
   case PREFS_BUTTON_BOOKMARKS:
     if (is_book_ctx && book && !book->SupportsBookmarks()) {
       button.SetLabel2(
-          std::string("(PDF disabled)"));
+          std::string("(not available)"));
     } else {
       button.SetLabel2(
           (is_book_ctx && book) ? std::string(">")

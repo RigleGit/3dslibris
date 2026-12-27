@@ -30,13 +30,13 @@ int main() {
   value.uses_text_layout = false;
   test::ExpectStrEq("fixed layout font label",
                     settings::FontSizeValueLabel(value).c_str(),
-                    "(PDF fixed)");
+                    "(fixed layout)");
   test::ExpectStrEq("fixed layout line spacing label",
                     settings::LineSpacingValueLabel(value).c_str(),
-                    "(PDF fixed)");
+                    "(fixed layout)");
   test::ExpectStrEq("fixed layout paragraph spacing label",
                     settings::ParagraphSpacingValueLabel(value).c_str(),
-                    "(PDF fixed)");
+                    "(fixed layout)");
 
   value.uses_text_layout = true;
   value.global_value = 3;
