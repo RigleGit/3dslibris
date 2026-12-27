@@ -14,16 +14,13 @@ The normal user book folder is:
 Copy supported ebook files there before or after first launch.
 
 Supported extensions:
-- .epub
-- .fb2
-- .txt
-- .rtf
-- .odt
-- .mobi
-- .pdf
-- .xps
-- .oxps
-- .cbz
+- EPUB: .epub
+- Kindle and MOBI without DRM: .mobi .prc .azw .azw3
+- FictionBook: .fb2 .fbz .fb2.zip
+- Word: .docx .docm .dotx .dotm
+- Other text: .odt .rtf .txt .md .markdown
+- PDF and XPS: .pdf .xps .oxps
+- Comics and scans: .cbz .djvu .djv
 
 Notes:
 - `.3dsx` installs read books from the SD path above.
@@ -37,26 +34,23 @@ Notes:
 
 - D-Pad / Circle Pad: move selection
 - A: open selected book
-- B: back
+- B: leave the folder
+- L / R: previous / next page of the library
+- X: change the color theme
 - Y: search books/folders by name, or books by title or author
 - Select: GENERAL settings (also includes search)
 - Search: choose field and query, then search; D-Pad selects, L/R pages, A opens.
 - Name needs no metadata. Title/author prepares and caches genuine metadata.
-- Searches cover the root plus one folder level, or only the current folder.
-- Touch: select/open books and use UI buttons
-
-Tip:
-- 3dslibris scans both:
-  - sdmc:/3ds/3dslibris/book
-  - romfs:/3ds/3dslibris/book (CIA bundled books)
+- Searches cover every folder, or only the current one and those inside it.
+- Touch: tap to open; touch and hold to select and see the full title
 
 ------------------------------------------------------------
 2) Reading controls (general)
 ------------------------------------------------------------
 
 There are two reading control sets:
-- Reflow/text books: EPUB, FB2, TXT, RTF, ODT, MOBI
-- Fixed layout books: PDF, XPS/OXPS, CBZ
+- Reflow/text books: EPUB, MOBI, Kindle, FB2, Word, ODT, RTF, TXT, Markdown
+- Fixed layout books: PDF, XPS/OXPS, CBZ, DjVu
 
 ------------------------------------------------------------
 3) Reflow/text reading controls
@@ -85,20 +79,21 @@ Links and images:
 - Start returns to the library; Select opens BOOK settings.
 
 Other:
-- X: cycle theme (normal / dark / sepia)
+- X: change the color theme. After following a link or jumping to a chapter
+  or bookmark, the status bar shows X:back and X returns to where you were.
+- Footnotes open in a popup on the other screen.
 - Start: return to library
 - Select: open BOOK settings
 - During "opening book ...", B / Start / Select cancels the load and
   returns to the library
-- The bottom screen displays the HUD by default (clock and approximate
-  battery percentage, plus a '+' when charging). This can be toggled
-  in GENERAL settings.
+- The status bar shows the clock, the approximate battery percentage (with a
+  '+' when charging) and your progress.
 
 Bookmark persistence:
 - Bookmarks are saved in `sdmc:/3ds/3dslibris/3dslibris.xml`.
 
 ------------------------------------------------------------
-4) Fixed layout controls (PDF / XPS / OXPS / CBZ)
+4) Fixed layout controls (PDF / XPS / CBZ / DjVu)
 ------------------------------------------------------------
 
 Zoom:
@@ -137,7 +132,7 @@ Notes:
 - Changing page resets the viewport to a sane default before redraw.
 
 ------------------------------------------------------------
-5) EPUB / FB2 / TXT / RTF / ODT / MOBI
+5) Text books
 ------------------------------------------------------------
 
 Search inside the book:
@@ -151,7 +146,8 @@ Search inside the book:
 - PDF / CBZ / XPS and RTL text are not searchable.
 
 Text flow features:
-- Paragraph spacing and indent settings
+- Line and paragraph spacing, indent and alignment settings
+- Hyphenation in seven languages; BOOK settings can choose the language
 - Font size and orientation options
 - Better fallback font support (Arabic/Hebrew/CJK/Korean)
 
@@ -161,7 +157,6 @@ Inline styles:
 - Superscript / subscript
 
 MOBI notes:
-- Deferred parsing and TOC improvements for faster open.
 - Optional line-wrap fix toggle for problematic files.
 
 ------------------------------------------------------------
@@ -173,14 +168,12 @@ MOBI notes:
 - Supports page turn with L / R in addition to D-Pad Left / Right.
 
 ------------------------------------------------------------
-7) CBZ
+7) CBZ / DjVu
 ------------------------------------------------------------
 
 - Uses fixed-layout controls above.
 - Includes image zoom + viewport preview.
 - Supports page turn with L / R in addition to D-Pad Left / Right.
-- If a CBZ page fails to load, debug builds now log whether the failure came
-  from archive access or image decode.
 
 ------------------------------------------------------------
 8) Settings and orientation
@@ -194,14 +187,15 @@ MOBI notes:
   - font size
   - paragraph spacing
   - screen orientation
-  - clock format & battery indicator
+  - clock format
   - color mode
-  - library view
+  - library view and sorting
+  - screen dimming, reading statistics and reset (last page)
 - BOOK settings contain only book/document-specific actions such as:
   - go to page
   - index
   - bookmarks
-  - publisher font sizes (toggle CSS font sizes, off by default)
+  - text alignment and hyphenation (last page)
   - format-specific options like MOBI line-wrap fix
   - reading direction toggle (Left to right / Right to left) for PDF/CBZ/XPS
 - Go to page:
@@ -210,7 +204,8 @@ MOBI notes:
   - Up/Down or L/R: move by 10 pages
   - A: confirm
   - B / Select / Start: cancel
-- Left-handed mode supported
+- handedness: which way you turn the console when holding it vertically
+- controls: Default or One-handed, for each orientation
 - Grid/list navigation behavior follows orientation updates
 - Runtime UI assets and fonts can be replaced from SD paths
 
@@ -219,27 +214,18 @@ Font folders:
 - romfs:/3ds/3dslibris/font (bundled fallback)
 
 ------------------------------------------------------------
-9) 3dslibris vs legacy dslibris (highlights)
-------------------------------------------------------------
-
-- Nintendo 3DS native dual-screen UX
-- PDF/XPS via MuPDF
-- CBZ support
-- Better TOC/chapter resolution
-- Improved fallback fonts for non-Latin scripts
-- Incremental architecture refactor for maintainability
-
-------------------------------------------------------------
-10) Troubleshooting
+9) Troubleshooting
 ------------------------------------------------------------
 
 No books found:
 - Put files in sdmc:/3ds/3dslibris/book
 - Or use CIA bundled books in romfs:/3ds/3dslibris/book
-- Supported extensions: .epub .fb2 .txt .rtf .odt .mobi .pdf .xps .oxps .cbz
+- See the supported extensions in section 0
 
 Styles missing:
 - Try a different font in sdmc:/3ds/3dslibris/font
 - Re-open the book after changing fonts
+
+More help: github.com/RigleGit/3dslibris/wiki
 
 Enjoy reading.

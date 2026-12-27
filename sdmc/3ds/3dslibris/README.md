@@ -24,8 +24,7 @@ Put user ebooks in `sdmc:/3ds/3dslibris/book/`.
 sdmc:/3ds/3dslibris/book/
 ```
 
-The `book/` folder accepts `.epub`, `.fb2`, `.txt`, `.rtf`, `.odt`, `.mobi`,
-`.pdf`, `.xps`, `.oxps`, and `.cbz`.
+See `book/README.md` for the supported extensions.
 
 The bundled fonts are only defaults. Users can swap them for other compatible
 `.ttf`, `.otf`, or `.ttc` files if they want to customize typography.

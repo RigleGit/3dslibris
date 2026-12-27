@@ -3,7 +3,7 @@
 This folder contains the versioned SD-card template for `3dslibris`.
 
 What is included here:
-- `3ds/3dslibris/resources/splash.jpg`
+- `3ds/3dslibris/resources/3DSLibris_*_small.jpg`
 - `3ds/3dslibris/resources/ui/icons/png/*.png`
 - `3ds/3dslibris/font/Liberation*.ttf`
 - `3ds/3dslibris/font/OFL-1.1.txt`
@@ -21,9 +21,8 @@ Recommended flow:
 3. Copy `dist/sdmc/` to the root of the SD card
 
 The recommended drop folder for ebooks is `sdmc:/3ds/3dslibris/book/`.
-You can copy supported `.epub`, `.fb2`, `.txt`, `.rtf`, `.odt`, `.mobi`,
-`.pdf`, `.xps`, `.oxps`, or `.cbz` files into that folder before or after the
-first launch.
+You can copy books there before or after the first launch. The supported
+extensions are in `3ds/3dslibris/book/README.md`.
 The app binary itself belongs at `sdmc:/3ds/3dslibris/3dslibris.3dsx`.
 
 The bundled Liberation fonts are the default runtime fonts. Users can replace

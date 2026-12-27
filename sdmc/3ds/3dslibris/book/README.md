@@ -15,12 +15,9 @@ directory exists. An empty directory shows `No books found`.
 
 Supported extensions:
 - `.epub`
-- `.fb2`
-- `.txt`
-- `.rtf`
-- `.odt`
-- `.mobi`
-- `.pdf`
-- `.xps`
-- `.oxps`
-- `.cbz`
+- `.mobi` `.prc` `.azw` `.azw3`
+- `.fb2` `.fbz` `.fb2.zip`
+- `.docx` `.docm` `.dotx` `.dotm`
+- `.odt` `.rtf` `.txt` `.md` `.markdown`
+- `.pdf` `.xps` `.oxps`
+- `.cbz` `.djvu` `.djv`
