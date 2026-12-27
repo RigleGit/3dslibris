@@ -45,7 +45,8 @@ struct Book {
   std::string GetBrowserFolderPath() {return folder+"/"+name;}
 };
 enum BrowserViewMode {BROWSER_VIEW_GALLERY,BROWSER_VIEW_LIST};
-namespace browser_view_utils {static int PageSize(BrowserViewMode mode) {return mode==BROWSER_VIEW_LIST?2:3;}}
+namespace browser_view_utils {static int PageSize(BrowserViewMode mode) {return mode==BROWSER_VIEW_LIST?2:3;}
+static int PageStartForIndex(int index,int size) {return index<0 || size<=0 ? 0 : index/size*size;}}
 struct Prefs {BrowserViewMode browser_view_mode=BROWSER_VIEW_GALLERY;};
 static unsigned long osGetTime() {return 0;}
 struct App {
@@ -58,6 +59,13 @@ struct App {
   void SetSelectedBook(Book *book) {selected=book;}
   Book *GetSelectedBook() {return selected;}
   void SetBrowserPageStart(int start) {page_start=start;}
+  int GetBookIndex(Book *book) const {
+    for(size_t i=0;i<books.size();++i) if(books[i]==book) return (int)i;
+    return -1;
+  }
+  void ResetBrowserMarquee() {}
+  void MarkBrowserDirty() {++dirty;}
+  void SelectBookAndShowPage(Book *book);
   void SetBrowserLastInteractionMs(unsigned long) {}
   void SetBrowserDirty(bool) {++dirty;}
 };
@@ -80,6 +88,7 @@ struct LibraryController {
   void LayoutBrowserNavButtons() {++nav_layouts;}
   void LoadVisibleBrowserCoverCaches() {++cover_loads;}
 };
+#include "show_page.inc"
 #include "library_source.inc"
 void LibraryController::LoadFolderPath(const std::string &path,const std::string &) {
   if(path.empty() || !PathIsDirectory(path)) return; // The real loader also ignores non-directories.
@@ -95,6 +104,12 @@ void LibraryController::LoadFolderPath(const std::string &path,const std::string
   }
 }
 static void Write(const std::string &path) {std::ofstream file(path);assert(file);file<<"book";}
+// The library page shown must be the one that holds the selection.
+static bool ShowsSelection(const App &app) {
+  for(size_t i=0;i<app.books.size();++i)
+    if(app.books[i]==app.selected) return app.page_start==(int)i/3*3;
+  return false;
+}
 static bool Contains(const App &app,const char *name) {
   for(Book *book:app.books) if(book->name==name) return true;
   return false;
@@ -145,13 +160,15 @@ int main() {
   owner.LeaveFolder();
   assert(owner.inside_folder_ && owner.current_folder_path_==parte);
   assert(app.selected && app.selected->directory && app.selected->name=="Tomo" && owner.cover_loads==1);
+  assert(ShowsSelection(app));
   owner.LeaveFolder();
   assert(owner.inside_folder_ && owner.current_folder_path_==saga);
-  assert(app.selected && app.selected->name=="Parte");
+  assert(app.selected && app.selected->name=="Parte" && ShowsSelection(app));
   // Folders sort after files in the fixture listing, so a later page must follow the selection.
   assert(app.page_start==(app.selected==app.books.back() ? (int)((app.books.size()-1)/3*3) : app.page_start));
   owner.LeaveFolder();
   assert(!owner.inside_folder_ && app.selected && app.selected->name=="Saga" && app.selected->directory);
+  assert(ShowsSelection(app));
   owner.LeaveFolder(); // Already at the root: nothing changes.
   assert(!owner.inside_folder_);
   // A trailing slash on the library root still recognizes the parent.

@@ -11,6 +11,8 @@ struct ListRowPalette {
 };
 
 int PageSize(BrowserViewMode mode);
+// First entry of the library page that holds this one; 0 without an entry.
+int PageStartForIndex(int index, int page_size);
 int ColumnCount(BrowserViewMode mode);
 int ListTitleMaxLines();
 int ListTitleBoxHeight(int line_height);

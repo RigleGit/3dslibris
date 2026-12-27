@@ -30,6 +30,10 @@ int PageSize(BrowserViewMode mode) {
   return mode == BROWSER_VIEW_LIST ? 6 : 4;
 }
 
+int PageStartForIndex(int index, int page_size) {
+  return index < 0 || page_size <= 0 ? 0 : index / page_size * page_size;
+}
+
 int ColumnCount(BrowserViewMode mode) {
   return mode == BROWSER_VIEW_LIST ? 1 : 2;
 }

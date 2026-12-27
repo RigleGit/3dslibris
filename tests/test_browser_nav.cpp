@@ -66,6 +66,9 @@ struct App {
   void SetSelectedBook(Book *v) { selected=v; }
   void SetBrowserLastInteractionMs(uint64_t v) { interaction_ms=v; }
   void SetBrowserDirty(bool v) { dirty=v; }
+  void MarkBrowserDirty() { dirty=true; }
+  void ResetBrowserMarquee();
+  void SelectBookAndShowPage(Book *book);
   int GetBookIndex(Book *book) const {
     const auto it=std::find(books.begin(), books.end(), book);
     return it == books.end() ? -1 : (int)(it-books.begin());
@@ -102,6 +105,7 @@ struct LibraryController {
   void UnloadNonVisibleBrowserCoverCaches();
   void browser_nextpage(); void browser_prevpage();
 };
+void App::ResetBrowserMarquee() { g_marquee.Reset(); }
 #include "browser_navigation_under_test.inc"
 namespace browser_grid_view {
 #include "browser_grid_hit_under_test.inc"
@@ -186,6 +190,15 @@ static void TestBrowserButtonsStayBounded() {
   app.settings.browser_view_mode=BROWSER_VIEW_GALLERY;
   controller.browser_init();
   assert(app.page_start==296 && app.selected==&storage[299] && app.buttons==slots);
+  // Without a selection the first book and page are shown; an empty library
+  // has neither.
+  app.selected=nullptr; app.page_start=8; app.dirty=false;
+  const int resets=g_marquee.resets;
+  controller.browser_init();
+  assert(app.page_start==0 && app.selected==&storage[0] && g_marquee.resets>resets);
+  app.books.clear(); app.page_start=8; app.dirty=false;
+  controller.browser_init();
+  assert(app.page_start==0 && !app.selected && app.dirty);
 }
 static void TestBrowserPresentationAndStoredPolicy() {
   // Use public wrappers and their production geometry, not copied dimensions.

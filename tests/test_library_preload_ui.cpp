@@ -79,6 +79,9 @@ struct App {
  int GetBrowserPageStart() {return page;}
  void SetBrowserPageStart(int p) {page=p;}
  void SetBrowserDirty(bool) {}
+ void MarkBrowserDirty() {}
+ void ResetBrowserMarquee() {}
+ void SelectBookAndShowPage(Book *book);
  struct {u32 a=1,b=2;}key;u8 portrait_orientation=0;
  bool abort=false;AppMode mode=AppMode::LibraryPreload;
  bool ShouldAbortWork() {return abort;}

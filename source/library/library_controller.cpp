@@ -441,8 +441,7 @@ static void ClearBrowserBooksAndButtons(App *app) {
     delete app->buttons[i];
   }
   app->buttons.clear();
-  app->SetSelectedBook(NULL);
-  app->SetBrowserPageStart(0);
+  app->SelectBookAndShowPage(NULL);
 }
 
 static int AppendBooksFromNativeDirectory(App *app,
@@ -561,11 +560,7 @@ static bool SelectBrowserFolder(App *app, const std::string &folder_path) {
       continue;
     if (app->GetSelectedBook() == book)
       return false;
-    const BrowserViewMode view_mode = app->prefs
-        ? app->prefs->browser_view_mode : BROWSER_VIEW_GALLERY;
-    const int page_size = browser_view_utils::PageSize(view_mode);
-    app->SetSelectedBook(book);
-    app->SetBrowserPageStart((int)(i / page_size) * page_size);
+    app->SelectBookAndShowPage(book);
     return true;
   }
   return false;
@@ -693,13 +688,8 @@ void LibraryController::RebuildRoot() {
         ? app_.prefs->library_sort_mode : LIBRARY_SORT_TITLE;
     if (sort_mode != root_sort_mode_)
       SortBooks();
-    app_.SetSelectedBook(root_selected_book_);
+    app_.SelectBookAndShowPage(root_selected_book_);
     root_selected_book_ = NULL;
-    const BrowserViewMode view_mode = app_.prefs
-        ? app_.prefs->browser_view_mode : BROWSER_VIEW_GALLERY;
-    const int page_size = browser_view_utils::PageSize(view_mode);
-    const int index = app_.GetBookIndex(app_.GetSelectedBook());
-    app_.SetBrowserPageStart(index >= 0 ? (index / page_size) * page_size : 0);
     LayoutBrowserNavButtons();
     app_.SetBrowserLastInteractionMs(osGetTime());
     LoadVisibleBrowserCoverCaches();
@@ -766,8 +756,7 @@ void LibraryController::LoadFolderPath(const std::string &folder_path,
     root_books_.swap(app_.books);
     root_buttons_.swap(app_.buttons);
     root_cached_ = true;
-    app_.SetSelectedBook(NULL);
-    app_.SetBrowserPageStart(0);
+    app_.SelectBookAndShowPage(NULL);
   } else {
     ClearBrowserBooksAndButtons(&app_);
   }

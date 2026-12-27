@@ -250,12 +250,10 @@ void LibraryController::CloseLibraryPreload() {
     RebuildRoot();
   Book *selected = app_.GetSelectedBook();
   SortBooks();
-  app_.SetSelectedBook(selected);
+  app_.SelectBookAndShowPage(selected);
   const auto view =
       app_.prefs ? app_.prefs->browser_view_mode : BROWSER_VIEW_GALLERY;
   const int page_size = browser_view_utils::PageSize(view);
-  const int index = app_.GetBookIndex(selected);
-  app_.SetBrowserPageStart(index >= 0 ? index / page_size * page_size : 0);
   if (browser_view_utils::ShouldLoadCovers(view)) {
     const int first = app_.GetBrowserPageStart();
     for (int i = first; i < first + page_size && i < app_.BookCount(); ++i) {
@@ -267,8 +265,6 @@ void LibraryController::CloseLibraryPreload() {
         cover_cache::TryLoad(book, path);
     }
   }
-  ResetBrowserMarquee();
-  app_.SetBrowserDirty(true);
   preload_.reset();
   app_.ShowSettingsView(false);
 }

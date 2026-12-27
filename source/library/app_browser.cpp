@@ -501,22 +501,14 @@ void LibraryController::browser_init(void) {
   LayoutBrowserNavButtons();
 
   if (app_.BookCount() <= 0) {
-    app_.SetBrowserPageStart(0);
-    app_.SetSelectedBook(NULL);
+    app_.SelectBookAndShowPage(NULL);
     app_.SetBrowserLastInteractionMs(osGetTime());
     app_.SetBrowserDirty(true);
     return;
   }
 
-  if (!app_.GetSelectedBook()) {
-    app_.SetBrowserPageStart(0);
-    app_.SetSelectedBook(app_.books[0]);
-  } else {
-    app_.SetBrowserPageStart(
-        (app_.GetBookIndex(app_.GetSelectedBook()) / CurrentBrowserPageSize(app_)) *
-        CurrentBrowserPageSize(app_));
-  }
-  g_marquee.Reset();
+  app_.SelectBookAndShowPage(app_.GetSelectedBook() ? app_.GetSelectedBook()
+                                                    : app_.books[0]);
   app_.SetBrowserLastInteractionMs(osGetTime());
   browser_assets_pending_ = true;
 }
