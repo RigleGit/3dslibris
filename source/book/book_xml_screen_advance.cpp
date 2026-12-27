@@ -134,8 +134,8 @@ bool Blankline(parsedata_t *p) {
   if (p->buflen < 3)
     return true;
   const BufferTail &tail = parse_buffer_tail(p);
-  return tail.last == TEXT_HR_BOUNDS ||
-         (tail.last == '\n' && tail.before_last == '\n');
+  return tail.content == TEXT_HR_BOUNDS ||
+         (tail.content == '\n' && tail.content_before == '\n');
 }
 
 void ApplyClearBreak(parsedata_t *p) {

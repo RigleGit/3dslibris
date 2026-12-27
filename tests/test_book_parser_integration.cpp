@@ -756,6 +756,8 @@ void TestTokenArgumentsAreNotReadAsText() {
   for (int size : {9, 10, 32})
     test::ExpectEq(("lines before a block at " + std::to_string(size)).c_str(),
                    breaks(size), breaks(11));
+  // The size written after the break does not hide that the line ended.
+  test::ExpectEq("one break before a block after a size change", breaks(11), 1);
 
   parsedata_t parsed;
   parse_init(&parsed);
@@ -869,6 +871,42 @@ void TestFullPageBufferLosesNoText() {
                  lost(9, "pre", "margin:0", true, 100, true), 0);
   test::ExpectEq("densely coloured words lost",
                  lost(8, "p", "margin:0", false, 600, true), 0);
+}
+
+// Two breaks are still a blank line when a size change follows them, so a
+// block that avoids splitting does not force a page there.
+void TestSizeChangeKeepsTheBlankLine() {
+  const auto screens = [](const char *inline_tag) {
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const char *none[] = {nullptr};
+    const char *avoid[] = {"style", "page-break-inside:avoid", nullptr};
+    xml::book::start(&parsed, "body", none);
+    xml::book::start(&parsed, inline_tag, none);
+    xml::book::chardata(&parsed, "a", 1);
+    for (int i = 0; i < 2; ++i) {
+      xml::book::start(&parsed, "br", none);
+      xml::book::end(&parsed, "br");
+    }
+    xml::book::end(&parsed, inline_tag);
+    xml::book::start(&parsed, "section", avoid);
+    xml::book::chardata(&parsed, "b", 1);
+    int found = 0;
+    for (int i = 0; i < parsed.buflen;
+         i = (int)text_token_utils::NextToken(parsed.buf, parsed.buflen, i))
+      found += parsed.buf[i] == TEXT_SCREEN_BREAK;
+    return found;
+  };
+  test::ExpectEq("screen breaks without a size change", screens("span"), 0);
+  test::ExpectEq("screen breaks after a size change", screens("small"), 0);
 }
 
 // A picture is six words: on a nearly full page they go whole to the next one.
@@ -5859,6 +5897,7 @@ int main(int argc, char **argv) {
   TestPageFontFaceTransitions();
   TestTokenArgumentsAreNotReadAsText();
   TestFullPageBufferLosesNoText();
+  TestSizeChangeKeepsTheBlankLine();
   TestOpaqueInlineCacheBudget();
   TestOnlyScreenBreakChangesScreen();
   TestPageAlignmentRedrawMeasurements();

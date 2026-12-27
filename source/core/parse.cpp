@@ -67,10 +67,10 @@ const BufferTail &parse_buffer_tail(const parsedata_t *data) {
     // Its arguments are not written yet.
     if (words > data->buflen - tail.scanned)
       break;
-    tail.before_last = tail.last;
     tail.last = token;
     if (token != TEXT_COLOR && token != TEXT_BG_COLOR &&
         token != TEXT_FONT_SIZE) {
+      tail.content_before = tail.content;
       tail.content = token;
       tail.content_at = tail.scanned;
     }

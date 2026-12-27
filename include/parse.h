@@ -193,8 +193,8 @@ typedef bool (*parse_page_flush_fn)(parsedata_t *data, void *ctx);
 struct BufferTail {
 	int scanned = 0;     //!< words of buf already read
 	u32 last = 0;        //!< last token; 0 when there is none
-	u32 before_last = 0;
 	u32 content = 0;     //!< last token that is not a colour or size change
+	u32 content_before = 0; //!< the one like it before that
 	int content_at = -1;
 	bool rtl_line = false; //!< the open line holds right-to-left text
 };

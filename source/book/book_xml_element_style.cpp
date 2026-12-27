@@ -284,7 +284,8 @@ void EnsureBlockBoundaryBeforeBlockStart(parsedata_t *p, const char *tag,
     return;
   }
 
-  const u32 last = parse_buffer_tail(p).last;
+  // A size or colour change after the newline shows nothing.
+  const u32 last = parse_buffer_tail(p).content;
   const bool buffer_already_broken = last == '\n' || last == TEXT_HR_BOUNDS;
 
   const bool needs_boundary =
