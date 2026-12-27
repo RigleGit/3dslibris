@@ -230,8 +230,7 @@ void TestXmlPageRenderingContinuity() {
             fclose(file);
             ExpectTrue("render fixture written", written == html.size());
             const u8 result = xml_book_parser::ParseXmlBookFile(
-                &book, filename, true, BuildBookParseDeps(&book), nullptr,
-                nullptr);
+                &book, filename, true, BuildBookParseDeps(&book));
             unlink(filename);
             ExpectIntEq("streamed XML parses", result, 0);
           }

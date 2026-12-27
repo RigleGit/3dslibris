@@ -221,8 +221,7 @@ uint8_t Parse(Book *book, bool fulltext) {
            "BOOK parser enter: backend=xml-fallback file=%s",
            book->GetFileName() ? book->GetFileName() : "");
   const uint8_t err =
-      xml_book_parser::ParseXmlBookFile(book, path, fulltext, deps,
-                                        nullptr, nullptr);
+      xml_book_parser::ParseXmlBookFile(book, path, fulltext, deps);
   DBG_LOGF(book->GetStatusReporter(),
            "BOOK parser exit: backend=xml-fallback rc=%u pages=%u file=%s",
            (unsigned)err, (unsigned)book->GetPageCount(),

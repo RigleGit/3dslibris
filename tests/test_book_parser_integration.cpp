@@ -4475,7 +4475,7 @@ static void TestSharedReflowPreparation() {
       reference.PrepareForOpen();reference.CaptureEbookImageSetting();
       test::ExpectEq("one-shot XML parser remains a reference",
           xml_book_parser::ParseXmlBookFile(&reference,source.c_str(),true,
-              BuildBookParseDeps(&reference),nullptr,nullptr),0);
+              BuildBookParseDeps(&reference)),0);
       test::ExpectTrue("8K XML feeds preserve legacy page tokens",CapturePageData(&reference)==expected);
       test::ExpectEq("8K XML feeds preserve legacy chapter count",reference.GetChapters().size(),book.GetChapters().size());
       for(unsigned i=0;i<reference.GetChapters().size();++i) {

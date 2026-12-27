@@ -30,9 +30,7 @@ using plain_text_perf_utils::PlainTextStreamPerf;
 } // namespace
 
 u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
-                    const BookParseDeps &deps,
-                    BuildFb2FallbackChaptersFn build_fb2_fallback,
-                    SetTocConfidenceFn set_toc_confidence) {
+                    const BookParseDeps &deps) {
   if (!book || !path)
     return 255;
   // A zipped FB2 (.fbz, .fb2.zip) streams its entry through the same reader.
@@ -98,17 +96,8 @@ u8 ParseXmlBookFile(Book *book, const char *path, bool fulltext,
     }
   }
 
-  if (rc == 0 && fulltext && parsedata.fb2.active) {
-    bool has_structured_toc = !book->GetChapters().empty();
-    if (!has_structured_toc && build_fb2_fallback)
-      build_fb2_fallback(book);
-    if (!book->GetChapters().empty()) {
-      if (set_toc_confidence)
-        set_toc_confidence(book, has_structured_toc);
-    } else {
-      book->ClearTocConfidence();
-    }
-  }
+  if (rc == 0 && fulltext && parsedata.fb2.active && book->GetChapters().empty())
+    book->ClearTocConfidence();
 
 #ifdef DSLIBRIS_DEBUG
   if (deps.reporter && fulltext) {
