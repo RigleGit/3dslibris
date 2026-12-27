@@ -9,6 +9,8 @@
 #include "library/library_job.h"
 #include "library/library_sort_mode.h"
 #include "shared/app_flow_utils.h"
+#include "ui/screen_layout_constants.h"
+#include "ui/ui_button_skin.h"
 #include "formats/common/library_metadata.h"
 #include <algorithm>
 #include <deque>
@@ -40,9 +42,12 @@ struct Prefs {
 };
 struct Text {};
 struct Button {
+  int x=0, w=0; std::string label; UiButtonIconId icon=UI_BUTTON_ICON_NONE;
   void Init(Text *) {}
-  void Resize(int, int) {}
-  void Move(int, int) {}
+  void Resize(int width, int) { w=width; }
+  void Move(int left, int) { x=left; }
+  void Label(const char *s) { label=s; }
+  void SetIcon(UiButtonIconId id) { icon=id; }
   void SetLabel1(const std::string &) {}
 };
 static const int APP_BROWSER_BUTTON_COUNT=browser_grid_view::kPageCapacity;
@@ -52,6 +57,7 @@ struct App {
   Button buttonprev, buttonnext, buttonprefs, buttonback;
   ~App() { for (auto b : buttons) delete b; }
   Prefs settings; Prefs *prefs=&settings; std::vector<Book *> books;
+  bool in_folder=false; bool IsBrowserInsideFolder() const { return in_folder; }
   Book *selected=nullptr; int page_start=0; bool dirty=false; uint64_t interaction_ms=0;
   int BookCount() const { return (int)books.size(); }
   int GetBrowserPageStart() const { return page_start; }
@@ -79,13 +85,14 @@ bool TryLoad(Book *book, const std::string &path) {
   return true;
 }
 }
-static uint64_t osGetTime() { return 1234; }
+long long dslibris_test_clock=1234;
+long long dslibris_test_clock_step=0;
 static const uint8_t kCoverMaxAttempts=cover_cache::kMaxAttempts;
 static struct Marquee { int resets=0; void Reset() { ++resets; } } g_marquee;
 struct LibraryController {
   App &app_; Book *prioritized=nullptr;
   bool browser_assets_pending_=false;
-  void LayoutBrowserNavButtons() {}
+  void LayoutBrowserNavButtons();
   void browser_init();
   std::deque<app_job_t> job_queue_;
   explicit LibraryController(App &app): app_(app) {}
@@ -230,7 +237,31 @@ static void TestBrowserPresentationAndStoredPolicy() {
   assert(browser_cover_cache_utils::VisibleBookNeedsBrowserRedraw(visible, 4));
   assert(!browser_cover_cache_utils::VisibleBookNeedsBrowserRedraw(visible, 8));
 }
+// Width Button::Draw leaves for the label, against the label drawn with the
+// interface font (LiberationSans 12 px, measured).
+static void ExpectLabelFits(const Button &button, int label_width) {
+  const int side=button.w <= 90 ? 6 : 10, right=button.w <= 90 ? 6 : 8;
+  const int icon=button.icon == UI_BUTTON_ICON_NONE
+      ? 0 : (screen_layout::kFooterButtonH - 8) + 6;
+  if (button.w - side - right - icon - 2 < label_width)
+    Fail("footer label is cut: " + button.label);
+}
+static void TestFooterLabelsFit() {
+  for (bool in_folder : {false, true}) {
+    App app; app.in_folder=in_folder; LibraryController controller(app);
+    controller.LayoutBrowserNavButtons();
+    ExpectLabelFits(app.buttonprefs, 42);
+    ExpectLabelFits(app.buttonprev, 24);
+    ExpectLabelFits(app.buttonnext, 23);
+    if (!in_folder) continue;
+    ExpectLabelFits(app.buttonback, 26);
+    const Button *row[]={&app.buttonprev, &app.buttonprefs, &app.buttonback, &app.buttonnext};
+    for (int i=0; i<3; ++i) assert(row[i]->x + row[i]->w <= row[i+1]->x);
+    assert(row[3]->x + row[3]->w <= 240);
+  }
+}
 int main() {
+  TestFooterLabelsFit();
   TestBrowserButtonsStayBounded();
   TestBrowserPagesLoadOnlyVisibleCovers();
   TestBrowserPresentationAndStoredPolicy();
