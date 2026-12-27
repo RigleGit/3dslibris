@@ -134,7 +134,7 @@ Fixed-layout documents (`PDF` / `CBZ` / `XPS`):
 - `A`: zoom in
 - `B`: zoom out
 - `Left`, `L`, `ZR` / `Right`, `R`, `ZL`: previous or next page
-- `Up` / `Down`: next or previous chapter when available, otherwise page navigation
+- `Down` / `Up`: next or previous chapter when available, otherwise page navigation
 - `Touch` / `Circle Pad` / `C-Stick`: move the viewport on the page preview
 - `SELECT`: open `BOOK` settings
 - `START`: return to library
