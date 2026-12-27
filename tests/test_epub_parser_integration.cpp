@@ -7,7 +7,9 @@
 #include "formats/epub/epub_preparation.h"
 #include "formats/epub/epub_relayout_memo_utils.h"
 #include "expat.h"
+#include "formats/common/page_cache_utils.h"
 #include "formats/epub/epub_page_cache.h"
+#include "legacy_page_cache_writers.h"
 #include "formats/common/page_text_extract_utils.h"
 #include "shared/text_token_constants.h"
 #include "shared/app_flow_utils.h"
@@ -19,6 +21,7 @@
 #include <cstring>
 #include <new>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <vector>
@@ -109,13 +112,37 @@ Book *MakeEpubBook(const char *folder, const char *filename) {
   return book;
 }
 
-// Open helper: PrepareForOpen + epub_parser::Open directly.
-// Does NOT go through book_parser.cpp, avoiding the full format dispatch table.
+static void RemoveDirectory(const char *path) {
+  if (DIR *dir = opendir(path)) {
+    while (dirent *entry = readdir(dir))
+      if (entry->d_name[0] != '.')
+        remove((std::string(path) + "/" + entry->d_name).c_str());
+    closedir(dir);
+  }
+  rmdir(path);
+}
+
+// Open helper: the app's EPUB preparation run to the end, always from the
+// source (empty cache folder, no retained relayout results).
 uint8_t EpubOpen(Book *book) {
-  book->PrepareForOpen();
-  std::string path = std::string(book->GetFolderName()) + "/" +
-                     std::string(book->GetFileName());
-  return epub_parser::Open(book, path);
+  char dir[] = "/tmp/3dslibris-open-XXXXXX";
+  if (!mkdtemp(dir))
+    Fail("open cache directory", "mkdtemp failed");
+  epub_page_cache::SetCacheDirForTest(dir);
+  epub_relayout_memo::Clear();
+  const std::string path = std::string(book->GetFolderName()) + "/" +
+                           std::string(book->GetFileName());
+  epub_parser::Preparation prep;
+  epub_parser::Preparation::Result result = epub_parser::Preparation::Failed;
+  if (prep.Begin(book, path)) {
+    do
+      result = prep.Step();
+    while (result == epub_parser::Preparation::Pending);
+  }
+  epub_relayout_memo::Clear();
+  epub_page_cache::SetCacheDirForTest(nullptr);
+  RemoveDirectory(dir);
+  return result == epub_parser::Preparation::Complete ? 0 : 1;
 }
 
 void TestEmbeddedStylesFromReportedEpub() {
@@ -531,74 +558,6 @@ void TestCoverPageIsNotFollowedByBlankPage() {
   delete book;
 }
 
-// Index helper: PrepareForOpen + epub_parser::Index (metadata-only path).
-uint8_t EpubIndex(Book *book) {
-  book->PrepareForOpen();
-  std::string path = std::string(book->GetFolderName()) + "/" +
-                     std::string(book->GetFileName());
-  return epub_parser::Index(book, path);
-}
-
-void TestEpubIndexMetadata() {
-  const char *fixture = TEST_FIXTURES_DIR "/books/basic.epub";
-  FILE *fp = fopen(fixture, "r");
-  if (!fp)
-    Fail("required EPUB fixture", "cannot open repository fixture");
-  fclose(fp);
-
-  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "basic.epub");
-  uint8_t err = EpubIndex(book);
-  ExpectFalse("epub index: no error", err != 0);
-
-  const char *title = book->GetTitle();
-  ExpectTrue("epub index: title set", title != nullptr && title[0] != '\0');
-  ExpectTrue("epub index: title matches",
-             title != nullptr && std::string(title) == "Basic EPUB Fixture");
-
-  const std::string &author = book->GetAuthor();
-  ExpectTrue("epub index: author set", !author.empty());
-  ExpectTrue("epub index: author matches", author == "3dslibris Test");
-
-  book->Close();
-  ExpectTrue("close releases parsed pages", book->GetPageCount() == 0);
-  delete book;
-}
-
-void TestEpubIndexMissingFile() {
-  Book *book = MakeEpubBook("/tmp", "nonexistent_3dslibris_epub.epub");
-  uint8_t err = EpubIndex(book);
-  ExpectTrue("epub index missing: returns error", err != 0);
-  book->Close();
-  delete book;
-}
-
-void TestEpubIndexThenOpen() {
-  const char *fixture = TEST_FIXTURES_DIR "/books/basic.epub";
-  FILE *fp = fopen(fixture, "r");
-  if (!fp)
-    Fail("required EPUB fixture", "cannot open repository fixture");
-  fclose(fp);
-
-  Book *book = MakeEpubBook(TEST_FIXTURES_DIR "/books", "basic.epub");
-
-  uint8_t err_idx = EpubIndex(book);
-  ExpectFalse("epub index-then-open: index no error", err_idx != 0);
-
-  const char *title_after_index = book->GetTitle();
-  ExpectTrue("epub index-then-open: title set after index",
-             title_after_index != nullptr && title_after_index[0] != '\0');
-
-  book->Close();
-
-  uint8_t err_open = EpubOpen(book);
-  ExpectFalse("epub index-then-open: open no error", err_open != 0);
-  ExpectGt("epub index-then-open: pages > 0", (int)book->GetPageCount(), 0);
-
-  book->Close();
-  ExpectTrue("close releases parsed pages", book->GetPageCount() == 0);
-  delete book;
-}
-
 // ---------------------------------------------------------------------------
 // Cache layout params matching the Text stub fixed metrics.
 // ---------------------------------------------------------------------------
@@ -632,18 +591,27 @@ static std::string CacheFilePath(const char *cache_dir) {
   return path;
 }
 
+static std::string V29Path(Book *book, const char *path) {
+  return epub_page_cache::CachePath(
+      book, path,
+      page_cache_utils::BuildLayoutParams(path, kCachePx, kCacheLS, kCachePS,
+                                          kCachePI, kCacheOri, kCacheMl,
+                                          kCacheMr, kCacheMt, kCacheMb,
+                                          nullptr));
+}
+
+// The v29 file that older versions wrote.
 static void InvokeSave(Book *book, const char *path) {
-  epub_page_cache::Save(book, path,
-                        kCachePx, kCacheLS, kCachePS, kCachePI, kCacheOri,
-                        kCacheMl, kCacheMr, kCacheMt, kCacheMb,
-                        nullptr, false);
+  ExpectTrue("write v29 cache",
+             legacy_cache::WriteEpubV29(*book, V29Path(book, path)));
 }
 
 static bool InvokeTryLoad(Book *book, const char *path) {
-  return epub_page_cache::TryLoad(book, path,
-                                  kCachePx, kCacheLS, kCachePS, kCachePI, kCacheOri,
-                                  kCacheMl, kCacheMr, kCacheMt, kCacheMb,
-                                  nullptr);
+  epub_page_cache::LoadSession session;
+  auto result = session.Begin(book, V29Path(book, path));
+  while (result == epub_page_cache::LoadSession::Pending)
+    result = session.Step();
+  return result == epub_page_cache::LoadSession::Complete;
 }
 
 // ---------------------------------------------------------------------------
@@ -674,7 +642,7 @@ void TestEpubPageCacheRoundtrip() {
   Book *book2 = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
   bool loaded = InvokeTryLoad(book2, kCacheBookPath);
 
-  ExpectTrue("cache roundtrip: TryLoad returns true", loaded);
+  ExpectTrue("cache roundtrip: v29 load completes", loaded);
   ExpectTrue("cache roundtrip: page count matches",
              (int)book2->GetPageCount() == (int)book->GetPageCount());
   const char *t = book2->GetTitle();
@@ -754,7 +722,7 @@ void TestEpubPageCacheHeaderValidation() {
   const std::vector<unsigned char> valid = ReadBytes(path);
   ExpectGt("cache includes body after current header", (int)valid.size(), 32);
   Book *loaded = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  ExpectTrue("uncorrupted Save output loads before mutations", InvokeTryLoad(loaded, kCacheBookPath));
+  ExpectTrue("uncorrupted v29 cache loads before mutations", InvokeTryLoad(loaded, kCacheBookPath));
   ExpectTrue("positive control has real text", loaded->GetPage(0)->GetLength() == 3 &&
              loaded->GetPage(0)->GetBuffer()[1] == 'B');
   loaded->Close();
@@ -772,7 +740,6 @@ void TestEpubPageCacheHeaderValidation() {
       corrupt[mutation.offset + i] = (unsigned char)(mutation.value >> (8 * i));
     WriteBytes(path, corrupt);
     ExpectFalse("reject mutated cache header", InvokeTryLoad(loaded, kCacheBookPath));
-    ExpectTrue("invalid cache is evicted", access(path.c_str(), F_OK) != 0);
     ExpectTrue("invalid header cannot expose partial pages", loaded->GetPageCount() == 0);
     loaded->Close();
   }
@@ -780,7 +747,6 @@ void TestEpubPageCacheHeaderValidation() {
   for (size_t length : lengths) {
     WriteBytes(path, std::vector<unsigned char>(valid.begin(), valid.begin() + length));
     ExpectFalse("reject truncated actual cache", InvokeTryLoad(loaded, kCacheBookPath));
-    ExpectTrue("truncated cache is evicted", access(path.c_str(), F_OK) != 0);
     ExpectTrue("truncated body clears partially decoded pages", loaded->GetPageCount() == 0);
     ExpectTrue("truncated body clears partially decoded chapters", loaded->GetChapters().empty());
     ExpectTrue("truncated body clears link registry", loaded->GetInlineLinkHrefCount() == 0);
@@ -798,56 +764,44 @@ void TestEpubPageCacheHeaderValidation() {
   ExpectTrue("remove cache directory", rmdir(cache_dir) == 0);
 }
 
-void TestEpubStreamCommitAndAbort() {
-  char cache_dir[] = "/tmp/3dslibris-cache-stream-XXXXXX";
-  ExpectTrue("stream cache directory", mkdtemp(cache_dir) != nullptr);
-  epub_page_cache::SetCacheDirForTest(cache_dir);
-  Book *source = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  const uint32_t first[] = {'F', 'i', 'r', 's', 't'};
-  const uint32_t second[] = {'L', 'a', 's', 't'};
-  source->AppendPage()->SetBuffer(first, 5);
-  page_search::Events search_events;
-  page_search::Annotate(search_events, 2, page_search::Skip);
-  source->GetPage(0)->SetSearchEvents(search_events);
-  epub_page_cache::StreamWriter writer;
-  ExpectTrue("stream begin", writer.Begin(source, kCacheBookPath,
-      kCachePx, kCacheLS, kCachePS, kCachePI, kCacheOri,
-      kCacheMl, kCacheMr, kCacheMt, kCacheMb, nullptr));
-  ExpectTrue("stream first batch", writer.FlushPages(source, 0));
-  writer.Abort();
-  writer.Abort();
-  ExpectFalse("aborted stream closed", writer.IsOpen());
-  DIR *aborted_dir = opendir(cache_dir);
-  ExpectTrue("inspect aborted stream directory", aborted_dir != nullptr);
-  unsigned artifacts = 0;
-  while (dirent *entry = readdir(aborted_dir))
-    if (entry->d_name[0] != '.')
-      ++artifacts;
-  closedir(aborted_dir);
-  ExpectTrue("aborted stream removes every partial artifact", artifacts == 0);
-  Book *loaded = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  ExpectFalse("aborted stream cannot be loaded", InvokeTryLoad(loaded, kCacheBookPath));
-  ExpectTrue("restart stream", writer.Begin(source, kCacheBookPath,
-      kCachePx, kCacheLS, kCachePS, kCachePI, kCacheOri,
-      kCacheMl, kCacheMr, kCacheMt, kCacheMb, nullptr));
-  ExpectTrue("stream first page", writer.FlushPages(source, 0));
-  source->AppendPage()->SetBuffer(second, 4);
-  source->AddChapter(1, "Second streamed page", 1);
-  ExpectTrue("stream incremental second page", writer.FlushPages(source, 1));
-  ExpectTrue("commit stream", writer.Finalize(source));
-  const std::string path = CacheFilePath(cache_dir);
-  ExpectFalse("committed stream closed", writer.IsOpen());
-  ExpectTrue("committed stream loads", InvokeTryLoad(loaded, kCacheBookPath));
-  ExpectTrue("stream pages not duplicated", loaded->GetPageCount() == 2);
-  ExpectTrue("stream preserves search metadata", loaded->GetPage(0)->GetSearchEvents() == search_events);
-  ExpectTrue("first stream page content", loaded->GetPage(0)->GetLength() == 5 && loaded->GetPage(0)->GetBuffer()[0] == 'F');
-  ExpectTrue("second stream page content", loaded->GetPage(1)->GetLength() == 4 && loaded->GetPage(1)->GetBuffer()[0] == 'L');
-  ExpectTrue("stream chapter target", loaded->GetChapters().size() == 1 && loaded->GetChapters()[0].page == 1);
-  source->Close(); loaded->Close();
-  delete source; delete loaded;
+// A damaged cache of an older version is replaced, not left to fail again.
+void TestCorruptOldCacheIsReplaced() {
+  char dir[] = "/tmp/3dslibris-cache-replace-XXXXXX";
+  ExpectTrue("replace directory", mkdtemp(dir) != nullptr);
+  epub_page_cache::SetCacheDirForTest(dir);
+  epub_relayout_memo::Clear();
+  TestCtx ctx;
+  Book book(ctx.ctx);
+  book.format = FORMAT_EPUB;
+  book.SetFolderName(TEST_FIXTURES_DIR "/books");
+  book.SetFileName("basic.epub");
+  const std::string source = TEST_FIXTURES_DIR "/books/basic.epub";
+  epub_parser::Preparation prep;
+  ExpectTrue("replace: first open begins", prep.Begin(&book, source));
+  while (prep.Step() == epub_parser::Preparation::Pending) {
+  }
+  const int pages = book.GetPageCount();
+  const std::string file = CacheFilePath(dir);
+  // Old versions used the same file name.
+  ExpectTrue("replace: write v29 cache",
+             legacy_cache::WriteEpubV29(book, file));
+  std::vector<unsigned char> damaged = ReadBytes(file);
+  damaged.resize(damaged.size() - 1);
+  WriteBytes(file, damaged);
+  book.Close();
+  epub_relayout_memo::Clear();
+  ExpectTrue("replace: reopen begins", prep.Begin(&book, source));
+  while (prep.Step() == epub_parser::Preparation::Pending) {
+  }
+  ExpectTrue("replace: damaged old cache parses again",
+             prep.GetResult() == epub_parser::Preparation::Complete &&
+                 book.GetPageCount() == pages);
+  ExpectTrue("replace: a current cache takes its place",
+             ReadBytes(file)[4] != 29);
+  book.Close();
+  epub_relayout_memo::Clear();
   epub_page_cache::SetCacheDirForTest(nullptr);
-  ExpectTrue("remove committed stream", remove(path.c_str()) == 0);
-  ExpectTrue("remove stream directory", rmdir(cache_dir) == 0);
+  RemoveDirectory(dir);
 }
 
 void TestNavSpineOrderAndAnchors() {
@@ -1022,13 +976,8 @@ void TestEpubContentAllocationFailureAndRecovery() {
   char cache_dir[] = "/tmp/3dslibris-epub-allocation-XXXXXX";
   ExpectTrue("allocation failure cache directory", mkdtemp(cache_dir) != nullptr);
   epub_page_cache::SetCacheDirForTest(cache_dir);
+  epub_relayout_memo::Clear();
   TestCtx tc;
-  bool fail_after_first_document = true;
-  tc.ctx.on_spine_progress = [](unsigned done, unsigned, void *user_data) {
-    if (done == 1 && *static_cast<bool *>(user_data))
-      g_reject_nothrow_allocations = true;
-  };
-  tc.ctx.on_spine_progress_user_data = &fail_after_first_document;
   Book book(tc.ctx);
   book.SetFolderName(TEST_FIXTURES_DIR "/books");
   epub_parser::SetPageReleaseThresholdForTest(0);
@@ -1036,29 +985,9 @@ void TestEpubContentAllocationFailureAndRecovery() {
   book.format = FORMAT_EPUB;
   const std::string path = TEST_FIXTURES_DIR "/books/basic.epub";
 
-  g_rejected_nothrow_allocations = 0;
-  g_reject_nothrow_allocations = true;
-  const int index_rc = epub_parser::Index(&book, path);
-  g_reject_nothrow_allocations = false;
-  ExpectTrue("metadata works without allocating content layout state", index_rc == 0);
-  ExpectTrue("metadata does not attempt a content allocation",
-             g_rejected_nothrow_allocations == 0);
-  ExpectTrue("metadata does not paginate", book.GetPageCount() == 0);
-
-  const int open_rc = EpubOpen(&book);
-  g_reject_nothrow_allocations = false;
-  ExpectTrue("content allocation failure is fatal to EPUB open",
-             open_rc == XML_ERROR_NO_MEMORY);
-  ExpectTrue("failure follows actual first-document parsing", book.GetPageCount() > 0);
-  ExpectTrue("failed allocation is handled once", g_rejected_nothrow_allocations == 1);
-  ExpectFalse("incomplete EPUB cannot schedule a page cache",
-              book.HasPendingEpubPageCacheSave());
-  book.Close();
-
   {
     epub_parser::Preparation prep;
-    ExpectTrue("begin visible preparation after allocation failure",
-               prep.Begin(&book, path));
+    ExpectTrue("begin visible preparation", prep.Begin(&book, path));
     // The first document's last page stays held for a following plate, so
     // wait for the first document's cache step instead of for a page.
     while (prep.GetResult() == epub_parser::Preparation::Pending &&
@@ -1066,6 +995,7 @@ void TestEpubContentAllocationFailureAndRecovery() {
       prep.Step();
     ExpectTrue("preparation parsed the first document",
                std::string(prep.Label()).find("saving") != std::string::npos);
+    g_rejected_nothrow_allocations = 0;
     g_reject_nothrow_allocations = true;
     while (prep.Step() == epub_parser::Preparation::Pending) {
     }
@@ -1074,43 +1004,19 @@ void TestEpubContentAllocationFailureAndRecovery() {
                prep.GetResult() == epub_parser::Preparation::NoMemory);
     ExpectTrue("pagination OOM message identifies pagination",
                std::string(prep.Label()).find("paginate") != std::string::npos);
+    ExpectTrue("failed allocation is handled once",
+               g_rejected_nothrow_allocations == 1);
     prep.Cancel();
   }
-  fail_after_first_document = false;
+  ExpectTrue("incomplete EPUB leaves no page cache",
+             rmdir(cache_dir) == 0 && mkdir(cache_dir, 0700) == 0);
   ExpectTrue("same EPUB recovers after allocation failure", EpubOpen(&book) == 0);
   ExpectTrue("recovery parses both chapter targets", book.GetChapters().size() == 2);
   ExpectTrue("recovery preserves chapter titles",
              book.GetChapters()[0].title == "Chapter One");
-  while (book.HasPendingEpubPageCacheSave())
-    book.PumpPendingEpubPageCacheSave();
   book.Close();
-  const std::string cache_file = CacheFilePath(cache_dir);
-  ExpectTrue("remove recovery cache", remove(cache_file.c_str()) == 0);
-  epub_page_cache::SetCacheDirForTest(nullptr);
+  epub_relayout_memo::Clear();
   ExpectTrue("remove allocation failure cache directory", rmdir(cache_dir) == 0);
-}
-
-void TestOptionalCacheAllocationFailureKeepsReading() {
-  char cache_dir[] = "/tmp/3dslibris-epub-writer-allocation-XXXXXX";
-  ExpectTrue("optional writer cache directory", mkdtemp(cache_dir) != nullptr);
-  epub_page_cache::SetCacheDirForTest(cache_dir);
-  Book *book = MakeEpubBook("/tmp", "3dslibris_cache_roundtrip_book.epub");
-  const u32 text[] = {'R', 'e', 'a', 'd'};
-  book->AppendPage()->SetBuffer(text, 4);
-  book->SetPendingEpubPageCacheSaveWithParams(kCachePx, kCacheLS, kCachePS,
-      kCachePI, kCacheOri, kCacheMl, kCacheMr, kCacheMt, kCacheMb, NULL);
-  g_rejected_nothrow_allocations = 0;
-  g_reject_nothrow_allocations = true;
-  book->PumpPendingEpubPageCacheSave();
-  g_reject_nothrow_allocations = false;
-  ExpectTrue("writer allocation failure was exercised", g_rejected_nothrow_allocations > 0);
-  ExpectTrue("cache allocation failure keeps the readable page",
-      book->GetPageCount() == 1 && book->GetPage(0)->GetBuffer()[0] == 'R');
-  ExpectFalse("failed optional save is not retried every frame", book->HasPendingEpubPageCacheSave());
-  book->Close();
-  delete book;
-  epub_page_cache::SetCacheDirForTest(nullptr);
-  ExpectTrue("allocation failure left no cache artifact", rmdir(cache_dir) == 0);
 }
 
 // A book whose last document has nothing visible (a back cover with images
@@ -1644,30 +1550,14 @@ void TestHyphenationCacheKeyUsesManifestLanguage() {
   ExpectTrue("warm reopen keeps hyphens",
              OpenHyphenFixture(dir, true, nullptr, &warm) == dash_a && warm == a);
 
-  // Synchronous open: a hyphenation-off entry must not satisfy a hyphenated
-  // open whose language is not known yet.
+  // A hyphenation-off entry must not satisfy a hyphenated open whose
+  // language is not known yet.
   ClearEpcFiles(dir);
   OpenHyphenFixture(dir, false, nullptr, nullptr);
-  {
-    epub_page_cache::SetCacheDirForTest(dir);
-    bool on = true;
-    int align = 2;
-    TestCtx ctx;
-    ctx.ctx.hyphenation = &on;
-    ctx.ctx.text_align_mode = &align;
-    Book book(ctx.ctx);
-    book.format = FORMAT_EPUB;
-    const std::string source = getenv("TEST_EPUB_HYPHEN_PATH");
-    const size_t slash = source.find_last_of('/');
-    book.SetFolderName(source.substr(0, slash).c_str());
-    book.SetFileName(source.substr(slash + 1).c_str());
-    ExpectFalse("sync open succeeds", EpubOpen(&book) != 0);
-    std::vector<u32> sync_tokens;
-    ExpectTrue("sync open does not reuse the hyphenation-off pages",
-               HyphenTokens(book, &sync_tokens) == dash_a && sync_tokens == a);
-    book.Close();
-    epub_page_cache::SetCacheDirForTest(nullptr);
-  }
+  std::vector<u32> after_off;
+  ExpectTrue("open does not reuse the hyphenation-off pages",
+             OpenHyphenFixture(dir, true, nullptr, &after_off) == dash_a &&
+                 after_off == a);
 
   ClearEpcFiles(dir);
   ClearEpcFiles(control_dir);
@@ -1682,7 +1572,6 @@ int main() {
   TestRealPreparationFromEnv();
   TestCooperativePreparation();
   TestCancelledRelayoutKeepsMemo();
-  TestOptionalCacheAllocationFailureKeepsReading();
   TestEpubContentAllocationFailureAndRecovery();
   TestEmbeddedStylesFromReportedEpub();
   TestStylesheetLinksAreDecodedOnce();
@@ -1698,12 +1587,9 @@ int main() {
   TestBandPlateAfterShortDocumentTakesFreeScreen();
   TestTocChapterStartsOnNewPage();
   TestLeadingBlankLineDoesNotPushPlate();
-  TestEpubIndexMetadata();
-  TestEpubIndexMissingFile();
-  TestEpubIndexThenOpen();
   TestEpubPageCacheRoundtrip();
   TestEpubPageCacheHeaderValidation();
-  TestEpubStreamCommitAndAbort();
+  TestCorruptOldCacheIsReplaced();
   TestEmptyLastDocumentKeepsCacheUsable();
 
   fprintf(stderr, "Results: %d/%d passed, %d failed\n", g_pass, g_pass + g_fail,
