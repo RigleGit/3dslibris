@@ -11,6 +11,7 @@
 #include <algorithm>
 #include "formats/common/fixed_layout_blit_utils.h"
 #include "formats/common/pdf_view_utils.h"
+#include "formats/mupdf/mupdf_raster_plan.h"
 #include "formats/common/fixed_layout_preview_constants.h"
 #include "shared/fixed_layout_perf.h"
 #include "ui/text.h"

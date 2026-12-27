@@ -3,6 +3,7 @@
 // Render pipeline and blit helpers are in mupdf_render.cpp.
 
 #include "formats/mupdf/mupdf_view.h"
+#include "formats/mupdf/mupdf_raster_plan.h"
 
 #include "book/page.h"
 #include "formats/common/fixed_layout_viewport_utils.h"
@@ -16,13 +17,10 @@ bool MuPdfInteractiveTileCoversViewport(
   if (!state)
     return false;
   const Book::MuPdfState::BitmapCache &cache = state->current_interactive_tile;
-  const float epsilon = 0.000001f;
   return BitmapCacheValid(cache, page_index) && cache.width > 0 &&
          cache.height > 0 && viewport.width > 0 && viewport.height > 0 &&
-         cache.left <= viewport.left + epsilon &&
-         cache.top <= viewport.top + epsilon &&
-         cache.left + cache.width >= viewport.left + viewport.width - epsilon &&
-         cache.top + cache.height >= viewport.top + viewport.height - epsilon;
+         mupdf_raster_plan::Spans(cache.left, cache.top, cache.width,
+                                  cache.height, viewport);
 }
 
 bool CanReuseMuPdfInteractiveRaster(
@@ -40,10 +38,10 @@ bool CanReuseMuPdfInteractiveRaster(
       state->target_top_width, state->target_top_height);
   if (layout.width <= 0 || layout.height <= 0)
     return false;
-  const int dx =
-      state->wide_top_screen && state->target_top_width == 400 ? 2 : 1;
-  const int dy =
-      state->wide_top_screen && state->target_top_height == 400 ? 2 : 1;
+  const float dx = mupdf_raster_plan::WideDensity(state->wide_top_screen,
+                                                  state->target_top_width);
+  const float dy = mupdf_raster_plan::WideDensity(state->wide_top_screen,
+                                                  state->target_top_height);
   return cache.bitmap_width * viewport.width / cache.width + 0.001f >=
              layout.width * dx &&
          cache.bitmap_height * viewport.height / cache.height + 0.001f >=

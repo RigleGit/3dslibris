@@ -1,6 +1,7 @@
 #include "formats/common/fixed_layout_gpu_upload.h"
 #include "formats/mupdf/mupdf_render.h"
 #include "formats/mupdf/mupdf_cache.h"
+#include "formats/mupdf/mupdf_raster_plan.h"
 #include "formats/mupdf/mupdf_render_policy_utils.h"
 #include <cassert>
 #include <cstdio>

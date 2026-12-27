@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "formats/mupdf/mupdf_cache.h"
+#include "formats/mupdf/mupdf_raster_plan.h"
 
 #include "shared/debug_log.h"
 #include "formats/common/fixed_layout_blit_utils.h"
@@ -281,10 +282,8 @@ bool EnsureCurrentMuPdfInteractiveTile(Book::MuPdfState *mupdf_state,
     return true;
   if (cache.page != page_index ||
       cache.zoom_index != mupdf_state->viewport.zoom_index ||
-      cache.left > viewport.left + 0.000001f ||
-      cache.top > viewport.top + 0.000001f ||
-      cache.left + cache.width < viewport.left + viewport.width - 0.000001f ||
-      cache.top + cache.height < viewport.top + viewport.height - 0.000001f) {
+      !mupdf_raster_plan::Spans(cache.left, cache.top, cache.width,
+                                cache.height, viewport)) {
     // Replace only when the visible region leaves the cached raster. Drop it before
     // allocating its replacement, including a failure recorded for that tile.
     ResetBitmapCache(&cache);
@@ -318,36 +317,17 @@ bool EnsureCurrentMuPdfInteractiveTile(Book::MuPdfState *mupdf_state,
   const float render_scale = ComputeFitScale(
       page_width * viewport.width, page_height * viewport.height,
       mupdf_state->target_top_width, mupdf_state->target_top_height);
-  const float density_x = mupdf_state->wide_top_screen && mupdf_state->target_top_width == 400 ? 2.0f : 1.0f;
-  const float density_y = mupdf_state->wide_top_screen && mupdf_state->target_top_height == 400 ? 2.0f : 1.0f;
-  // Keep one current-page raster. New3DS can retain up
-  // to 8 MiB of RGB565 pixels; Old3DS keeps its existing 2 MiB ceiling.
-  const size_t raster_pixel_limit = mupdf_state->is_new_3ds
-      ? 4u * 1024u * 1024u : 1024u * 1024u;
-  pdf_view_utils::NormalizedRect region = viewport;
-  // Prepare all of the current page at the requested resolution when it fits.
-  // New3DS does this before a high-zoom gesture, avoiding tile crossings.
-  // Count native-wide samples in the same bounded memory budget.
-  const double full_pixels = std::ceil(page_width * render_scale + 1.0f) *
-      std::ceil(page_height * render_scale + 1.0f) * density_x * density_y;
-  if (full_pixels <= (double)raster_pixel_limit &&
-      (mupdf_state->is_new_3ds || mupdf_state->viewport.interaction_active ||
-       pdf_view_utils::ZoomForIndex(mupdf_state->viewport.zoom_index) <= 2.0f)) {
-    region = pdf_view_utils::NormalizedRect{0, 0, 1, 1};
-  } else {
-    // Page does not fit: grow the tile toward the pixel budget so panning
-    // crosses its border less often. Old3DS keeps the tile near the sizes
-    // already seen to fit its heap, with a smaller minimum margin: a wide
-    // viewport at 1.5x per axis alone reached ~450k samples (1.3 MiB RGB
-    // pixmap, ~62 ms upload) and left only ~100 KB of heap on a 2DS XL.
-    const bool new3ds = mupdf_state->is_new_3ds;
-    const double budget = new3ds
-        ? 0.9 * (double)raster_pixel_limit
-        : std::min(0.9 * (double)raster_pixel_limit, 380000.0);
-    region = pdf_view_utils::GrowViewportTileRegion(viewport, full_pixels,
-                                                     budget,
-                                                     new3ds ? 1.5 : 1.3);
-  }
+  const float density_x = mupdf_raster_plan::WideDensity(
+      mupdf_state->wide_top_screen, mupdf_state->target_top_width);
+  const float density_y = mupdf_raster_plan::WideDensity(
+      mupdf_state->wide_top_screen, mupdf_state->target_top_height);
+  const size_t raster_pixel_limit =
+      mupdf_raster_plan::PixelLimit(mupdf_state->is_new_3ds);
+  pdf_view_utils::NormalizedRect region = mupdf_raster_plan::ChooseRegion(
+      viewport, page_width * render_scale, page_height * render_scale,
+      density_x, density_y, mupdf_state->is_new_3ds,
+      mupdf_state->viewport.interaction_active,
+      pdf_view_utils::ZoomForIndex(mupdf_state->viewport.zoom_index));
   const bool expanded = region.left != viewport.left || region.top != viewport.top ||
              region.width != viewport.width || region.height != viewport.height;
   const pdf_view_utils::NormalizedRect *crop = &region;

@@ -2,6 +2,7 @@
 // queues. mupdf_mosaic.cpp runs as built for the console; MuPDF and the GPU are
 // fakes that write down what they are asked to do.
 #include "formats/mupdf/mupdf_view.h"
+#include "formats/mupdf/mupdf_raster_plan.h"
 
 #include "formats/common/fixed_layout_viewport_utils.h"
 #include "test_assert.h"

@@ -5,6 +5,7 @@
 #include "formats/mupdf/mupdf_view.h"
 
 #include "formats/common/fixed_layout_mosaic_config.h"
+#include "formats/mupdf/mupdf_raster_plan.h"
 #include "formats/mupdf/mupdf_tile_plan.h"
 #include "shared/debug_log.h"
 #include "shared/debug_runtime_mode.h"
@@ -33,8 +34,9 @@ float ScaleFor(const Book::MuPdfState *s) {
 
 // Same extra samples as the classic interactive tile on the wide top screen.
 void DensityFor(const Book::MuPdfState *s, float *dx, float *dy) {
-  *dx = s->wide_top_screen && s->target_top_width == 400 ? 2.0f : 1.0f;
-  *dy = s->wide_top_screen && s->target_top_height == 400 ? 2.0f : 1.0f;
+  *dx = mupdf_raster_plan::WideDensity(s->wide_top_screen, s->target_top_width);
+  *dy = mupdf_raster_plan::WideDensity(s->wide_top_screen,
+                                       s->target_top_height);
 }
 
 bool EnsureList(Book::MuPdfState *s, int page, fz_display_list **out) {
