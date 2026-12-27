@@ -5,6 +5,7 @@
 #include "formats/mupdf/mupdf_view.h"
 
 #include "formats/common/fixed_layout_mosaic_config.h"
+#include "formats/mupdf/mupdf_tile_plan.h"
 #include "shared/debug_log.h"
 #include "shared/debug_runtime_mode.h"
 #include "shared/fixed_layout_perf.h"
@@ -17,15 +18,12 @@
 
 namespace {
 using namespace fixed_layout_mosaic;
+using namespace mupdf_tile_plan;
 using mupdf_mosaic::Mosaic;
 using mupdf_mosaic::Tile;
 
 const uint32_t kPassBudgetMs = 20;
 const size_t kTileScratchBytes = (size_t)kTexture * kTexture * 3;
-
-size_t BudgetBytes(bool new3ds) {
-  return new3ds ? 6u * 1024u * 1024u : 3584u * 1024u; // 48 / 28 full tiles
-}
 
 float ScaleFor(const Book::MuPdfState *s) {
   return ComputeFitScale(s->page_width, s->page_height, s->target_top_width,
@@ -37,112 +35,6 @@ float ScaleFor(const Book::MuPdfState *s) {
 void DensityFor(const Book::MuPdfState *s, float *dx, float *dy) {
   *dx = s->wide_top_screen && s->target_top_width == 400 ? 2.0f : 1.0f;
   *dy = s->wide_top_screen && s->target_top_height == 400 ? 2.0f : 1.0f;
-}
-
-void EvictAt(Mosaic &m, size_t index) {
-  m.bytes -= m.tiles[index].bytes;
-  m.tiles.erase(m.tiles.begin() + index);
-}
-
-const Tile *Find(const Mosaic &m, int epoch, int col, int row) {
-  for (size_t i = 0; i < m.tiles.size(); ++i)
-    if (m.tiles[i].epoch == epoch && m.tiles[i].col == col &&
-        m.tiles[i].row == row)
-      return &m.tiles[i];
-  return NULL;
-}
-
-int Missing(const Mosaic &m, const Range &r) {
-  int n = 0;
-  for (int row = r.r0; row < r.r1; ++row)
-    for (int col = r.c0; col < r.c1; ++col)
-      if (!Find(m, m.epoch, col, row))
-        ++n;
-  return n;
-}
-
-int NewestStaleEpoch(const Mosaic &m) {
-  int best = -1;
-  for (size_t i = 0; i < m.tiles.size(); ++i)
-    if (m.tiles[i].epoch != m.epoch && m.tiles[i].epoch > best)
-      best = m.tiles[i].epoch;
-  return best;
-}
-
-// Do the tiles of the newest superseded epoch span the whole viewport?
-bool StaleCovers(const Mosaic &m, const pdf_view_utils::NormalizedRect &vp) {
-  const int epoch = NewestStaleEpoch(m);
-  if (epoch < 0)
-    return false;
-  const Tile *any = NULL;
-  for (size_t i = 0; i < m.tiles.size() && !any; ++i)
-    if (m.tiles[i].epoch == epoch)
-      any = &m.tiles[i];
-  Grid g;
-  if (!MakeGrid(any->page_w_px, any->page_h_px, &g))
-    return false;
-  const Range r = TilesFor(g, vp.left * any->page_w_px, vp.top * any->page_h_px,
-                           (vp.left + vp.width) * any->page_w_px,
-                           (vp.top + vp.height) * any->page_h_px, 0);
-  if (r.Empty())
-    return false;
-  for (int row = r.r0; row < r.r1; ++row)
-    for (int col = r.c0; col < r.c1; ++col)
-      if (!Find(m, epoch, col, row))
-        return false;
-  return true;
-}
-
-void DropStale(Mosaic &m) {
-  for (size_t i = m.tiles.size(); i > 0; --i)
-    if (m.tiles[i - 1].epoch != m.epoch)
-      EvictAt(m, i - 1);
-}
-
-bool EvictOne(Mosaic &m, const Range &keep, float cxt, float cyt) {
-  std::vector<Entry> entries;
-  for (size_t i = 0; i < m.tiles.size(); ++i) {
-    const Entry e = {m.tiles[i].col, m.tiles[i].row, m.tiles[i].epoch,
-                     m.tiles[i].stamp, m.tiles[i].bytes};
-    entries.push_back(e);
-  }
-  const int victim = PickVictim(entries, m.epoch, keep, cxt, cyt);
-  if (victim < 0)
-    return false;
-  EvictAt(m, (size_t)victim);
-  return true;
-}
-
-bool UpdateGeometry(Book::MuPdfState *s, int page) {
-  Mosaic &m = s->mosaic;
-  if (m.page != page) {
-    m.Clear();
-    m.page = page;
-  }
-  const float scale = ScaleFor(s);
-  float dx, dy;
-  DensityFor(s, &dx, &dy);
-  if (m.dx != dx || m.dy != dy) {
-    // Wide toggled: tiles at the other density are useless.
-    m.tiles.clear();
-    m.bytes = 0;
-  }
-  if (m.zoom != s->viewport.zoom_index || std::fabs(m.scale - scale) > 1e-6f ||
-      m.page_w != s->page_width || m.page_h != s->page_height || m.dx != dx ||
-      m.dy != dy) {
-    Grid g;
-    if (!MakeGrid(s->page_width * scale * dx, s->page_height * scale * dy, &g))
-      return false;
-    ++m.epoch;
-    m.zoom = s->viewport.zoom_index;
-    m.scale = scale;
-    m.dx = dx;
-    m.dy = dy;
-    m.page_w = s->page_width;
-    m.page_h = s->page_height;
-    m.grid = g;
-  }
-  return true;
 }
 
 bool EnsureList(Book::MuPdfState *s, int page, fz_display_list **out) {
@@ -253,7 +145,10 @@ void Update(Book::MuPdfState *s, Text *ts, int page,
   Mosaic &m = s->mosaic;
   const bool idle = m.idle_go;
   m.idle_go = false;
-  if (!UpdateGeometry(s, page)) {
+  float dx, dy;
+  DensityFor(s, &dx, &dy);
+  if (!UpdateGeometry(m, page, s->viewport.zoom_index, ScaleFor(s),
+                      s->page_width, s->page_height, dx, dy)) {
     m.failed = true;
     return;
   }
@@ -262,22 +157,17 @@ void Update(Book::MuPdfState *s, Text *ts, int page,
   const float vx1 = (vp.left + vp.width) * wf, vy1 = (vp.top + vp.height) * hf;
   const Range inner = TilesFor(m.grid, vx0, vy0, vx1, vy1, 0);
   const Range ring = TilesFor(m.grid, vx0, vy0, vx1, vy1, 1);
-  for (size_t i = 0; i < m.tiles.size(); ++i)
-    if (m.tiles[i].epoch == m.epoch &&
-        ring.Contains(m.tiles[i].col, m.tiles[i].row))
-      m.tiles[i].stamp = ++m.clock;
-  const int visible_missing = Missing(m, inner);
-  const int ring_missing = Missing(m, ring);
-  const bool classic_cov = ClassicTileUsable(s, page, vp);
-  const bool stale_cov = StaleCovers(m, vp) || classic_cov;
-  // Zoom changed and the old tiles still span the view: keep presenting them
-  // scaled until the idle pump releases the sharp tiles.
-  const bool defer = s->draw.SharpWaitsForIdle() && visible_missing > 0 &&
-                     stale_cov;
-  const bool want_ring = idle && ring_missing > 0;
+  Touch(m, ring);
+  const bool stale_cov =
+      StaleCovers(m, vp) || ClassicTileUsable(s, page, vp);
+  const Pass pass =
+      PlanPass(m, inner, ring, idle, s->draw.SharpWaitsForIdle(), stale_cov);
+  const int visible_missing = pass.visible_missing;
+  const int ring_missing = pass.ring_missing;
+  const bool want_ring = pass.want_ring;
   bool attempted = false;
   int rendered = 0;
-  if (!defer && (visible_missing > 0 || want_ring)) {
+  if (pass.render) {
     // One unbuffered marker per page and zoom: PERF events are queued and
     // only flushed by the main loop, so they vanish if a draw never returns.
     if (m.traced_page != page || m.traced_epoch != m.epoch) {
@@ -347,38 +237,9 @@ void Update(Book::MuPdfState *s, Text *ts, int page,
       ResetBitmapCache(&s->current_interactive_tile);
     s->draw.SharpDone();
   }
-  m.pending = visible_left > 0 || ring_left > 0;
-  // A pass that tried and produced nothing is stuck (budget, memory): do not
-  // keep the idle pump spinning on it.
-  m.visible_pending = visible_left > 0;
-  if (attempted && rendered == 0)
-    m.pending = m.visible_pending = false;
+  FinishPass(m, visible_left, ring_left, attempted, rendered);
 }
 
-void BuildDraws(const Mosaic &m, const pdf_view_utils::NormalizedRect &vp,
-                const pdf_view_utils::PreviewLayout &dest, bool include_stale,
-                std::vector<fixed_layout_gpu::TileDraw> *out) {
-  std::vector<const Tile *> order;
-  for (size_t i = 0; i < m.tiles.size(); ++i)
-    if (include_stale || m.tiles[i].epoch == m.epoch)
-      order.push_back(&m.tiles[i]);
-  // Oldest (blurriest) first so sharper tiles draw over them.
-  std::stable_sort(order.begin(), order.end(),
-                   [](const Tile *a, const Tile *b) { return a->epoch < b->epoch; });
-  for (size_t i = 0; i < order.size(); ++i) {
-    const Tile &t = *order[i];
-    Quad q;
-    if (!MakeQuad(t.interior, t.tex_w, t.tex_h, vp.left * t.page_w_px,
-                  vp.top * t.page_h_px, (vp.left + vp.width) * t.page_w_px,
-                  (vp.top + vp.height) * t.page_h_px, (float)dest.x,
-                  (float)dest.y, (float)dest.width, (float)dest.height, &q))
-      continue;
-    const fixed_layout_gpu::TileDraw d = {&t.texture, t.interior.w, t.interior.h,
-                                          q.x, q.y, q.w, q.h,
-                                          q.u0, q.v0, q.u1, q.v1};
-    out->push_back(d);
-  }
-}
 } // namespace
 
 bool UseMuPdfMosaic(const Book::MuPdfState *s) {
@@ -386,18 +247,12 @@ bool UseMuPdfMosaic(const Book::MuPdfState *s) {
       debug_runtime::DisableFixedLayoutGpuRenderer() ||
       s->draw.HasGpuFailed() || s->mosaic.failed)
     return false;
-  if (pdf_view_utils::ZoomForIndex(s->viewport.zoom_index) <= 2.0f)
-    return false;
   const float scale = ScaleFor(s);
   float dx, dy;
   DensityFor(s, &dx, &dy);
-  const double full_pixels = std::ceil(s->page_width * scale * dx + 1.0f) *
-                             std::ceil(s->page_height * scale * dy + 1.0f);
-  // New3DS keeps a page that fits its 4M-sample budget as one resident raster.
-  if (s->is_new_3ds && full_pixels <= 4.0 * 1024.0 * 1024.0)
-    return false;
-  Grid g;
-  return MakeGrid(s->page_width * scale * dx, s->page_height * scale * dy, &g);
+  return UsesTiles(pdf_view_utils::ZoomForIndex(s->viewport.zoom_index),
+                   s->page_width * scale * dx, s->page_height * scale * dy,
+                   s->is_new_3ds);
 }
 
 bool MuPdfMosaicWantsIdleWork(const Book::MuPdfState *s) {
