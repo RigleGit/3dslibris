@@ -250,6 +250,47 @@ static void TestReadContracts() {
   assert(remove(paths::GetPrefsBackupFile().c_str()) == 0);
   assert(backup.Read() == 255 && !backup.ApplyPendingCurrentBookRestore());
 }
+// Saved book state must reach the XML the same way through every route that
+// applies it to a Book: read, deferred current-book restore and library rescan.
+static void TestSavedBookStateBytes() {
+  const std::string full=" mobiLineWrapFix=\"1\" fontSize=\"14\" lineSpacing=\"3\" paragraphSpacing=\"2\" publisherTextIndent=\"1\" publisherBlockMargins=\"0\" publisherHorizontalMargins=\"1\" textAlign=\"2\" hyphenation=\"en-gb\" lastOpened=\"1700000000\"";
+  const std::string marks="<bookmark page=\"3\" /><bookmark page=\"9\" />";
+  WriteXml("<dslibris><books>"
+           "<book file=\"read.epub\" folder=\"f\" page=\"12\"" + full + ">" + marks + "</book>"
+           "<book file=\"now.epub\" folder=\"f\" page=\"5\"" + full + " current=\"1\">" + marks + "</book>"
+           "<book file=\"later.epub\" folder=\"f\" page=\"7\"" + full + ">" + marks + "</book>"
+           "</books></dslibris>");
+  App app; app.ts.reset(new Text());
+  Book read, now, later;
+  read.folder=now.folder=later.folder="f";
+  read.filename="read.epub"; now.filename="now.epub"; later.filename="later.epub";
+  app.books={&read}; app.restore_result=&now;
+  Prefs prefs(&app);
+  assert(prefs.Read() == 0);
+  // The library applies the saved state on discovery, then restores the
+  // current book on top of it.
+  prefs.ApplySavedBookState(&now);
+  prefs.ApplySavedBookState(&later);
+  assert(prefs.ApplyPendingCurrentBookRestore());
+  app.books={&read, &now, &later};
+  assert(prefs.Write() == 0);
+  const std::string out=ReadCurrent();
+  const size_t begin=out.find("\t\t<book "), end=out.find("\t</books>");
+  std::string records[3];
+  const char *names[]={"later.epub", "now.epub", "read.epub"};
+  const char *pages[]={"7", "5", "12"};
+  size_t total=0;
+  for (int i=0;i<3;++i) {
+    records[i]=std::string("\t\t<book file=\"") + names[i] + "\" folder=\"f\" page=\"" + pages[i] + "\"" + full +
+        (i == 1 ? " current=\"1\"" : "") + ">\n"
+        "\t\t\t<bookmark page=\"3\" word=\"0\" />\n"
+        "\t\t\t<bookmark page=\"9\" word=\"0\" />\n"
+        "\t\t</book>\n";
+    assert(out.find(records[i]) != std::string::npos);
+    total+=records[i].size();
+  }
+  assert(end - begin == total);
+}
 static void TestEbookImagesOption() {
   App owner; owner.ts.reset(new Text());
   const char *attrs[]={"", " disableEbookImages=\"1\"", " disableEbookImages=\"0\""};
@@ -669,6 +710,7 @@ int main() {
   restored.ApplySavedBookState(&wrong_folder);
   assert(wrong_folder.position == 0 && wrong_folder.bookmarks.empty() && wrong_folder.FontSize == -1);
   TestReadContracts();
+  TestSavedBookStateBytes();
   TestEbookImagesOption();
   TestControlSchemeOption();
   TestScreenIdleOptions();

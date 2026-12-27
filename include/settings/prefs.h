@@ -36,31 +36,14 @@ public:
   void ResetSettings();
   void ClearPendingCurrentBookRestore();
   void SetPendingCurrentBookRestore(const char *folder, const char *filename,
-                                    int position,
-                                    bool mobi_line_wrap_fix,
-                                    int style_font_size,
-                                    int style_line_spacing,
-                                    int style_paragraph_spacing,
-                                    int style_publisher_text_indent,
-                                    int style_publisher_block_margins,
-                                    int style_publisher_horizontal_margins,
-                                    int style_text_align = -1,
-                                    const std::string &hyphenation = "");
+                                    const SavedBookState &state);
   void AddPendingCurrentBookBookmark(uint16_t page);
   void EndPendingCurrentBookRestoreEntry();
   bool ApplyPendingCurrentBookRestore();
   void RememberSavedLastOpened(const char *folder, const char *filename,
                                uint32_t last_opened);
   void RememberSavedBookState(const char *folder, const char *filename,
-                              int position, bool mobi_line_wrap_fix,
-                              int style_font_size, int style_line_spacing,
-                              int style_paragraph_spacing,
-                              int style_publisher_text_indent,
-                              int style_publisher_block_margins,
-                              int style_publisher_horizontal_margins,
-                              uint32_t last_opened,
-                              int style_text_align = -1,
-                              const std::string &hyphenation = "");
+                              const SavedBookState &state);
   void BeginSavedBookBookmarks(const char *folder, const char *filename);
   void RememberSavedBookBookmark(uint16_t page);
   void EndSavedBookBookmarks();
@@ -104,17 +87,7 @@ private:
   bool collecting_pending_current_book;
   std::string pending_current_folder;
   std::string pending_current_filename;
-  int pending_current_position;
-  bool pending_current_mobi_line_wrap_fix;
-  int pending_current_style_font_size;
-  int pending_current_style_line_spacing;
-  int pending_current_style_paragraph_spacing;
-  int pending_current_style_publisher_text_indent;
-  int pending_current_style_publisher_block_margins;
-  int pending_current_style_publisher_horizontal_margins;
-  int pending_current_style_text_align;
-  std::string pending_current_hyphenation;
-  std::vector<uint16_t> pending_current_bookmarks;
+  SavedBookState pending_current_state; // bookmarks collect as they are read
   std::unordered_map<std::string, uint32_t> last_opened_by_book_key;
   SavedBookStateMap saved_state_by_book_key;
   std::string saved_bookmarks_key;

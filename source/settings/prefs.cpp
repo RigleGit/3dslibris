@@ -67,6 +67,20 @@ static void ApplyParagraphPreferences(
   app->reader_layout.hyphenation = values.hyphenation;
 }
 
+static void ApplySavedOverrides(Book *book, const SavedBookState &state) {
+  book->SetMobiLineWrapFix(state.mobi_line_wrap_fix);
+  book->SetStyleFontSizeOverride(state.style_font_size);
+  book->SetStyleLineSpacingOverride(state.style_line_spacing);
+  book->SetStyleParagraphSpacingOverride(state.style_paragraph_spacing);
+  book->SetStylePublisherTextIndentOverride(state.style_publisher_text_indent);
+  book->SetStylePublisherBlockMarginsOverride(
+      state.style_publisher_block_margins);
+  book->SetStylePublisherHorizontalMarginsOverride(
+      state.style_publisher_horizontal_margins);
+  book->SetStyleTextAlignOverride(state.style_text_align);
+  book->SetHyphenationOverride(state.hyphenation);
+}
+
 }
 
 namespace xml::prefs {
@@ -196,44 +210,34 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
     strcpy(folder, "");
     p->book = NULL;
     current = false;
-    position = 0;
-    bool mobi_line_wrap_fix = false;
-    int style_font_size = -1;
-    int style_line_spacing = -1;
-    int style_paragraph_spacing = -1;
-    int style_publisher_text_indent = -1;
-    int style_publisher_block_margins = -1;
-    int style_publisher_horizontal_margins = -1;
-    int style_text_align = -1;
-    std::string hyphenation;
-    uint32_t last_opened = 0;
+    SavedBookState state;
     for (i = 0; attr[i]; i += 2) {
       if (!strcmp(attr[i], "file"))
         snprintf(filename, sizeof(filename), "%s", attr[i + 1]);
       if (!strcmp(attr[i], "folder"))
         snprintf(folder, sizeof(folder), "%s", attr[i + 1]);
       if (!strcmp(attr[i], "page"))
-        position = atoi(attr[i + 1]);
+        state.position = atoi(attr[i + 1]);
       if (!strcmp(attr[i], "mobiLineWrapFix"))
-        mobi_line_wrap_fix = atoi(attr[i + 1]) != 0;
+        state.mobi_line_wrap_fix = atoi(attr[i + 1]) != 0;
       if (!strcmp(attr[i], "fontSize"))
-        style_font_size = ClampTextPixelSize(atoi(attr[i + 1]));
+        state.style_font_size = ClampTextPixelSize(atoi(attr[i + 1]));
       if (!strcmp(attr[i], "lineSpacing"))
-        style_line_spacing = ClampLineSpacingSetting(atoi(attr[i + 1]));
+        state.style_line_spacing = ClampLineSpacingSetting(atoi(attr[i + 1]));
       if (!strcmp(attr[i], "paragraphSpacing"))
-        style_paragraph_spacing = atoi(attr[i + 1]);
+        state.style_paragraph_spacing = atoi(attr[i + 1]);
       if (!strcmp(attr[i], "publisherTextIndent"))
-        style_publisher_text_indent = atoi(attr[i + 1]) != 0 ? 1 : 0;
+        state.style_publisher_text_indent = atoi(attr[i + 1]) != 0 ? 1 : 0;
       if (!strcmp(attr[i], "publisherBlockMargins"))
-        style_publisher_block_margins = atoi(attr[i + 1]) != 0 ? 1 : 0;
+        state.style_publisher_block_margins = atoi(attr[i + 1]) != 0 ? 1 : 0;
       if (!strcmp(attr[i], "textAlign")) {
         const int v = atoi(attr[i + 1]);
-        style_text_align = (v >= 0 && v <= 2) ? v : -1;
+        state.style_text_align = (v >= 0 && v <= 2) ? v : -1;
       }
       if (!strcmp(attr[i], "hyphenation"))
-        hyphenation = attr[i + 1];
+        state.hyphenation = attr[i + 1];
       if (!strcmp(attr[i], "lastOpened"))
-        last_opened = (uint32_t)atol(attr[i + 1]);
+        state.last_opened = (uint32_t)atol(attr[i + 1]);
       if (!strcmp(attr[i], "current")) {
         // Should warn if multiple books are current...
         // the last current book will win.
@@ -242,20 +246,14 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
       }
     }
 
-    style_publisher_horizontal_margins =
+    state.style_publisher_horizontal_margins =
         settings::ReadPublisherHorizontalMargins(
-            attr, style_publisher_block_margins);
+            attr, state.style_publisher_block_margins);
 
-    if (filename[0] && last_opened > 0)
-      p->prefs->RememberSavedLastOpened(folder, filename, last_opened);
+    if (filename[0] && state.last_opened > 0)
+      p->prefs->RememberSavedLastOpened(folder, filename, state.last_opened);
     if (filename[0]) {
-      p->prefs->RememberSavedBookState(
-          folder, filename, position, mobi_line_wrap_fix,
-          style_font_size, style_line_spacing,
-          style_paragraph_spacing, style_publisher_text_indent,
-          style_publisher_block_margins,
-          style_publisher_horizontal_margins, last_opened, style_text_align,
-          hyphenation);
+      p->prefs->RememberSavedBookState(folder, filename, state);
       p->prefs->BeginSavedBookBookmarks(folder, filename);
     }
 
@@ -263,12 +261,7 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
     // Subsequent <bookmark> tags attach to p->book until </book>.
     Book *matched = NULL;
     if (current) {
-      p->prefs->SetPendingCurrentBookRestore(
-          folder, filename, position, mobi_line_wrap_fix,
-          style_font_size, style_line_spacing,
-          style_paragraph_spacing, style_publisher_text_indent,
-          style_publisher_block_margins,
-          style_publisher_horizontal_margins, style_text_align, hyphenation);
+      p->prefs->SetPendingCurrentBookRestore(folder, filename, state);
     } else {
       std::vector<Book *>::iterator it;
       for (it = app->books.begin(); it < app->books.end(); it++) {
@@ -285,21 +278,12 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
       // bookmark tags will refer to this.
       p->book = matched;
       // Per-book render fixes live alongside progress/bookmarks in prefs.
-      matched->SetMobiLineWrapFix(mobi_line_wrap_fix);
-      matched->SetStyleFontSizeOverride(style_font_size);
-      matched->SetStyleLineSpacingOverride(style_line_spacing);
-      matched->SetStyleParagraphSpacingOverride(style_paragraph_spacing);
-      matched->SetStylePublisherTextIndentOverride(style_publisher_text_indent);
-      matched->SetStylePublisherBlockMarginsOverride(style_publisher_block_margins);
-      matched->SetStylePublisherHorizontalMarginsOverride(
-          style_publisher_horizontal_margins);
-      matched->SetStyleTextAlignOverride(style_text_align);
-      matched->SetHyphenationOverride(hyphenation);
-      if (last_opened > 0)
-        matched->SetLastOpenedTime(last_opened);
+      ApplySavedOverrides(matched, state);
+      if (state.last_opened > 0)
+        matched->SetLastOpenedTime(state.last_opened);
 #if RECENT_BOOKS_TRACE
       DBG_LOGF(app, "recently-opened: read lastOpened=%lu matched=%s file=\"%s\"",
-               (unsigned long)last_opened,
+               (unsigned long)state.last_opened,
                matched ? "yes" : "no",
                filename);
 #endif
@@ -309,9 +293,9 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
         app->SetCurrentBook(matched);
         app->SetSelectedBook(matched);
       }
-      if (position)
+      if (state.position)
         // Set current page in this book.
-        matched->SetPosition(position - 1);
+        matched->SetPosition(state.position - 1);
     }
   } else if (!strcmp(name, "bookmark")) {
     for (i = 0; attr[i]; i += 2) {
@@ -550,48 +534,22 @@ void Prefs::ClearPendingCurrentBookRestore() {
   collecting_pending_current_book = false;
   pending_current_folder.clear();
   pending_current_filename.clear();
-  pending_current_position = 0;
-  pending_current_mobi_line_wrap_fix = false;
-  pending_current_style_font_size = -1;
-  pending_current_style_line_spacing = -1;
-  pending_current_style_paragraph_spacing = -1;
-  pending_current_style_publisher_text_indent = -1;
-  pending_current_style_publisher_block_margins = -1;
-  pending_current_style_publisher_horizontal_margins = -1;
-  pending_current_style_text_align = -1;
-  pending_current_hyphenation.clear();
-  pending_current_bookmarks.clear();
+  pending_current_state = SavedBookState();
 }
 
-void Prefs::SetPendingCurrentBookRestore(
-    const char *folder, const char *filename, int position,
-    bool mobi_line_wrap_fix, int style_font_size, int style_line_spacing,
-    int style_paragraph_spacing,
-    int style_publisher_text_indent, int style_publisher_block_margins,
-    int style_publisher_horizontal_margins, int style_text_align,
-    const std::string &hyphenation) {
+void Prefs::SetPendingCurrentBookRestore(const char *folder,
+                                         const char *filename,
+                                         const SavedBookState &state) {
   pending_current_book_restore = filename && filename[0];
   collecting_pending_current_book = pending_current_book_restore;
   pending_current_folder = folder ? folder : "";
   pending_current_filename = filename ? filename : "";
-  pending_current_position = position;
-  pending_current_mobi_line_wrap_fix = mobi_line_wrap_fix;
-  pending_current_style_font_size = style_font_size;
-  pending_current_style_line_spacing = style_line_spacing;
-  pending_current_style_paragraph_spacing = style_paragraph_spacing;
-  pending_current_style_publisher_text_indent = style_publisher_text_indent;
-  pending_current_style_publisher_block_margins =
-      style_publisher_block_margins;
-  pending_current_style_publisher_horizontal_margins =
-      style_publisher_horizontal_margins;
-  pending_current_style_text_align = style_text_align;
-  pending_current_hyphenation = hyphenation;
-  pending_current_bookmarks.clear();
+  pending_current_state = state;
 }
 
 void Prefs::AddPendingCurrentBookBookmark(uint16_t page) {
   if (collecting_pending_current_book)
-    pending_current_bookmarks.push_back(page);
+    pending_current_state.bookmarks.push_back(page);
 }
 
 void Prefs::EndPendingCurrentBookRestoreEntry() {
@@ -609,26 +567,14 @@ bool Prefs::ApplyPendingCurrentBookRestore() {
     return false;
   }
 
-  matched->SetMobiLineWrapFix(pending_current_mobi_line_wrap_fix);
-  matched->SetStyleFontSizeOverride(pending_current_style_font_size);
-  matched->SetStyleLineSpacingOverride(pending_current_style_line_spacing);
-  matched->SetStyleParagraphSpacingOverride(
-      pending_current_style_paragraph_spacing);
-  matched->SetStylePublisherTextIndentOverride(
-      pending_current_style_publisher_text_indent);
-  matched->SetStylePublisherBlockMarginsOverride(
-      pending_current_style_publisher_block_margins);
-  matched->SetStylePublisherHorizontalMarginsOverride(
-      pending_current_style_publisher_horizontal_margins);
-  matched->SetStyleTextAlignOverride(pending_current_style_text_align);
-  matched->SetHyphenationOverride(pending_current_hyphenation);
-  if (pending_current_position)
-    matched->SetPosition(pending_current_position - 1);
+  ApplySavedOverrides(matched, pending_current_state);
+  if (pending_current_state.position)
+    matched->SetPosition(pending_current_state.position - 1);
   // Discovery may already have applied the saved-state map to this Book.
   // Restoration replaces its saved bookmarks instead of appending them twice.
   matched->GetBookmarks().clear();
-  for (size_t i = 0; i < pending_current_bookmarks.size(); i++)
-    matched->GetBookmarks().push_back(pending_current_bookmarks[i]);
+  for (size_t i = 0; i < pending_current_state.bookmarks.size(); i++)
+    matched->GetBookmarks().push_back(pending_current_state.bookmarks[i]);
 
   app->SetCurrentBook(matched);
   app->SetSelectedBook(matched);
@@ -636,28 +582,8 @@ bool Prefs::ApplyPendingCurrentBookRestore() {
   return true;
 }
 
-void Prefs::RememberSavedBookState(
-    const char *folder, const char *filename, int position,
-    bool mobi_line_wrap_fix, int style_font_size, int style_line_spacing,
-    int style_paragraph_spacing, int style_publisher_text_indent,
-    int style_publisher_block_margins,
-    int style_publisher_horizontal_margins, uint32_t last_opened,
-    int style_text_align, const std::string &hyphenation) {
-  if (!filename || !filename[0])
-    return;
-  SavedBookState state;
-  state.position = position;
-  state.mobi_line_wrap_fix = mobi_line_wrap_fix;
-  state.style_font_size = style_font_size;
-  state.style_line_spacing = style_line_spacing;
-  state.style_paragraph_spacing = style_paragraph_spacing;
-  state.style_publisher_text_indent = style_publisher_text_indent;
-  state.style_publisher_block_margins = style_publisher_block_margins;
-  state.style_publisher_horizontal_margins =
-      style_publisher_horizontal_margins;
-  state.style_text_align = style_text_align;
-  state.hyphenation = hyphenation;
-  state.last_opened = last_opened;
+void Prefs::RememberSavedBookState(const char *folder, const char *filename,
+                                   const SavedBookState &state) {
   ::RememberSavedBookState(&saved_state_by_book_key, folder, filename, state);
 }
 
@@ -689,17 +615,7 @@ void Prefs::ApplySavedBookState(Book *book) const {
       saved_state_by_book_key.find(book_key);
   if (state_it != saved_state_by_book_key.end()) {
     const SavedBookState &state = state_it->second;
-    book->SetMobiLineWrapFix(state.mobi_line_wrap_fix);
-    book->SetStyleFontSizeOverride(state.style_font_size);
-    book->SetStyleLineSpacingOverride(state.style_line_spacing);
-    book->SetStyleParagraphSpacingOverride(state.style_paragraph_spacing);
-    book->SetStylePublisherTextIndentOverride(state.style_publisher_text_indent);
-    book->SetStylePublisherBlockMarginsOverride(
-        state.style_publisher_block_margins);
-    book->SetStylePublisherHorizontalMarginsOverride(
-        state.style_publisher_horizontal_margins);
-    book->SetStyleTextAlignOverride(state.style_text_align);
-    book->SetHyphenationOverride(state.hyphenation);
+    ApplySavedOverrides(book, state);
     if (state.position > 0)
       book->SetPosition(state.position - 1);
     if (state.last_opened > 0)
