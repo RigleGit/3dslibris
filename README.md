@@ -8,6 +8,8 @@
 [![Universal-Updater](https://img.shields.io/badge/Universal--Updater-available-blue)](https://db.universal-team.net/3ds/3dslibris)
 [![CI](https://img.shields.io/github/actions/workflow/status/RigleGit/3dslibris/ci.yml?branch=main&label=ci)](https://github.com/RigleGit/3dslibris/actions/workflows/ci.yml)
 [![License: AGPL v3+](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](#license)
+[![Web](https://img.shields.io/badge/web-rigle.dev-2ea44f)](https://rigle.dev)
+[![X](https://img.shields.io/badge/X-%40RigleDX-000000?logo=x&logoColor=white)](https://x.com/RigleDX)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-rigle-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/rigle)
 
 An ebook and manga reader for Nintendo 3DS, based on the original Nintendo DS project [`dslibris`](https://github.com/rhaleblian/dslibris). It runs on every model of the family, from the Old 3DS to the New 2DS XL.
@@ -100,4 +102,4 @@ See [LICENSE](LICENSE), the [license texts](LICENSES), the [third-party notices]
 ## Credits
 
 - Original `dslibris`: Ray Haleblian
-- 3DS port and maintenance: [Rigle](https://rigle.dev)
+- 3DS port and maintenance: [Rigle](https://rigle.dev) ([@RigleDX](https://x.com/RigleDX) on X)
