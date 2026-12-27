@@ -593,6 +593,66 @@ static void TestLastOpenedSurvivesReentry() {
   CleanPrefsFiles();
   puts("PASS: last-opened date survives re-entering a folder");
 }
+static std::string SavedBooks(const std::string &xml) {
+  return xml.substr(xml.find("<books"));
+}
+// Every member of SavedBookState, none at its default.
+static void ExpectEverySavedField(const SavedBookState &state) {
+  assert(state.position == 12 && state.page_count == 80);
+  assert(state.mobi_line_wrap_fix);
+  assert(state.style_font_size == 14 && state.style_line_spacing == 3);
+  assert(state.style_paragraph_spacing == 2);
+  assert(state.style_publisher_text_indent == 1);
+  assert(state.style_publisher_block_margins == 0);
+  assert(state.style_publisher_horizontal_margins == 1);
+  assert(state.style_text_align == 2 && state.hyphenation == "en-gb");
+  assert(state.last_opened == 1700000000u);
+  assert((state.bookmarks == std::vector<uint16_t>{3, 9}));
+}
+// Through the file, a restart, leaving the folder and coming back, and the
+// restore of the book to reopen.
+static void TestEveryPerBookFieldRoundTrips() {
+  CleanPrefsFiles();
+  auto Named=[](Book *book) { book->folder="f"; book->filename="all.epub"; };
+  std::string written;
+  for (int current=0; current<2; ++current) {
+    CleanPrefsFiles();
+    App app; app.ts.reset(new Text()); Prefs prefs(&app);
+    Book book; Named(&book);
+    book.position=11; book.pages=book.layout_pages=80; book.wrap=true;
+    book.FontSize=14; book.LineSpacing=3; book.ParagraphSpacing=2;
+    book.PublisherTextIndent=1; book.PublisherBlockMargins=0;
+    book.PublisherHorizontalMargins=1; book.TextAlign=2;
+    book.hyphenation="en-gb"; book.last_opened=1700000000u;
+    book.bookmarks={3, 9};
+    ExpectEverySavedField(CaptureSavedState(&book));
+    app.books={&book}; if (current) app.current=&book;
+    assert(prefs.Write() == 0);
+    written=ReadCurrent();
+
+    App again; again.ts.reset(new Text()); Prefs fresh(&again);
+    Book found; Named(&found);
+    if (!current) again.books={&found}; // applied while the file is read
+    assert(fresh.Read() == 0);
+    if (current) {
+      fresh.ApplySavedBookState(&found);
+      again.restore_result=&found;
+      assert(fresh.ApplyPendingCurrentBookRestore() && again.current == &found);
+    }
+    ExpectEverySavedField(CaptureSavedState(&found));
+
+    again.books.clear(); again.current=nullptr;
+    assert(fresh.Write() == 0); // another folder is listed
+    Book back; Named(&back);
+    fresh.ApplySavedBookState(&back);
+    ExpectEverySavedField(CaptureSavedState(&back));
+    again.books={&back}; if (current) again.current=&back;
+    assert(fresh.Write() == 0);
+    assert(SavedBooks(ReadCurrent()) == SavedBooks(written));
+  }
+  CleanPrefsFiles();
+  puts("PASS: every saved per-book field round-trips");
+}
 static std::string CurrentEntry() {
   PersistedBooks books;
   XML_Parser parser=XML_ParserCreate(nullptr);
@@ -807,6 +867,7 @@ int main() {
   TestCorruptMainRecovery();
   TestConfiguredPaths();
   TestLastOpenedSurvivesReentry();
+  TestEveryPerBookFieldRoundTrips();
   TestFolderChangeKeepsLastBook();
   puts("PASS: real preference save/read/restart, retry, migration and folder restoration");
 }

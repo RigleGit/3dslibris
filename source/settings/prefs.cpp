@@ -83,6 +83,30 @@ static void ApplySavedOverrides(Book *book, const SavedBookState &state) {
   book->SetLayoutPageCount(state.page_count);
 }
 
+// The other direction: everything saved for a book. A new per-book setting is
+// added here to be written and above to be read back.
+static SavedBookState CaptureSavedState(Book *book) {
+  SavedBookState state;
+  state.position = book->GetPosition() + 1;
+  state.page_count = book->GetLayoutPageCount();
+  state.mobi_line_wrap_fix = book->GetMobiLineWrapFix();
+  state.style_font_size = book->GetStyleFontSizeOverride();
+  state.style_line_spacing = book->GetStyleLineSpacingOverride();
+  state.style_paragraph_spacing = book->GetStyleParagraphSpacingOverride();
+  state.style_publisher_text_indent =
+      book->GetStylePublisherTextIndentOverride();
+  state.style_publisher_block_margins =
+      book->GetStylePublisherBlockMarginsOverride();
+  state.style_publisher_horizontal_margins =
+      book->GetStylePublisherHorizontalMarginsOverride();
+  state.style_text_align = book->GetStyleTextAlignOverride();
+  state.hyphenation = book->GetHyphenationOverride();
+  state.last_opened = book->GetLastOpenedTime();
+  const std::list<u16> &bookmarks = book->GetBookmarks();
+  state.bookmarks.assign(bookmarks.begin(), bookmarks.end());
+  return state;
+}
+
 }
 
 namespace xml::prefs {
@@ -792,26 +816,7 @@ int Prefs::Write() {
     Book *book = app->books[i];
     if (!book || book->IsBrowserFolder())
       continue;
-    SavedBookState state;
-    state.position = book->GetPosition() + 1;
-    state.mobi_line_wrap_fix = book->GetMobiLineWrapFix();
-    state.style_font_size = book->GetStyleFontSizeOverride();
-    state.style_line_spacing = book->GetStyleLineSpacingOverride();
-    state.style_paragraph_spacing = book->GetStyleParagraphSpacingOverride();
-    state.style_publisher_text_indent =
-        book->GetStylePublisherTextIndentOverride();
-    state.style_publisher_block_margins =
-        book->GetStylePublisherBlockMarginsOverride();
-    state.style_publisher_horizontal_margins =
-        book->GetStylePublisherHorizontalMarginsOverride();
-    state.style_text_align = book->GetStyleTextAlignOverride();
-    state.hyphenation = book->GetHyphenationOverride();
-    state.last_opened = book->GetLastOpenedTime();
-    const std::list<u16> &bookmarks = book->GetBookmarks();
-    for (std::list<u16>::const_iterator j = bookmarks.begin();
-         j != bookmarks.end(); ++j)
-      state.bookmarks.push_back(*j);
-    state.page_count = book->GetLayoutPageCount();
+    SavedBookState state = CaptureSavedState(book);
     // A book that is closed or still being laid out does not hold a position
     // that can be trusted against that total: keep what was saved.
     if (state.page_count > 0 && (int)book->GetPageCount() != state.page_count) {
