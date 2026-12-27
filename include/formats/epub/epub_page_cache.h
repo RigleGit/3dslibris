@@ -45,34 +45,6 @@ private:
   LoadSession &operator=(const LoadSession &);
 };
 
-class StreamWriter {
-public:
-  enum StepResult { Pending, Complete, Failed };
-  StreamWriter();
-  ~StreamWriter();
-  StreamWriter(const StreamWriter &) = delete;
-  StreamWriter &operator=(const StreamWriter &) = delete;
-
-  bool Begin(Book *book, const char *book_path, int pixel_size, int line_spacing,
-             int paragraph_spacing, int paragraph_indent, int orientation,
-             int margin_left, int margin_right, int margin_top, int margin_bottom,
-             const char *regular_font);
-
-  bool FlushPages(Book *book, u16 from_page, bool closing = false);
-
-  bool Finalize(Book *book, bool closing = false);
-  StepResult Step(Book *book, size_t max_bytes, u32 max_ms,
-                  bool closing = false);
-
-  void Abort();
-
-  bool IsOpen() const;
-
-private:
-  struct State;
-  State *state_;
-};
-
 #ifdef DSLIBRIS_HOST_TEST
 void SetCacheDirForTest(const char *dir);
 #endif
