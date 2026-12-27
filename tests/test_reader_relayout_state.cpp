@@ -12,6 +12,8 @@ public:
   int GetPosition() const { return position; }
   const std::list<u16> &GetBookmarks() const { return bookmarks; }
   void Close() { pages = 0; position = 0; bookmarks.clear(); }
+  struct { void Clear() {} } back;
+  decltype(back) &GetNavBackStack() { return back; }
   int GetLayoutPageCount() const { return 0; }
   bool UsesTextLayoutSettings() const { return true; }
 };

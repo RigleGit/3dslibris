@@ -1,5 +1,6 @@
 #include "reader/reader_layout_state.h"
 #include "reader/reader_control_scheme.h"
+#include "reader/back_stack.h"
 #include "reader/deferred_relayout_utils.h"
 #include "settings/prefs.h"
 #include "settings/prefs_file_utils.h"
@@ -72,7 +73,8 @@ struct Book {
   format_t format=FORMAT_UNDEF;
   int pages=0, position=0, layout_pages=0;
   unsigned revision=0, session=0;
-  bool fixed=false, wrap=false;
+  bool fixed=false, wrap=false, parsed_wrap=false;
+  reader::BackStack back;
   uint32_t last_opened=0;
   int FontSize=-1, LineSpacing=-1, ParagraphSpacing=-1;
   int PublisherTextIndent=-1, PublisherBlockMargins=-1, PublisherHorizontalMargins=-1, TextAlign=-1;
@@ -102,7 +104,12 @@ struct Book {
   bool HasPendingReflowNavigation() const { return false; }
   int AdvanceReflowPageCache() { return 0; }
   void SetOpenSessionId(unsigned value) { session=value; }
-  void SetLayoutRevision(unsigned value) { revision=value; }
+  // Same as Book: the history goes when the revision changes.
+  void SetLayoutRevision(unsigned value) {
+    if (revision != value) back.Clear();
+    revision=value;
+  }
+  reader::BackStack &GetNavBackStack() { return back; }
   bool GetMobiLineWrapFix() const { return wrap; }
   void SetMobiLineWrapFix(bool value) { wrap=value; }
 #define STYLE_STORAGE(name) \
@@ -157,7 +164,8 @@ struct App {
   void PersistPrefs() { assert(prefs->Write() == 0); }
   bool ShouldAbortWork() const { return abort_work; }
   bool BookNeedsRelayout(Book *book) const {
-    return book->UsesTextLayoutSettings() && book->pages > 0 && book->revision != revision;
+    return book->UsesTextLayoutSettings() && book->pages > 0 &&
+           (book->revision != revision || book->wrap != book->parsed_wrap);
   }
   unsigned AllocateBookSessionId() { return ++sessions; }
   unsigned GetCurrentBookSessionId() const { return current_session; }
@@ -211,6 +219,7 @@ struct ReflowPreparation {
     if (!total) return Failed;
     if (++steps == 1) { book->pages=total/2; return Pending; }
     book->pages=total;
+    book->parsed_wrap=book->wrap;
     book->SetPosition(book->position);
     return Complete;
   }
@@ -243,6 +252,7 @@ struct ReaderController {
 namespace book_parser {
 static int Open(Book *book) {
   book->pages=book->PagesNow();
+  book->parsed_wrap=book->wrap;
   if (!book->pages) return BOOK_ERR_CORRUPT;
   book->SetPosition(book->position);
   return 0;
@@ -398,6 +408,23 @@ static void TestOpenBookRelayout() {
   assert(s.Open(s.a) == 0);
   Expect("a.txt", "106/120:16,91,");
 }
+// The MOBI line wrap fix lays the book out again at the same layout revision.
+static void TestBackHistoryAcrossWrapFix(const char *name) {
+  Start(Entry(name, "page=\"41\" pages=\"80\""));
+  Session s;
+  Book &book=std::string(name) == "a.txt" ? s.a : s.e;
+  assert(s.Open(book) == 0);
+  book.back.Push(12);
+  // Toggled twice: nothing is laid out again and the way back stays.
+  book.wrap=!book.wrap;
+  book.wrap=!book.wrap;
+  assert(s.Open(book) == 0);
+  assert(book.back.Size() == 1);
+  book.wrap=true;
+  assert(s.Open(book) == 0);
+  assert(book.pages == 80 && book.parsed_wrap);
+  assert(book.back.Empty());
+}
 static void TestShrinkAndEnds() {
   Start(Entry("a.txt", "page=\"80\" pages=\"80\"",
               "<bookmark page=\"1\"/><bookmark page=\"3\"/><bookmark page=\"4\"/><bookmark page=\"80\"/>") +
@@ -478,6 +505,7 @@ int main() {
     TestOtherBookOpenThenBigger(name);
     TestAcrossRestart(name);
     TestFailedAndCancelledOpenings(name);
+    TestBackHistoryAcrossWrapFix(name);
   }
   TestOpenBookRelayout();
   TestShrinkAndEnds();

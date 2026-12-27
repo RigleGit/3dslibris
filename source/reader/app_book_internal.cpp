@@ -225,6 +225,9 @@ OpenBookRelayoutState CaptureRelayoutState(Book *book, bool needs_relayout) {
   state.old_position = book->GetPosition();
   state.old_bookmarks = CopyBookmarksAsInts(book->GetBookmarks());
   saved_relayout_states[book] = state;
+  // Its page numbers die with the old pages, and the MOBI line wrap fix lays
+  // out again without a new layout revision.
+  book->GetNavBackStack().Clear();
   book->Close();
   return state;
 }
