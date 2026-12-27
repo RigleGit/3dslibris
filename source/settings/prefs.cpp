@@ -449,6 +449,7 @@ int Prefs::Read() {
   int err = 0;
   ClearPendingCurrentBookRestore();
   saved_state_by_book_key.clear();
+  kept_book_key.clear();
 
   const std::string main_path = paths::GetPrefsFile();
   const std::string backup_path = paths::GetPrefsBackupFile();
@@ -618,6 +619,12 @@ void Prefs::ApplySavedBookState(Book *book) const {
     book->SetLastOpenedTime(state->last_opened);
   for (size_t i = 0; i < state->bookmarks.size(); i++)
     book->GetBookmarks().push_back(state->bookmarks[i]);
+}
+
+void Prefs::KeepAsLastBook(Book *book) {
+  if (book)
+    kept_book_key =
+        MakeSavedBookKey(book->GetFolderName(), book->GetFileName());
 }
 
 //! Coalesce rapid settings changes; normal exit still writes immediately.
@@ -823,6 +830,12 @@ int Prefs::Write() {
           MakeSavedBookKey(book->GetFolderName(), book->GetFileName());
   }
 
+  // An open book replaces the one kept from before a folder change.
+  if (app->GetCurrentBook())
+    kept_book_key.clear();
+  else
+    current_book_key = kept_book_key;
+
 #ifdef DSLIBRIS_DEBUG
   prepare_ms += osGetTime() - prepare_begin;
 #endif
@@ -1003,5 +1016,6 @@ void Prefs::Init() {
   modtime = 0; // fill this in with gettimeofday()
   last_seen_version.clear();
   saved_state_by_book_key.clear();
+  kept_book_key.clear();
   ClearPendingCurrentBookRestore();
 }

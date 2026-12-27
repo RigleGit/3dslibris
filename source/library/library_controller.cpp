@@ -420,6 +420,18 @@ static void AppendFolderEntry(App *app, const std::string &source_dir,
   app->books.push_back(folder);
 }
 
+// Moving between folders closes the open book, which must not stop it from
+// being the one reopened at the next start.
+static void CloseBookForFolderChange(App *app) {
+  Book *book = app->GetCurrentBook();
+  if (!book)
+    return;
+  app->CloseBook();
+  // After closing: saving its progress on the way out resets what is kept.
+  if (app->prefs)
+    app->prefs->KeepAsLastBook(book);
+}
+
 static void ClearBrowserBooksAndButtons(App *app) {
   if (!app)
     return;
@@ -427,7 +439,7 @@ static void ClearBrowserBooksAndButtons(App *app) {
   if (current) {
     for (size_t i = 0; i < app->books.size(); i++) {
       if (app->books[i] == current) {
-        app->CloseBook();
+        CloseBookForFolderChange(app);
         break;
       }
     }
@@ -748,8 +760,7 @@ void LibraryController::LoadFolderPath(const std::string &folder_path,
   ResetBrowserMarquee();
   cover_cache::ClearPathCache();
   if (!inside_folder_ && !root_cached_) {
-    if (app_.GetCurrentBook())
-      app_.CloseBook();
+    CloseBookForFolderChange(&app_);
     root_selected_book_ = app_.GetSelectedBook();
     root_sort_mode_ = app_.prefs
         ? app_.prefs->library_sort_mode : LIBRARY_SORT_TITLE;

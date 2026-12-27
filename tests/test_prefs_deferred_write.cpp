@@ -101,6 +101,7 @@ struct Book {
   const char *GetFolderName() const { return folder.c_str(); }
   const char *GetFileName() const { return filename.c_str(); }
 };
+struct Button {};
 struct App {
   std::unique_ptr<Text> ts;
   unsigned char portrait_orientation=0;
@@ -126,7 +127,16 @@ struct App {
     requested_folder=folder; requested_file=file; return restore_result;
   }
   static App *GetInstance() { return nullptr; }
+  // For the library's real folder-change cleanup.
+  Prefs *prefs=nullptr;
+  std::vector<Button *> buttons;
+  void SetBrowserPageStart(int) {}
+  void CloseBook() {
+    assert(prefs->Write() == 0); // the reader saves progress before closing
+    current=nullptr;
+  }
 };
+namespace reader_internal { static void ClearSavedRelayoutState(Book *) {} }
 static void UiButtonSkin_SetColorMode(int) {}
 struct parsedata_t { Prefs *prefs=nullptr; Text *ts=nullptr; App *reporter=nullptr; Book *book=nullptr; };
 static void parse_init(parsedata_t *data) { *data=parsedata_t(); }
@@ -139,6 +149,7 @@ int unknown(void *, const XML_Char *, XML_Encoding *) { return XML_STATUS_ERROR;
 namespace font_config_utils { const char *FontPrefAttrForStyle(u8); bool StyleFromFontPrefAttr(const char *, u8 *); }
 #include "prefs_read_callbacks.inc"
 #include "prefs_deferred.inc"
+#include "folder_change.inc"
 static std::string ReadFile(const std::string &path) {
   FILE *f=fopen(path.c_str(), "rb"); assert(f);
   std::string contents; char buffer[256]; size_t n;
@@ -581,6 +592,53 @@ static void TestLastOpenedSurvivesReentry() {
   CleanPrefsFiles();
   puts("PASS: last-opened date survives re-entering a folder");
 }
+static std::string CurrentEntry() {
+  PersistedBooks books;
+  XML_Parser parser=XML_ParserCreate(nullptr);
+  XML_SetUserData(parser, &books);
+  XML_SetElementHandler(parser, StartRecord, EndRecord);
+  const std::string xml=ReadCurrent();
+  assert(XML_Parse(parser, xml.data(), (int)xml.size(), 1) == XML_STATUS_OK);
+  XML_ParserFree(parser);
+  std::string found;
+  for (const PersistedBook &record : books.records)
+    if (record.current == "1") { assert(found.empty()); found=record.filename; }
+  return found;
+}
+// Entering or leaving a folder closes the book and deletes the listed entries;
+// it must stay the one to reopen.
+static void TestFolderChangeKeepsLastBook() {
+  CleanPrefsFiles();
+  App app; app.ts.reset(new Text()); Prefs prefs(&app); app.prefs=&prefs;
+  auto Entry=[](const char *name) {
+    Book *book=new Book; book->folder="f"; book->filename=name; return book;
+  };
+  app.books={Entry("a.epub"), Entry("selected.epub")};
+  app.selected=app.books[1]; app.current=app.books[0];
+  assert(prefs.Write() == 0 && CurrentEntry() == "a.epub");
+  ClearBrowserBooksAndButtons(&app);
+  assert(app.current == nullptr && app.books.empty());
+  app.books={Entry("b.epub")}; app.selected=app.books[0];
+  app.reopen=1;
+  assert(prefs.Write() == 0);
+  assert(CurrentEntry() == "a.epub" && "the folder change must not cancel reopening");
+  // Neither the reopen setting nor a settings reset forgets which book it was.
+  app.reopen=0; prefs.ResetSettings();
+  assert(prefs.Write() == 0 && CurrentEntry() == "a.epub");
+  // It survives a restart, also when the file is gone and cannot be restored.
+  App again; again.ts.reset(new Text()); Prefs fresh(&again);
+  assert(fresh.Read() == 0 && !fresh.ApplyPendingCurrentBookRestore());
+  assert(again.requested_file == "a.epub");
+  // Another book opened later takes its place.
+  app.current=app.books[0];
+  assert(prefs.Write() == 0 && CurrentEntry() == "b.epub");
+  // A book closed for any other reason (a failed opening) is not reopened.
+  app.current=nullptr;
+  assert(prefs.Write() == 0 && CurrentEntry() == "");
+  ClearBrowserBooksAndButtons(&app);
+  CleanPrefsFiles();
+  puts("PASS: folder changes keep the book to reopen");
+}
 static void TestConfiguredPaths() {
   CleanPrefsFiles();
   const std::string fonts="/sd/My Fonts & more/";
@@ -748,5 +806,6 @@ int main() {
   TestCorruptMainRecovery();
   TestConfiguredPaths();
   TestLastOpenedSurvivesReentry();
+  TestFolderChangeKeepsLastBook();
   puts("PASS: real preference save/read/restart, retry, migration and folder restoration");
 }

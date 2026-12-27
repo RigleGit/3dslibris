@@ -30,6 +30,8 @@ public:
   void Apply();
   int Read();
   int Write();
+  // The book stays the one to reopen although it is no longer open.
+  void KeepAsLastBook(Book *book);
   void RequestWrite();
   bool FlushPendingWrite(bool force = false);
   // Every user setting back to its default; book state and folders are kept.
@@ -86,6 +88,7 @@ private:
   std::string pending_current_folder;
   std::string pending_current_filename;
   SavedBookState pending_current_state; // bookmarks collect as they are read
+  std::string kept_book_key;            // closed by a folder change
   SavedBookStateMap saved_state_by_book_key;
   std::string saved_bookmarks_key;
   void Init();
