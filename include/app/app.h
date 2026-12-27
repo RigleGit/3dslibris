@@ -116,10 +116,6 @@ public:
   std::vector<Book *> books;
   //! reopen book from last session on startup?
   bool reopen;
-  //! Write baked text to cache?
-  bool cache;
-  //! user data block passed to expat callbacks.
-  parsedata_t parsedata;
   reader::ReaderLayoutState reader_layout;
   u8 portrait_orientation;
   u8 render_orientation;

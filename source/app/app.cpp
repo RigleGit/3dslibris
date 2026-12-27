@@ -111,7 +111,6 @@ App::App()
   reader_state_.bookcurrent = nullptr;
   reopen = true; // Reopen last book on startup by default.
   nav_.mode = AppMode::Browser;
-  cache = false;
   portrait_orientation = orientation_utils::ORIENT_TURNED_LEFT;
   render_orientation = orientation_utils::ORIENT_TURNED_LEFT;
   landscape = false;
