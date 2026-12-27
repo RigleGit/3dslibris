@@ -2,6 +2,7 @@
 // helpers, text-flow utilities, and path normalisation. Previously lived in
 // book_xml_parser.cpp's anonymous namespace.
 
+#include "book/paragraph_direction.h"
 #include "book/book_xml_parser_support.h"
 
 #include "book/book_xml_block_handler.h"
@@ -102,6 +103,7 @@ void RestoreActiveBlockTextAlignMarker(parsedata_t *p) {
 void OpenFlowParagraph(parsedata_t *p, const char *style) {
   if (!p || !p->ts || !style)
     return;
+  paragraph_direction::End(p);
   const char *attr[3] = {"style", style, NULL};
   const epub_css_class_map::CssClassMargins css;
   // What came before already ended its line unless the pen is on one, so the
@@ -120,25 +122,6 @@ void OpenFlowParagraph(parsedata_t *p, const char *style) {
   // in effect, after the reader's setting.
   p->last_p.style.clear();
   p->keep_punctuation_inside = true;
-}
-
-void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len) {
-  if (!p || !text || p->stacksize == 0)
-    return;
-  const u8 pre = (u8)book_xml_css_style_utils::WhiteSpaceMode::PreWrap + 1;
-  if (p->elements[p->stacksize - 1].white_space == pre)
-    return;
-  const unsigned char *s = reinterpret_cast<const unsigned char *>(text);
-  for (size_t i = 0; i + 1 < len; ++i) {
-    // UTF-8 of U+0590..U+08FF and U+FB1D..U+FEFF.
-    if ((s[i] >= 0xD6 && s[i] <= 0xDF) ||
-        (s[i] == 0xE0 && s[i + 1] >= 0xA0 && s[i + 1] <= 0xA3) ||
-        (s[i] == 0xEF && s[i + 1] >= 0xAC && s[i + 1] <= 0xBB)) {
-      FlushInlineTailAndDeferredStyle(p, p->ts);
-      p->elements[p->stacksize - 1].white_space = pre;
-      return;
-    }
-  }
 }
 
 bool AlignPreformatted(parsedata_t *p, const char *style) {
@@ -177,6 +160,8 @@ void CloseFlowParagraph(parsedata_t *p, bool has_words) {
   if (!p || !p->ts || p->stacksize == 0)
     return;
   FlushInlineTailBeforeElementEnd(p, p->ts, "p");
+  FlushInlineTailAndDeferredStyle(p, p->ts);
+  paragraph_direction::End(p);
   // The paragraph spacing assumes the pen is on the last line: end an empty
   // one (after a break or a picture), or a small picture's.
   if (p->linebegan ? !has_words
@@ -269,6 +254,19 @@ bool IsBlockLevelElement(const char *el) {
          !strcmp(el, "header") || !strcmp(el, "footer") ||
          !strcmp(el, "figure") || !strcmp(el, "dl") ||
          !strcmp(el, "dt") || !strcmp(el, "dd");
+}
+
+bool EndsTextParagraph(const char *el) {
+  static const char *const kOther[] = {"li", "ul", "ol", "table", "tr",
+                                       "td", "th", "pre", "caption",
+                                       "figcaption", "body", "title",
+                                       "subtitle", "v", "text-author"};
+  if (IsBlockLevelElement(el))
+    return true;
+  for (size_t i = 0; i < sizeof(kOther) / sizeof(kOther[0]); ++i)
+    if (!strcmp(el, kOther[i]))
+      return true;
+  return false;
 }
 
 bool BehavesAsBlock(const char *el,

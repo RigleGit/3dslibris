@@ -103,7 +103,7 @@ void TestSearchContinuityAcrossVisualWrap() {
   ExpectTrue("wrapped word remains searchable", logical == text);
 }
 
-void TestEmitFlowedRtlAddsParagraphAndWidthTokens() {
+void TestEmitFlowedRtlKeepsReadingOrder() {
   parsedata_t p{};
   parse_init(&p);
   p.pen.x = 0;
@@ -133,11 +133,13 @@ void TestEmitFlowedRtlAddsParagraphAndWidthTokens() {
   book_xml_text_emit::EmitFlowedShapedText(
       &p, text, run, has_rtl, bidi_runs, metrics, NULL, NULL);
 
-  ExpectEq("paragraph token", (int)p.buf[0], TEXT_PARAGRAPH_RTL);
-  ExpectEq("rtl width token", (int)p.buf[1], TEXT_RTL_LINE_PX);
-  ExpectEq("rtl width value", (int)p.buf[2], 9);
+  // Reading order, with no marks of its own: the paragraph's direction and the
+  // order on screen are settled elsewhere.
+  ExpectEq("first letter read", (int)p.buf[0], (int)run[0].text.codepoint);
+  ExpectEq("last letter read", (int)p.buf[p.buflen - 1],
+           (int)run.back().text.codepoint);
   ExpectTrue("paragraph marked with content", p.paragraph_has_content);
-  ExpectTrue("rtl emitted glyphs", p.buflen > 3);
+  ExpectEq("every glyph emitted", p.buflen, (int)run.size());
   ExpectTrue("one reordered line needs at most 16 metadata bytes",
              p.search_events.size() * sizeof(uint32_t) <= 16);
   ExpectEq("pen x equals rtl line width", p.pen.x, 9);
@@ -352,7 +354,10 @@ void TestLandscapeRtlMeasuresAfterScreenAdvance() {
   p.pen.y = 20;
   p.in_paragraph = true;
 
-  const char *text = "\xD8\xA7\xD8\xA8\xD8\xAC\xD8\xAF\xD9\x87\xD9\x88";
+  // Eight letters: the line is wider than the screen and has to wrap onto the
+  // second, narrower one.
+  const char *text =
+      "\xD8\xA7\xD8\xA8\xD8\xAC\xD8\xAF\xD9\x87\xD9\x88\xD8\xB2\xD8\xAD";
   std::vector<text_layout_utils::ShapedGlyph> run;
   bool has_rtl = false;
   ExpectTrue("shape landscape rtl",
@@ -376,7 +381,7 @@ void TestLandscapeRtlMeasuresAfterScreenAdvance() {
 
   ExpectTrue("landscape rtl advances to second screen", ctx.fired);
   ExpectEq("landscape rtl current screen", p.screen, 1);
-  ExpectEq("landscape rtl width token", (int)p.buf[2], 5);
+  ExpectEq("landscape rtl uses second-screen width", p.pen.x, 3);
 }
 
 // Metrics for overflow threshold tests.
@@ -1223,7 +1228,7 @@ void TestWidowBreakLeavesTwoLinesOnNextScreen() {
 int main() {
   TestEmitFlowedLtrWrapsIntoPageBuffer();
   TestSearchContinuityAcrossVisualWrap();
-  TestEmitFlowedRtlAddsParagraphAndWidthTokens();
+  TestEmitFlowedRtlKeepsReadingOrder();
   TestEmitKeepsClosingPunctuationOnCurrentLine();
   TestEmitStartsLtrLineAtLeftMargin();
   TestEmitClampsMarginAtBaseMarginLeft();

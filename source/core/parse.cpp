@@ -52,6 +52,7 @@ void parse_reset_page_buffer(parsedata_t *data) {
   // Page consumers use buflen; stale tokens beyond it are never published.
   data->buflen = 0;
   data->tail = BufferTail();
+  data->paragraph_start = 0;
   data->search_events.clear();
   data->pagebuf_overflowed = false;
   data->pagebuf_overflow_bytes = 0;
@@ -69,7 +70,8 @@ const BufferTail &parse_buffer_tail(const parsedata_t *data) {
       break;
     tail.last = token;
     if (token != TEXT_COLOR && token != TEXT_BG_COLOR &&
-        token != TEXT_FONT_SIZE) {
+        token != TEXT_FONT_SIZE && token != TEXT_PARAGRAPH_RTL &&
+        token != TEXT_PARAGRAPH_LTR) {
       tail.content_before = tail.content;
       tail.content = token;
       tail.content_at = tail.scanned;
@@ -89,10 +91,6 @@ const BufferTail &parse_buffer_tail(const parsedata_t *data) {
       if (tail.size > tail.line_size)
         tail.line_size = tail.size;
     }
-    if (token == TEXT_RTL_LINE_PX)
-      tail.rtl_line = true;
-    else if (token == '\n' || token == TEXT_SCREEN_BREAK)
-      tail.rtl_line = false;
     tail.scanned += words;
   }
   return tail;

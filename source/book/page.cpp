@@ -333,7 +333,6 @@ struct Page::DrawState {
   bool has_image_plan = false;
   u8 next_image_align = 0; // 0=center/default, 1=left, 2=right
   bool rtl_paragraph = false;
-  u32 rtl_line_px = 0;
   int line_right_margin = 0;  // TEXT_LINE_RIGHT_MARGIN of the line being drawn
   bool in_preformatted_block = false;
   book_xml_css_style_utils::TextAlign paragraph_align =
@@ -552,7 +551,6 @@ void Page::DrawState::DrawTokens() {
       continue;
     } else if (c == TEXT_PARAGRAPH_LTR) {
       rtl_paragraph = false;
-      rtl_line_px = 0;
       i++;
       continue;
     } else if (c == TEXT_PARAGRAPH_LEFT) {
@@ -592,23 +590,7 @@ void Page::DrawState::DrawTokens() {
       ts->ClearTextColorOverride();
       continue;
     } else if (c == TEXT_RTL_LINE_PX) {
-      if (i + 1 < length)
-        rtl_line_px = buf[i + 1];
-      // TEXT_RTL_LINE_PX is only ever emitted for RTL content, so its presence
-      // implies RTL paragraph mode even when TEXT_PARAGRAPH_RTL is absent
-      // (e.g. a paragraph that spans page boundaries: the continuation page
-      // has RTL_LINE_PX tokens but no leading PARAGRAPH_RTL token).
-      rtl_paragraph = true;
-      // This token always begins a new RTL line. Reset linebegan so the
-      // RTL_ALIGN check fires for the first glyph of this line, even when
-      // ts->linebegan was left true by the previous page's draw loop.
-      ts->linebegan = false;
-#ifdef DSLIBRIS_DEBUG
-      DBG_LOGF_CAT(ts->GetReporter(), DBG_LEVEL_DEBUG, DBG_CAT_LAYOUT,
-                   "RTL token px=%u i=%u linebegan=%d rtl=%d",
-                   (unsigned)rtl_line_px, (unsigned)i,
-                   ts->linebegan ? 1 : 0, rtl_paragraph ? 1 : 0);
-#endif
+      // Written by older page builders; the marker above says it all.
       i += 2;
       continue;
     } else if (c == TEXT_COLOR || c == TEXT_BG_COLOR) {
@@ -850,7 +832,8 @@ void Page::DrawState::DrawInlineImage() {
 
     if (image_plan.mode == INLINE_IMAGE_LAYOUT_INLINE &&
         (!ts->linebegan || line_alignment_pending) &&
-        (paragraph_align == book_xml_css_style_utils::TextAlign::Center ||
+        (rtl_paragraph ||
+         paragraph_align == book_xml_css_style_utils::TextAlign::Center ||
          paragraph_align == book_xml_css_style_utils::TextAlign::Right)) {
       // The picture starts its line: place the whole line, from its plan.
       const int line_width =
@@ -858,7 +841,11 @@ void Page::DrawState::DrawInlineImage() {
       ts->SetPen((u16)page_alignment_utils::ComputeAlignedLineStartX(
                      ts->margin.left, ts->margin.right + line_right_margin,
                      ts->GetPenX(),
-                     ts->LogicalWidth(), line_width, (int)paragraph_align),
+                     ts->LogicalWidth(), line_width,
+                     paragraph_align ==
+                             book_xml_css_style_utils::TextAlign::Center
+                         ? (int)paragraph_align
+                         : (int)book_xml_css_style_utils::TextAlign::Right),
                  ts->GetPenY());
     }
 
@@ -1004,58 +991,38 @@ void Page::DrawState::AlignGlyph() {
       (!ts->linebegan || line_alignment_pending);
   if (at_text_size)
     ts->SetPixelSize(script_saved_pixelsize);
-  if (rtl_paragraph && !ts->linebegan) {
-    int line_width;
-    if (rtl_line_px > 0) {
-      // Use the parse-time pixel width stored by TEXT_RTL_LINE_PX. This
-      // avoids render-time font measurement for Arabic presentation forms,
-      // which can return notdef advances when fallback fonts are involved.
-      line_width = (int)rtl_line_px;
-      rtl_line_px = 0;
-    } else {
-      // Fallback: re-measure by scanning forward (used for LTR text in
-      // mixed paragraphs or legacy page buffers without the token).
-      auto rtl_measure_fn = [](u32 codepoint, unsigned char style,
-                               void *ctx) -> int {
-        return ((Text *)ctx)->GetAdvance(codepoint, style);
-      };
-      const int rtl_available =
-          ts->LogicalWidth() - ts->margin.left - ts->margin.right -
-          line_right_margin;
-      line_width = page_alignment_utils::MeasureAlignedLineWidth(
-          buf, length, (size_t)(i - 1), ts->bold, ts->italic, mono,
-          rtl_measure_fn, ts);
-      if (line_width > rtl_available) {
-        line_width = page_alignment_utils::MeasureFirstVisualLineWidth(
-            buf, length, (size_t)(i - 1), ts->bold, ts->italic, mono,
-            rtl_available, rtl_measure_fn, ts);
-      }
-    }
-    int right_edge =
-        ts->LogicalWidth() - ts->margin.right - line_right_margin;
-    int rtl_x = text_render_layout_utils::ComputeRtlLineStartX(
-        ts->margin.left, right_edge, line_width);
-#ifdef DSLIBRIS_DEBUG
-    DBG_LOGF_CAT(
-        ts->GetReporter(), DBG_LEVEL_DEBUG, DBG_CAT_LAYOUT,
-        "RTL line anchor width=%d right=%d start_x=%d clip=[%d,%d) y=%d side=%s",
-        line_width, right_edge, rtl_x, (int)ts->margin.left, right_edge,
-        (int)ts->GetPenY(), on_first_screen ? "first" : "second");
-#endif
-    ts->SetPen((u16)rtl_x, ts->GetPenY());
-  } else if ((!ts->linebegan || line_alignment_pending) &&
-             (paragraph_align == book_xml_css_style_utils::TextAlign::Center ||
-              paragraph_align == book_xml_css_style_utils::TextAlign::Right)) {
+  const bool line_start = !ts->linebegan || line_alignment_pending;
+  const bool centred =
+      paragraph_align == book_xml_css_style_utils::TextAlign::Center;
+  const bool justified =
+      paragraph_align == book_xml_css_style_utils::TextAlign::Justify &&
+      !in_preformatted_block;
+  if (line_start && rtl_paragraph && justified) {
+    ts->SetPen(ts->margin.left, ts->GetPenY());
+    PrepareJustifiedLine();
+    // The stretched line stops 2px short of the edge; this one starts there.
+    if (justify_line_active)
+      ts->SetPen(ts->margin.left + 2, ts->GetPenY());
+  }
+  if (line_start && rtl_paragraph && !centred && !justify_line_active) {
+    // Flush with the right margin.
+    ts->SetPen((u16)text_render_layout_utils::ComputeRtlLineStartX(
+                   ts->margin.left,
+                   ts->LogicalWidth() - ts->margin.right - line_right_margin,
+                   MeasureAlignedWidth((size_t)(i - 1))),
+               ts->GetPenY());
+  } else if (line_start &&
+             (centred ||
+              (!rtl_paragraph &&
+               paragraph_align ==
+                   book_xml_css_style_utils::TextAlign::Right))) {
     const int line_width = MeasureAlignedWidth((size_t)(i - 1));
     ts->SetPen((u16)page_alignment_utils::ComputeAlignedLineStartX(
                    ts->margin.left, ts->margin.right + line_right_margin,
-                   ts->GetPenX(),
-                   ts->LogicalWidth(), line_width,
+                   ts->GetPenX(), ts->LogicalWidth(), line_width,
                    (int)paragraph_align),
                ts->GetPenY());
-  } else if ((!ts->linebegan || line_alignment_pending) &&
-             paragraph_align == book_xml_css_style_utils::TextAlign::Justify &&
-             !rtl_paragraph && !in_preformatted_block) {
+  } else if (line_start && justified && !rtl_paragraph) {
     PrepareJustifiedLine();
   }
   if (at_text_size)

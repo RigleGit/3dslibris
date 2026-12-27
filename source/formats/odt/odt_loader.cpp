@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "book/book_xml_screen_advance.h"
+#include "book/paragraph_direction.h"
 #include "book/book_parse_deps.h"
 #include "book/page.h"
 #include "book/book_xml.h"
@@ -103,8 +105,9 @@ static void FinalizePlainPage(parsedata_t *p) {
     return;
   if (p->buflen > 0 || p->book->GetPageCount() == 0) {
     Page *page = p->book->AppendPage();
-    page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+    paragraph_direction::StorePage(
+        page, p->buf, p->buflen, p->search_events,
+        book_xml_screen_advance::BookPixelSize(p));
   }
 }
 
@@ -477,8 +480,6 @@ static void odt_chardata(void *userdata, const char *txt, int txtlen) {
   if (!out.empty()) {
     OdtBeginContent(s);
     if (s->flow) {
-      book_xml_parser_support::KeepRtlPreformatted(s->parsedata, out.data(),
-                                                   out.size());
       s->has_words = true;
     }
     OdtEmit(s, out.c_str(), (int)out.size());

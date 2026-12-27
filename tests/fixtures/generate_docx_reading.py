@@ -282,6 +282,9 @@ def wrap_docs(folder, base):
             run(' ' + word, '<w:b/>') + run(' ' + word) +
             run(' LATIN', '<w:b/>') + run(' ' + word))
     write(folder / 'rtlbold.docx', base + [('word/document.xml', doc(rtl * 8))])
+    # Word states the direction, against what the first letter says.
+    write(folder / 'rtlstated.docx', base + [('word/document.xml', doc(
+        p(extra_ppr='<w:bidi/>', raw=run('LATIN ') + run(word, '<w:b/>'))))])
 
 
 def layout_docs(folder, base):

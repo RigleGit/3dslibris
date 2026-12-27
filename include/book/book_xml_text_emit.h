@@ -74,10 +74,7 @@ void AppendParsedCodepointsRaw(parsedata_t *p, const char *utf8,
 void EmitBidiSegment(parsedata_t *p,
                      const std::vector<text_layout_utils::ShapedGlyph> &run,
                      size_t seg_start, size_t seg_end,
-                     const std::vector<text_bidi_utils::BidiRun> &runs,
                      bool apply_text_transform = true);
-bool DetectParagraphRTL(
-    const std::vector<text_layout_utils::ShapedGlyph> &run);
 
 // Number of lines the fragment `run` would take when flowed from a fresh line
 // at the current pen, mirroring EmitFlowedShapedText (same word measure, wrap

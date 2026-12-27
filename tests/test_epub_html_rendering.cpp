@@ -21,6 +21,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <map>
+#include <algorithm>
 #include <vector>
 
 namespace {
@@ -2403,6 +2405,40 @@ struct DrawnHtml {
   TestCtx tc;
   u16 left, right;
   int pages;
+  const char *language = "";
+  // Every drawn row, left to right, and where it starts and ends.
+  struct Row { std::u32string text; int x0, x1; };
+  std::vector<Row> rows;
+  int overlaps = 0;
+  void CollectRows(size_t first) {
+    std::map<std::pair<u16 *, int>, std::vector<Text::RenderedGlyph> > lines;
+    for (size_t i = first; i < tc.text.rendered_glyphs.size(); i++) {
+      const Text::RenderedGlyph &g = tc.text.rendered_glyphs[i];
+      lines[std::make_pair(g.screen == &left ? &left : &right, g.y)].push_back(g);
+    }
+    for (auto &line : lines) {
+      std::vector<Text::RenderedGlyph> &g = line.second;
+      std::stable_sort(g.begin(), g.end(),
+                       [](const Text::RenderedGlyph &a,
+                          const Text::RenderedGlyph &b) { return a.x < b.x; });
+      Row row = {std::u32string(), 0, 0};
+      for (size_t i = 0; i < g.size(); i++) {
+        if (i && g[i].x < g[i - 1].x + g[i - 1].width)
+          overlaps++;
+        if (g[i].codepoint == ' ' && row.text.empty())
+          continue;
+        if (row.text.empty())
+          row.x0 = g[i].x;
+        row.text += (char32_t)g[i].codepoint;
+        if (g[i].codepoint != ' ')
+          row.x1 = g[i].x + g[i].width;
+      }
+      while (!row.text.empty() && row.text.back() == ' ')
+        row.text.pop_back();
+      if (!row.text.empty())
+        rows.push_back(row);
+    }
+  }
   DrawnHtml() : left(0), right(0), pages(0) {
     tc.paragraph_spacing = 0;
     tc.text.capture_rendered_text = true;
@@ -2411,6 +2447,7 @@ struct DrawnHtml {
   }
   void Run(const char *css, const std::string &body) {
     Book book(tc.ctx);
+    book.SetLanguage(language);
     parsedata_t p = MakeParseData(tc, book);
     p.pen.y = tc.text.margin.top + tc.text.GetHeight();
     p.base_font_size_px = (u8)tc.text.GetHeight();
@@ -2422,7 +2459,9 @@ struct DrawnHtml {
     pages = book.GetPageCount();
     for (int i = 0; i < pages; i++) {
       tc.text.screen = tc.text.screentop;
+      const size_t first = tc.text.rendered_glyphs.size();
       book.GetPage(i)->Draw(&tc.text);
+      CollectRows(first);
     }
   }
   const Text::RenderedGlyph *Find(u32 codepoint) const {
@@ -2493,6 +2532,153 @@ void TestLtrParagraphWithRtlWordStaysLeft() {
   const Text::RenderedGlyph &last = rtl.tc.text.rendered_glyphs.back();
   ExpectIntEq("Hebrew paragraph ends at the right margin", last.x + adv,
               rtl.tc.text.LogicalWidthFor(true) - rtl.tc.text.margin.right);
+}
+
+#define AB U"\u05D0\u05D1"
+#define BA U"\u05D1\u05D0"
+#define GD U"\u05D2\u05D3"
+#define DG U"\u05D3\u05D2"
+#define HV U"\u05D4\u05D5"
+#define VH U"\u05D5\u05D4"
+#define H_AB "\xD7\x90\xD7\x91"
+#define H_GD "\xD7\x92\xD7\x93"
+#define H_HV "\xD7\x94\xD7\x95"
+
+// What a paragraph shows, in the order the eye sees it, and on which side.
+static void ExpectLine(const std::string &label, const std::string &body,
+                       const std::u32string &visual, bool right_side,
+                       const char *css = "", const char *language = "") {
+  DrawnHtml d;
+  d.language = language;
+  d.Run(css, body);
+  std::string got;
+  for (const DrawnHtml::Row &row : d.rows) {
+    for (char32_t c : row.text) {
+      char hex[12];
+      snprintf(hex, sizeof(hex), c < 127 ? "%c" : "<%X>", (unsigned)c);
+      got += hex;
+    }
+    got += '|';
+  }
+  const bool same = d.rows.size() == 1 && d.rows[0].text == visual;
+  ExpectTrue((label + ": order, drawn " + got).c_str(), same);
+  ExpectIntEq((label + ": no glyph over another").c_str(), d.overlaps, 0);
+  if (!same)
+    return;
+  if (right_side)
+    ExpectIntEq((label + ": ends at the right margin").c_str(), d.rows[0].x1,
+                d.tc.text.LogicalWidthFor(true) - d.tc.text.margin.right);
+  else
+    ExpectIntEq((label + ": starts at the left margin").c_str(), d.rows[0].x0,
+                d.tc.text.margin.left);
+}
+
+// A note call and the sign after a name stay on the line they belong to.
+void TestArabicNoteCallStaysOnItsLine() {
+  DrawnHtml d;
+  d.Run("", "<p>\xD8\xAF\xD8\xA7\xD8\xB1<sup><a href=\"#n\">1</a></sup> "
+            "\xEF\xB7\xBA \xD9\x88\xD8\xB1\xD8\xAF</p>");
+  const Text::RenderedGlyph *first = d.Find(0xFE8D), *call = d.Find('1'),
+                            *sign = d.Find(0xFDFA), *last = d.Find(0xFEED);
+  ExpectTrue("note call paragraph is drawn", first && call && sign && last);
+  ExpectIntEq("the sign is on the line of the word before it", sign->y,
+              first->y);
+  ExpectIntEq("the word after it is on that line too", last->y, first->y);
+  ExpectTrue("read from the right: word, call, sign, word",
+             first->x > call->x && call->x > sign->x && sign->x > last->x);
+  ExpectTrue("the call is raised, not on a line of its own",
+             call->y < first->y && first->y - call->y < d.tc.text.GetHeight());
+}
+
+void TestParagraphDirection() {
+  ExpectLine("bold inside Hebrew", "<p>" H_AB " <b>" H_GD "</b> " H_HV "</p>",
+             VH U" " DG U" " BA, true);
+  ExpectLine("Latin in italics inside Hebrew",
+             "<p>" H_AB " <i>abc</i> " H_GD "</p>", DG U" abc " BA, true);
+  ExpectLine("number first, punctuation last",
+             "<p>12 <b>" H_AB "</b>, " H_GD ".</p>",
+             U"." DG U" ," BA U" 12", true);
+  ExpectLine("Latin and number last", "<p>" H_AB " <i>abc</i> 34.</p>",
+             U".abc 34 " BA, true);
+  ExpectLine("brackets", "<p>" H_AB " (<i>abc</i>) " H_GD "</p>",
+             DG U" (abc) " BA, true);
+  ExpectLine("Latin first stays left", "<p><a href=\"#x\">abc</a> " H_AB "</p>",
+             U"abc " BA, false);
+  ExpectLine("Hebrew words split by a tag in English",
+             "<p>Qx <b>" H_AB "</b> " H_GD " z</p>", U"Qx " DG U" " BA U" z",
+             false);
+  ExpectLine("Arabic with a bold word and a number",
+             "<p>\xD8\xAF\xD8\xA7\xD8\xB1 <b>\xD9\x88\xD8\xB1\xD8\xAF</b> "
+             "12.</p>",
+             U".12 \uFEA9\uFEAD\uFEED \uFEAD\uFE8D\uFEA9", true);
+  ExpectLine("list item", "<ul><li>" H_AB " <b>" H_GD "</b></li></ul>",
+             DG U" " BA U" \u2022", true);
+  ExpectLine("numbers only, Hebrew book", "<p>12.</p>", U".12", true, "", "he");
+  ExpectLine("numbers only, English book", "<p>12.</p>", U"12.", false, "",
+             "en");
+  ExpectLine("Latin first in a Hebrew book", "<p>abc " H_AB "</p>",
+             U"abc " BA, false, "", "he");
+
+  // The mark that closes the paragraph does not hide its last line break.
+  DrawnHtml broken, plain;
+  broken.Run("", "<div>" H_AB "<br/></div><div>" H_GD "</div>");
+  plain.Run("", "<div>ab<br/></div><div>cd</div>");
+  ExpectTrue("two rows each",
+             broken.tc.text.rendered_glyphs.size() > 2 &&
+                 plain.tc.text.rendered_glyphs.size() > 2);
+  ExpectIntEq("same gap between the two lines",
+              broken.tc.text.rendered_glyphs.back().y,
+              plain.tc.text.rendered_glyphs.back().y);
+
+  // The paragraph after a right-to-left one starts on the left again.
+  DrawnHtml after;
+  after.Run("p { text-indent: 2em; }", "<p>" H_AB "</p><p>ab</p><p>cd</p>");
+  ExpectTrue("three rows", after.rows.size() == 3);
+  if (after.rows.size() == 3)
+    ExpectIntEq("a later paragraph starts where the next one does",
+                after.rows[1].x0, after.rows[2].x0);
+
+  const std::string hebrew = "<p>" H_AB " <b>" H_GD "</b></p>";
+  DrawnHtml centred;
+  centred.Run("p { text-align: center; }", hebrew);
+  ExpectTrue("one centred row", centred.rows.size() == 1);
+  if (centred.rows.size() == 1) {
+    const int left_space = centred.rows[0].x0 - centred.tc.text.margin.left;
+    const int right_space = centred.tc.text.LogicalWidthFor(true) -
+                            centred.tc.text.margin.right - centred.rows[0].x1;
+    ExpectTrue("centred Hebrew",
+               left_space - right_space <= 1 && right_space - left_space <= 1);
+    ExpectTrue("centred Hebrew order", centred.rows[0].text == DG U" " BA);
+  }
+  ExpectLine("right aligned", hebrew, DG U" " BA, true,
+             "p { text-align: right; }");
+
+  // Over many lines, screens and pages: every line on its side, none lost.
+  for (const char *align : {"", "p { text-align: justify; }"}) {
+    std::string body = "<p>";
+    const int words = 900;
+    for (int i = 0; i < words; i++)
+      body += i % 11 == 5 ? "<i>lat</i> " : i % 7 == 3 ? "<b>" H_GD "</b> "
+                                                         : H_AB H_GD " ";
+    DrawnHtml d;
+    d.Run(align, body + "</p>");
+    ExpectTrue("long paragraph spans pages", d.pages > 1);
+    ExpectIntEq("long paragraph: no glyph over another", d.overlaps, 0);
+    const int right_edge =
+        d.tc.text.LogicalWidthFor(true) - d.tc.text.margin.right;
+    int drawn = 0, off_side = 0, ragged = 0;
+    for (size_t r = 0; r < d.rows.size(); r++) {
+      const std::u32string &t = d.rows[r].text;
+      drawn += 1 + (int)std::count(t.begin(), t.end(), U' ');
+      // The second screen is narrower only in landscape; this is portrait.
+      off_side += d.rows[r].x1 != right_edge;
+      ragged += *align && r + 1 < d.rows.size() &&
+                d.rows[r].x0 > d.tc.text.margin.left + 2;
+    }
+    ExpectIntEq("long paragraph draws every word", drawn, words);
+    ExpectIntEq("long paragraph: every line ends at the right", off_side, 0);
+    ExpectIntEq("justified lines reach the left margin", ragged, 0);
+  }
 }
 
 // Long mixed paragraphs wrap inside the margins and lose no word.
@@ -2607,6 +2793,8 @@ int main() {
   TestForcedJustifySurvivesPageBreak();
   TestLtrParagraphWithRtlWordStaysLeft();
   TestLongLtrParagraphWithRtlWordsWraps();
+  TestArabicNoteCallStaysOnItsLine();
+  TestParagraphDirection();
   TestMinifiedListItemsStartTheirOwnLine();
   TestHrOnLastLineOfFirstScreen();
   TestNestedPublisherMarginsAreCapped();

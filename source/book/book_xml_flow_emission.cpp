@@ -8,6 +8,7 @@
     and deferred style sync.
 */
 
+#include "book/paragraph_direction.h"
 #include "book/book_xml_flow_emission.h"
 
 #include "book/book.h"
@@ -338,25 +339,6 @@ static void EmitPreformattedUtf8Segment(
     return;
   }
 
-  // A right-to-left line is aligned as a whole when drawn, so it cannot share
-  // its row with a segment emitted before or after it.
-  if (p->linebegan && !pre_run.empty() && pre_run[0].text.codepoint != '\n' &&
-      (pre_has_rtl || parse_buffer_tail(p).rtl_line)) {
-    page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
-    parse_append_page_byte(p, '\n');
-    p->pen.x = ts->margin.left;
-    p->pen.y += (lineheight + linespacing);
-    p->linebegan = false;
-    fns.advance_page_overflow(p, lineheight);
-  }
-
-  if (pre_has_rtl) {
-    if (book_xml_text_emit::DetectParagraphRTL(pre_run))
-      parse_append_page_byte(p, TEXT_PARAGRAPH_RTL);
-    else
-      parse_append_page_byte(p, TEXT_PARAGRAPH_LTR);
-  }
-
   size_t unit_index = 0;
   while (unit_index < pre_run.size()) {
     // A highlighted line arrives in many pieces and may fill the buffer.
@@ -381,14 +363,17 @@ static void EmitPreformattedUtf8Segment(
         p->linebegan = false;
         fns.advance_page_overflow(p, lineheight);
       }
+      // Every preformatted line is a paragraph of its own.
+      paragraph_direction::End(p);
+      const size_t after = unit.text.byte_offset + unit.text.byte_length;
+      paragraph_direction::NoteText(p, txt + after, txtlen - after);
       unit_index++;
       continue;
     }
 
     // After a style change the line is already part full: fill the rest of it.
-    // RTL segments carry their own line width and always take a whole line.
     const int right_edge = ReadingWidthForParseScreen(p, ts) - margin_right;
-    const bool continues_line = p->linebegan && !pre_has_rtl;
+    const bool continues_line = p->linebegan;
     if (!p->linebegan)
       p->pen.x = left;
     text_layout_utils::LineBreakMeasureResult segment =
@@ -434,10 +419,9 @@ static void EmitPreformattedUtf8Segment(
     }
 
     if (pre_has_rtl) {
-      parse_append_page_byte(p, TEXT_RTL_LINE_PX);
-      parse_append_page_byte(p, (u32)advance);
+      StartPreformattedLine(p, left);
       book_xml_text_emit::EmitBidiSegment(p, pre_run, unit_index,
-                                          segment_end_index, p->bidi_runs,
+                                          segment_end_index,
                                           !text_already_transformed);
     } else {
       StartPreformattedLine(p, left);
@@ -554,6 +538,7 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
     return;
 
   Text *ts = p->ts;
+  paragraph_direction::NoteText(p, txt, (size_t)txtlen);
   SyncParsedTextStyleLocal(ts, p->bold, p->italic, p->mono);
   const ParsedTextMeasureContext measure_ctx =
       MakeParsedTextMeasureContext(p, ts, p->bold, p->italic, p->mono);
@@ -835,6 +820,9 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
       p->pen.y += (lineheight + linespacing);
       p->linebegan = false;
       fns.advance_page_overflow(p, lineheight);
+      paragraph_direction::End(p);
+      paragraph_direction::NoteText(p, normalized.c_str() + nl + 1,
+                                    normalized.size() - nl - 1);
       start = nl + 1;
     }
     return;

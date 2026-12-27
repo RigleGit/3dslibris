@@ -34,6 +34,9 @@ bool IsMidLine(const parsedata_t *p);
 // Add TEXT_SCREEN_BREAK unless the page is empty or already ends with one.
 void AppendScreenBreakIfNeeded(parsedata_t *p);
 
+// The size the book is set in, under any element that changed it.
+unsigned char BookPixelSize(const parsedata_t *p);
+
 // Rows a picture must leave empty under the line above it, when that line is in
 // letters larger than the book's: their tails reach further down than the line
 // spacing.

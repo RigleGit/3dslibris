@@ -1,6 +1,7 @@
 #include "formats/common/parse_start.h"
 #include "formats/common/plain_parser.h"
 
+#include "book/paragraph_direction.h"
 #include "book/book_xml_screen_advance.h"
 #include "book/book_xml_inline_state.h"
 #include "book/heading_layout.h"
@@ -156,8 +157,9 @@ static void FinalizePlainPage(parsedata_t *p) {
     return;
   if (p->buflen > 0 || p->book->GetPageCount() == 0) {
     Page *page = p->book->AppendPage();
-    page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+    paragraph_direction::StorePage(
+        page, p->buf, p->buflen, p->search_events,
+        book_xml_screen_advance::BookPixelSize(p));
   }
 }
 
@@ -168,8 +170,9 @@ static void PlainAdvanceScreen(parsedata_t *p) {
   Text *ts = p->ts;
   if (p->screen == 1) {
     Page *page = p->book->AppendPage();
-    page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+    paragraph_direction::StorePage(
+        page, p->buf, p->buflen, p->search_events,
+        book_xml_screen_advance::BookPixelSize(p));
     parse_reset_page_buffer(p);
     if (p->italic)
       parse_append_page_byte(p, TEXT_ITALIC_ON);
@@ -194,8 +197,9 @@ static bool PlainForceAdvancePageForBufferLimit(parsedata_t *p, void *ctx) {
 
   Text *ts = p->ts;
   Page *page = p->book->AppendPage();
-  page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+  paragraph_direction::StorePage(
+      page, p->buf, p->buflen, p->search_events,
+      book_xml_screen_advance::BookPixelSize(p));
   parse_reset_page_buffer(p);
   if (p->italic)
     parse_append_page_byte(p, TEXT_ITALIC_ON);

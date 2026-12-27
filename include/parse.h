@@ -196,7 +196,6 @@ struct BufferTail {
 	u32 content = 0;     //!< last token that is not a colour or size change
 	u32 content_before = 0; //!< the one like it before that
 	int content_at = -1;
-	bool rtl_line = false; //!< the open line holds right-to-left text
 	u32 size = 0;          //!< last size written; 0 = none, the book's
 	u32 line_size = 0;     //!< largest one in the last line with text
 	int line_breaks = 0;   //!< newlines written after that line
@@ -216,6 +215,10 @@ struct parsedata_t {
 	u32 buf[PAGEBUFSIZE];
 	int buflen;
 	//! Forget it (BufferTail()) after changing buf other than by appending.
+	//! Text direction of the open paragraph, see book/paragraph_direction.h.
+	u8 paragraph_direction = 0;
+	bool paragraph_has_text = false;
+	int paragraph_start = 0; //!< where its marker goes in buf
 	mutable BufferTail tail;
 	page_search::Events search_events;
 	bool pagebuf_overflowed;

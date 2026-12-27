@@ -325,6 +325,8 @@ PYFIXTURE
   "$TEST_ROOT/source/book/book_xml_parser_style_utils.cpp" \
   "$TEST_ROOT/source/book/book_xml_table_utils.cpp" \
   "$TEST_ROOT/source/book/book_xml_text_emit.cpp" \
+  "$TEST_ROOT/source/book/bidi_line_order.cpp" \
+  "$TEST_ROOT/source/book/paragraph_direction.cpp" \
   "$TEST_ROOT/source/book/book_xml_justify_plan.cpp" \
   "$TEST_ROOT/source/shared/hyphenation.cpp" \
   "$TEST_ROOT/source/book/book_open_index.cpp" \

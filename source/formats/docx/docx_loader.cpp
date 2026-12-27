@@ -38,6 +38,8 @@
 #include <string>
 #include <vector>
 
+#include "book/book_xml_screen_advance.h"
+#include "book/paragraph_direction.h"
 #include "book/book_parse_deps.h"
 #include "book/book_xml.h"
 #include "book/book_xml_anchor_handler.h"
@@ -178,8 +180,9 @@ static void FinalizePlainPage(parsedata_t *p) {
     return;
   if (p->buflen > 0 || p->book->GetPageCount() == 0) {
     Page *page = p->book->AppendPage();
-    page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+    paragraph_direction::StorePage(
+        page, p->buf, p->buflen, p->search_events,
+        book_xml_screen_advance::BookPixelSize(p));
   }
 }
 
@@ -972,6 +975,13 @@ static void DocxBeginContent(DocxState *s) {
       parse_set_current_block_margins(p, levels * 2 * p->ts->GetAdvance(' '),
                                       0);
     }
+    // Word can state the direction; otherwise the text decides. A paragraph
+    // aligned left is left to the text: right-to-left ones are drawn flush
+    // right whatever their alignment.
+    const int bidi = DocxSetting(s, s->bidi, &StyleInfo::bidi);
+    if (bidi >= 0 && strcmp(DocxAlignStyle(s), "text-align: left"))
+      paragraph_direction::Set(p, bidi ? paragraph_direction::RIGHT_TO_LEFT
+                                       : paragraph_direction::LEFT_TO_RIGHT);
   }
   DocxStartCellContent(s);
   if (s->label_pending) {
@@ -1019,9 +1029,6 @@ static void DocxEmitText(DocxState *s, const std::string &raw, bool preserve) {
   if (!visible || s->out.empty())
     return;
   DocxBeginContent(s);
-  if (s->flow)
-    book_xml_parser_support::KeepRtlPreformatted(s->parsedata, s->out.data(),
-                                                 s->out.size());
   DocxEmitRaw(s, s->out.c_str(), (int)s->out.size());
   s->heading_text += s->out;
   s->has_words = true;

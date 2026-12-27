@@ -2,6 +2,7 @@
 // paginator (ShapeTextRunBidi + EmitFlowedShapedText) and PrepareDisplayUtf8.
 // Expected strings are worked out by hand from UAX #9, left to right on screen.
 
+#include "book/bidi_line_order.h"
 #include "book/book_xml_text_emit.h"
 
 #include "parse.h"
@@ -85,10 +86,19 @@ std::vector<std::vector<uint32_t> > Paginate(const char *text, int width) {
   book_xml_text_emit::EmitFlowedShapedText(&p, text, run, has_rtl, bidi_runs,
                                            metrics, NULL, NULL);
 
+  // Every case here starts with its paragraph's first strong letter.
+  std::vector<uint32_t> buf(p.buf, p.buf + p.buflen), drawn;
+  if ((unsigned char)text[0] >= 0x80)
+    buf.insert(buf.begin(), TEXT_PARAGRAPH_RTL);
+  page_search::Events events;
+  if (bidi_line_order::Apply(buf.data(), (int)buf.size(), p.search_events, 14,
+                             &drawn, &events))
+    buf.swap(drawn);
+
   std::vector<std::vector<uint32_t> > lines(1);
-  for (int i = 0; i < (int)p.buflen;
-       i = text_token_utils::NextToken(p.buf, (int)p.buflen, i)) {
-    const uint32_t c = p.buf[i];
+  for (int i = 0; i < (int)buf.size();
+       i = text_token_utils::NextToken(buf.data(), (int)buf.size(), i)) {
+    const uint32_t c = buf[i];
     if (c == '\n')
       lines.push_back(std::vector<uint32_t>());
     else if (c >= ' ' && !text_token_utils::IsLayoutToken(c))

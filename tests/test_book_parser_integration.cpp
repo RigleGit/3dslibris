@@ -2490,6 +2490,17 @@ void TestDocxChapterIndex() {
   test::ExpectStrContains("list items keep their marker", all.c_str(), "- Numbered item");
 }
 
+// A paragraph Word marks as right to left is drawn so, whatever it starts with.
+void TestDocxStatedDirection() {
+  DrawnDoc d(0, 12);
+  test::ExpectEq("stated-direction DOCX opens",
+                 d.Run("TEST_DOCX_READING_DIR", "rtlstated.docx"), 0);
+  test::ExpectEq("one line", (int)d.lines.size(), 1);
+  test::ExpectTrue("on the right, Hebrew before the Latin word",
+                   d.lines.size() == 1 && d.lines[0].right == d.lines[0].edge &&
+                       d.words.size() == 2 && d.words[1] == "LATIN");
+}
+
 // Text continued after a style change, in the layout shared with ODT and EPUB
 // preformatted text.
 void TestSharedWrapping() {
@@ -5957,7 +5968,8 @@ int main(int argc, char **argv) {
       TestDocxLosesNoLine();
       TestDocxTextBoxes();
       TestDocxChapterIndex();
-      TestSharedWrapping();
+      TestDocxStatedDirection();
+  TestSharedWrapping();
       TestDocxBlocks();
       TestDocxPictureInSentence();
   TestDocxPackageParts();

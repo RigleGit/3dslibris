@@ -9,6 +9,7 @@ build_test test_book_xml_text_emit \
   "$TEST_ROOT/source/shared/text_bidi_utils.cpp" \
   "$TEST_ROOT/source/shared/text_arabic_shaping.cpp" \
   "$TEST_ROOT/source/book/book_xml_text_emit.cpp" \
+  "$TEST_ROOT/source/book/bidi_line_order.cpp" \
   "$TEST_ROOT/source/book/book_xml_justify_plan.cpp" \
   "$TEST_ROOT/source/shared/hyphenation.cpp" \
   "${MUPDF_BIDI_HOST[@]}" \

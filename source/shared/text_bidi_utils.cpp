@@ -101,7 +101,7 @@ bool ContainsRTL(const uint32_t *codepoints, size_t count) {
 }
 
 bool AnalyzeBidiRuns(const uint32_t *codepoints, size_t count,
-                     std::vector<BidiRun> *runs) {
+                     std::vector<BidiRun> *runs, int base_rtl) {
   if (!runs || !codepoints || count == 0) return false;
 
   runs->clear();
@@ -123,7 +123,9 @@ bool AnalyzeBidiRuns(const uint32_t *codepoints, size_t count,
   collect_state.runs = runs;
   collect_state.fallback_cursor = 0;
 
-  fz_bidi_direction baseDir = FZ_BIDI_NEUTRAL;
+  fz_bidi_direction baseDir = base_rtl < 0    ? FZ_BIDI_NEUTRAL
+                              : base_rtl == 0 ? FZ_BIDI_LTR
+                                              : FZ_BIDI_RTL;
   fz_bidi_fragment_fn *callback = BidiFragmentCallback;
   fz_bidi_fragment_text(ctx, codepoints, count, &baseDir, callback,
                         &collect_state, 0);

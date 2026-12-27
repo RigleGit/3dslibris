@@ -273,6 +273,9 @@ inline void SyncParsedColorMarkers(parsedata_t *p) {
 inline void RestoreParsedStyleMarkers(parsedata_t *p) {
   if (!p)
     return;
+  // paragraph_direction::RIGHT_TO_LEFT
+  if (p->paragraph_direction == 2)
+    parse_append_page_byte(p, TEXT_PARAGRAPH_RTL);
   RestoreParsedParagraphAlignmentMarker(p);
   RestoreParsedHeadingFontSizeMarker(p);
   RestoreParsedInlineFontSizeMarker(p);

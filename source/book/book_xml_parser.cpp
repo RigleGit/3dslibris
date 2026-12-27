@@ -13,6 +13,7 @@
       book_xml_parser_support.cpp.
 */
 
+#include "book/paragraph_direction.h"
 #include "book/book.h"
 
 #include "book/book_xml_parser_support.h"
@@ -294,6 +295,8 @@ void start(void *data, const char *el, const char **attr) {
   ElementPerfScope elem_perf(p);
   Text *ts = p->ts;
   FlushInlineTailBeforeElementStart(p, ts, el);
+  if (book_xml_parser_support::EndsTextParagraph(el))
+    paragraph_direction::End(p);
 
   if (book_xml_hidden_utils::IsCosmeticPageBreakElement(attr)) {
     parse_push(p, TAG_UNKNOWN);
@@ -495,8 +498,9 @@ void finish_after_error(void *data) {
   page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
   book_xml_screen_advance::FlushSpreadCarry(p);
   Page *page = p->book->AppendPage();
-  page->SetBuffer(p->buf, p->buflen);
-  page->SetSearchEvents(p->search_events);
+  paragraph_direction::StorePage(
+      page, p->buf, p->buflen, p->search_events,
+      book_xml_screen_advance::BookPixelSize(p));
   parse_reset_page_buffer(p);
 }
 
@@ -505,6 +509,10 @@ void end(void *data, const char *el) {
   ElementPerfScope elem_perf(p);
   Text *ts = p->ts;
   FlushInlineTailBeforeElementEnd(p, ts, el);
+  if (book_xml_parser_support::EndsTextParagraph(el)) {
+    FlushInlineTailAndDeferredStyle(p, ts);
+    paragraph_direction::End(p);
+  }
 
   if (book_xml_fb2_handler::HandleFb2BinaryEnd(p, el))
     return;
@@ -533,8 +541,9 @@ void end(void *data, const char *el) {
     book_xml_screen_advance::FlushSpreadCarry(p);
     // Save off our last page.
     Page *page = p->book->AppendPage();
-    page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+    paragraph_direction::StorePage(
+        page, p->buf, p->buflen, p->search_events,
+        book_xml_screen_advance::BookPixelSize(p));
     parse_reset_page_buffer(p);
     // Retain styles across the page.
     book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);

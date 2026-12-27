@@ -4,6 +4,7 @@
     Screen advancement and block spacing queue extracted from book_xml_parser.cpp.
 */
 
+#include "book/paragraph_direction.h"
 #include "book/book_xml_screen_advance.h"
 
 #include "book/book.h"
@@ -40,19 +41,6 @@ static void LinefeedRLocal(parsedata_t *p, const char *tag,
   book_xml_screen_advance::Linefeed(p);
 }
 
-// The size the book is set in, under any element that changed it.
-static u8 BookPixelSize(const parsedata_t *p) {
-  for (u8 i = 0; i < p->stacksize; ++i) {
-    const ElementState &e = p->elements[i];
-    const u8 size = e.font_size_restore ? e.font_size_restore
-                    : e.heading_font_size_emitted ? e.heading_saved_font_size
-                                                  : 0;
-    if (size)
-      return size;
-  }
-  return p->ts->GetPixelSize();
-}
-
 // Height of the first row of the screen just opened. Page::Draw places the pen
 // of a page before it reads the page's first token, so with the size of the
 // book, even when the page opens inside smaller or larger letters. The second
@@ -61,7 +49,7 @@ static int FirstRowHeight(const parsedata_t *p, int lineheight) {
   if (p->screen != 0)
     return lineheight;
   const u8 size = p->ts->GetPixelSize();
-  const u8 book_size = BookPixelSize(p);
+  const u8 book_size = book_xml_screen_advance::BookPixelSize(p);
   if (book_size == size)
     return lineheight;
   p->ts->SetPixelSize(book_size);
@@ -111,6 +99,19 @@ bool OpensScreen(const parsedata_t *p) {
     if (text_token_utils::ScreenShowsContent(p->buf + i, 1))
       return false;
   return true;
+}
+
+// The size the book is set in, under any element that changed it.
+u8 BookPixelSize(const parsedata_t *p) {
+  for (u8 i = 0; i < p->stacksize; ++i) {
+    const ElementState &e = p->elements[i];
+    const u8 size = e.font_size_restore ? e.font_size_restore
+                    : e.heading_font_size_emitted ? e.heading_saved_font_size
+                                                  : 0;
+    if (size)
+      return size;
+  }
+  return p->ts->GetPixelSize();
 }
 
 void SetPictureTopGap(InlineImageLayoutPlan *plan, int gap) {
@@ -223,8 +224,9 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
   if (p->screen == 1) {
     FlushSpreadCarry(p);
     Page *page = p->book->AppendPage();
-    page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+    paragraph_direction::StorePage(
+        page, p->buf, p->buflen, p->search_events,
+        book_xml_screen_advance::BookPixelSize(p));
     p->pos += p->buflen;
     p->pagecount++;
 
@@ -257,8 +259,9 @@ void AdvanceParsedScreen(parsedata_t *p) {
   if (p->screen == 1) {
     FlushSpreadCarry(p);
     Page *page = p->book->AppendPage();
-    page->SetBuffer(p->buf, p->buflen);
-    page->SetSearchEvents(p->search_events);
+    paragraph_direction::StorePage(
+        page, p->buf, p->buflen, p->search_events,
+        book_xml_screen_advance::BookPixelSize(p));
     parse_reset_page_buffer(p);
     book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);
     book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
@@ -289,8 +292,9 @@ void FlushSpreadCarryToBook(Book *book, SpreadCarry *carry, bool last_page) {
   if (last_page)
     RegisterCarryAnchors(book, *carry);
   Page *page = book->AppendPage();
-  page->SetBuffer(carry->buf.data(), (int)carry->buf.size());
-  page->SetSearchEvents(carry->events);
+  paragraph_direction::StorePage(page, carry->buf.data(),
+                                 (int)carry->buf.size(), carry->events,
+                                 carry->book_pixel_size);
   carry->pending = false;
   carry->second_screen_open = false;
   carry->flushed_in_doc = true;
@@ -344,6 +348,7 @@ bool HoldPageForSpreadBreak(parsedata_t *p, bool barrier) {
   SpreadCarry &carry = *p->spread_carry;
   carry.buf.assign(p->buf, p->buf + p->buflen);
   carry.events = p->search_events;
+  carry.book_pixel_size = BookPixelSize(p);
   carry.pending = true;
   carry.second_screen_open = second_open;
   parse_reset_page_buffer(p);
@@ -381,6 +386,7 @@ bool MergeSpreadCarryOntoSecondScreen(parsedata_t *p) {
   }
   p->search_events.swap(merged);
   p->buflen += head;
+  p->paragraph_start += head; // the open paragraph moved with the buffer
   p->tail = BufferTail();
   carry.pending = false;
   carry.second_screen_open = false;

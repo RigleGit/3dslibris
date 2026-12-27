@@ -28,6 +28,7 @@ struct SpreadCarry {
   bool second_screen_open;
   std::vector<uint32_t> buf;
   page_search::Events events;
+  uint8_t book_pixel_size = 0;
   //! Anchors (docpath, id) met while the page was held. Their content lands
   //! on the page that follows the flush, or on the held page's index after a
   //! merge, so they are registered once that is known.

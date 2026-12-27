@@ -28,9 +28,6 @@ void RestoreActiveBlockTextAlignMarker(parsedata_t *p);
 void OpenFlowParagraph(parsedata_t *p, const char *style);
 // `has_words` is false for a paragraph holding only pictures or breaks.
 void CloseFlowParagraph(parsedata_t *p, bool has_words);
-// Right-to-left text goes on preformatted: a flow paragraph would give each
-// of its pieces a line, and let plain text after one run off the screen.
-void KeepRtlPreformatted(parsedata_t *p, const char *text, size_t len);
 // A heading stays preformatted (not justified, not hyphenated) but keeps a
 // centred or right alignment from `style`. Returns whether it did: then end it
 // with EndPreformattedAlign.
@@ -89,6 +86,8 @@ void QueueFlowedFragmentRaw(parsedata_t *p, const XML_Char *txt, int txtlen);
 
 
 bool IsBlockLevelElement(const char *el);
+// Text on either side of its tags belongs to different paragraphs.
+bool EndsTextParagraph(const char *el);
 bool BehavesAsBlock(const char *el,
                     const epub_css_class_map::CssClassMargins &elem_css);
 bool IsFigureContainerElement(const char *el, const char *class_attr);
