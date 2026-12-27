@@ -160,9 +160,29 @@ void TestDestinationGroupsSkipped() {
   ExpectEq("header text is visible", DecodeRtfToUtf8("{\\rtf1{\\header Top}Body}"), "TopBody");
 }
 
+// Writers wrap the file wherever they like, even inside a word.
+void TestRawNewlinesAreNotText() {
+  ExpectEq("LF inside a word", DecodeRtfToUtf8("{\\rtf1 pala\nbra}"), "palabra");
+  ExpectEq("CRLF inside a word", DecodeRtfToUtf8("{\\rtf1 pala\r\nbra}"), "palabra");
+  ExpectEq("newline ends a control word", DecodeRtfToUtf8("{\\rtf1\\ansi\r\nA\\par\r\nB}\r\n"), "A\nB");
+  ExpectEq("newline is not the \\u fallback",
+           DecodeRtfToUtf8("{\\rtf1 Espa\\u241\r\n?ol}"), "Espa\xc3\xb1ol");
+}
+
+// TextEdit ends each paragraph with a backslash and the line break.
+void TestEscapedNewlineIsParagraph() {
+  ExpectEq("backslash LF", DecodeRtfToUtf8("{\\rtf1 One\\\nTwo}"), "One\nTwo");
+  ExpectEq("backslash CR", DecodeRtfToUtf8("{\\rtf1 One\\\rTwo}"), "One\nTwo");
+  ExpectEq("backslash CRLF", DecodeRtfToUtf8("{\\rtf1 One\\\r\nTwo}"), "One\nTwo");
+  ExpectEq("two in a row", DecodeRtfToUtf8("{\\rtf1 One\\\n\\\nTwo}"), "One\n\nTwo");
+  ExpectEq("skipped destination", DecodeRtfToUtf8("{\\rtf1{\\info x\\\ny}Body}"), "Body");
+}
+
 } // namespace
 
 int main() {
+  TestEscapedNewlineIsParagraph();
+  TestRawNewlinesAreNotText();
   TestBasicRtf();
   TestRtfWithNewlines();
   TestRtfWithUnicode();

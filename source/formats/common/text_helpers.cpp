@@ -117,6 +117,11 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
       i++;
       continue;
     }
+    // Writers wrap the source anywhere, even inside a word.
+    if (c == '\r' || c == '\n') {
+      i++;
+      continue;
+    }
     if (c != '\\') {
       if (fallback_left > 0) {
         fallback_left--;
@@ -136,6 +141,14 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
     if (n == '\\' || n == '{' || n == '}') {
       if (!skip)
         out.push_back(n);
+      i += 2;
+      continue;
+    }
+    // An escaped line break is \par; the LF of a CRLF is then ignored above.
+    if (n == '\r' || n == '\n') {
+      fallback_left = 0;
+      if (!skip)
+        out.push_back('\n');
       i += 2;
       continue;
     }
