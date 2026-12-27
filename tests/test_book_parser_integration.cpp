@@ -9,6 +9,7 @@
 #include "book/book.h"
 #include "book/book_context.h"
 #include "book/book_xml.h"
+#include "book/book_xml_screen_advance.h"
 #include "formats/common/plain_parser.h"
 #include "parse.h"
 #include "book/book_parser.h"
@@ -651,6 +652,123 @@ void TestAlignedTextKeepsTheBlockRightMargin() {
       test::ExpectTrue("flush row ends by the limit",
                        widest >= limit - 2 - 8);
   }
+}
+
+// The number that follows a token is not a character: an image or link id of
+// 9, 10, 17 or 32 lays the page out like any other.
+void TestTokenArgumentsAreNotReadAsText() {
+  const auto layout = [](u16 n) {
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    test::ExpectTrue("store ornament", book.StoreFb2InlineImage("ornament",
+        "iVBORw0KGgoAAAANSUhEUgAAACgAAAAOCAAAAAB4YAGaAAAAEklEQVR42mNwIBIw"
+        "jCocVYgOAP9ijAFMxvfYAAAAAElFTkSuQmCC"));
+    for (int i = 0; book.RegisterInlineImage("filler" + std::to_string(i)) <
+                    n - 1; ++i) {
+    }
+    for (int i = 0; book.RegisterInlineLinkHref("filler" + std::to_string(i)) <
+                    n - 1; ++i) {
+    }
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.docpath = "a.xhtml";
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const char *none[] = {nullptr};
+    const char *image[] = {"src", "#ornament", nullptr};
+    const char *link[] = {"href", "#x", nullptr};
+    const auto words = [&](const char *s) {
+      xml::book::chardata(&parsed, s, (int)strlen(s));
+    };
+    const auto element = [&](const char *name, const char **attr,
+                             const char *body) {
+      xml::book::start(&parsed, name, attr);
+      if (body)
+        words(body);
+      xml::book::end(&parsed, name);
+    };
+    xml::book::start(&parsed, "p", none);
+    words("see ");
+    element("img", image, nullptr);
+    words(". then ");
+    element("img", image, nullptr);
+    words(" after ");
+    element("a", link, " linked");
+    xml::book::end(&parsed, "p");
+    xml::book::start(&parsed, "pre", none);
+    words("x ");
+    element("a", link, "code");
+    words(" more");
+    xml::book::end(&parsed, "pre");
+    // A block that starts after a picture on its own.
+    element("div", none, nullptr);
+    xml::book::start(&parsed, "div", none);
+    element("img", image, nullptr);
+    xml::book::end(&parsed, "div");
+    element("div", none, "below");
+    std::vector<u32> out(parsed.buf, parsed.buf + parsed.buflen);
+    // The ids themselves differ from run to run.
+    for (size_t i = 0; i + 1 < out.size();
+         i = text_token_utils::NextToken(out.data(), out.size(), i))
+      if (out[i] == TEXT_IMAGE || out[i] == TEXT_LINK_START)
+        out[i + 1] = out[i + 1] == n ? 0 : 0xDEAD;
+    return out;
+  };
+  const std::vector<u32> reference = layout(11);
+  for (int n : {9, 10, 17, 32})
+    test::ExpectTrue(("page with token argument " + std::to_string(n)).c_str(),
+                     layout((u16)n) == reference);
+
+  // Smaller letters that close after a line break restores the size of the
+  // book, so with letters of 9, 10 or 32 pixels the page ends in that number.
+  const auto breaks = [](int size) {
+    Text text;
+    text.SetPixelSize(size);
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const char *none[] = {nullptr};
+    xml::book::start(&parsed, "body", none);
+    xml::book::start(&parsed, "div", none);
+    xml::book::start(&parsed, "small", none);
+    xml::book::chardata(&parsed, "x", 1);
+    xml::book::start(&parsed, "br", none);
+    xml::book::end(&parsed, "br");
+    xml::book::end(&parsed, "small");
+    xml::book::start(&parsed, "div", none);
+    xml::book::chardata(&parsed, "y", 1);
+    int lines = 0;
+    for (int i = 0; i < parsed.buflen;
+         i = (int)text_token_utils::NextToken(parsed.buf, parsed.buflen, i))
+      lines += parsed.buf[i] == '\n';
+    return lines;
+  };
+  for (int size : {9, 10, 32})
+    test::ExpectEq(("lines before a block at " + std::to_string(size)).c_str(),
+                   breaks(size), breaks(11));
+
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.linebegan = true;
+  for (u32 word : {(u32)'a', (u32)TEXT_LINK_START, (u32)10})
+    parse_append_page_byte(&parsed, word);
+  test::ExpectTrue("link 10 does not end the line",
+                   book_xml_screen_advance::IsMidLine(&parsed));
+  parse_reset_page_buffer(&parsed);
+  for (u32 word : {(u32)'a', (u32)TEXT_IMAGE, (u32)10, (u32)'\n'})
+    parse_append_page_byte(&parsed, word);
+  test::ExpectTrue("image 10 is not a blank line",
+                   !book_xml_screen_advance::Blankline(&parsed));
 }
 
 // A picture is six words: on a nearly full page they go whole to the next one.
@@ -5639,6 +5757,7 @@ int main(int argc, char **argv) {
   TestInlineZipLifetime();
   TestImagePathsWithPercentEncoding();
   TestPageFontFaceTransitions();
+  TestTokenArgumentsAreNotReadAsText();
   TestOpaqueInlineCacheBudget();
   TestOnlyScreenBreakChangesScreen();
   TestPageAlignmentRedrawMeasurements();

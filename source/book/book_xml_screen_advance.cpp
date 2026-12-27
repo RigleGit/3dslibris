@@ -121,19 +121,21 @@ void Linefeed(parsedata_t *p) {
 int LineStep(Text *ts) { return ts->GetHeight() + ts->linespacing; }
 
 bool IsMidLine(const parsedata_t *p) {
-  return p->linebegan && p->buflen > 0 && p->buf[p->buflen - 1] != '\n';
+  return p->linebegan && p->buflen > 0 && parse_buffer_tail(p).last != '\n';
 }
 
 void AppendScreenBreakIfNeeded(parsedata_t *p) {
-  if (!p || p->buflen <= 0 || p->buf[p->buflen - 1] == TEXT_SCREEN_BREAK)
+  if (!p || p->buflen <= 0 || parse_buffer_tail(p).last == TEXT_SCREEN_BREAK)
     return;
   parse_append_page_byte(p, TEXT_SCREEN_BREAK);
 }
 
 bool Blankline(parsedata_t *p) {
-  if (p->buflen < 3 || p->buf[p->buflen - 3] == TEXT_HR_BOUNDS)
+  if (p->buflen < 3)
     return true;
-  return (p->buf[p->buflen - 1] == '\n') && (p->buf[p->buflen - 2] == '\n');
+  const BufferTail &tail = parse_buffer_tail(p);
+  return tail.last == TEXT_HR_BOUNDS ||
+         (tail.last == '\n' && tail.before_last == '\n');
 }
 
 void ApplyClearBreak(parsedata_t *p) {
@@ -339,6 +341,7 @@ bool MergeSpreadCarryOntoSecondScreen(parsedata_t *p) {
   }
   p->search_events.swap(merged);
   p->buflen += head;
+  p->tail = BufferTail();
   carry.pending = false;
   carry.second_screen_open = false;
   carry.buf.clear();

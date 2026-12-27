@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include <string.h>
 
 #include "shared/text_token_constants.h"
+#include "shared/text_token_utils.h"
 
 bool iswhitespace(u32 c) {
   switch (c) {
@@ -50,9 +51,36 @@ void parse_reset_page_buffer(parsedata_t *data) {
     return;
   // Page consumers use buflen; stale tokens beyond it are never published.
   data->buflen = 0;
+  data->tail = BufferTail();
   data->search_events.clear();
   data->pagebuf_overflowed = false;
   data->pagebuf_overflow_bytes = 0;
+}
+
+const BufferTail &parse_buffer_tail(const parsedata_t *data) {
+  BufferTail &tail = data->tail;
+  if (tail.scanned > data->buflen)
+    tail = BufferTail();
+  while (tail.scanned < data->buflen) {
+    const u32 token = data->buf[tail.scanned];
+    const int words = 1 + (int)text_token_utils::PayloadWords(token);
+    // Its arguments are not written yet.
+    if (words > data->buflen - tail.scanned)
+      break;
+    tail.before_last = tail.last;
+    tail.last = token;
+    if (token != TEXT_COLOR && token != TEXT_BG_COLOR &&
+        token != TEXT_FONT_SIZE) {
+      tail.content = token;
+      tail.content_at = tail.scanned;
+    }
+    if (token == TEXT_RTL_LINE_PX)
+      tail.rtl_line = true;
+    else if (token == '\n' || token == TEXT_SCREEN_BREAK)
+      tail.rtl_line = false;
+    tail.scanned += words;
+  }
+  return tail;
 }
 
 static void parse_note_page_buffer_overflow(parsedata_t *data, size_t bytes) {

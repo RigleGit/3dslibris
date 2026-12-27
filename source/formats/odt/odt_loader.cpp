@@ -275,7 +275,7 @@ static bool ParsedataEndsWhitespace(parsedata_t *p) {
   }
   if (!p || p->buflen <= 0)
     return true;
-  u32 c = p->buf[p->buflen - 1];
+  const u32 c = parse_buffer_tail(p).last;
   return c == ' ' || c == '\n' || c == '\r' || c == '\t';
 }
 

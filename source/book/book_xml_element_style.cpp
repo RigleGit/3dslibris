@@ -284,9 +284,8 @@ void EnsureBlockBoundaryBeforeBlockStart(parsedata_t *p, const char *tag,
     return;
   }
 
-  const bool buffer_already_broken =
-      (p->buflen > 0 && p->buf[p->buflen - 1] == '\n') ||
-      (p->buflen >= 3 && p->buf[p->buflen - 3] == TEXT_HR_BOUNDS);
+  const u32 last = parse_buffer_tail(p).last;
+  const bool buffer_already_broken = last == '\n' || last == TEXT_HR_BOUNDS;
 
   const bool needs_boundary =
       p->linebegan ||

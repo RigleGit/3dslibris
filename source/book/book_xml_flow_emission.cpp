@@ -269,16 +269,6 @@ static bool IsSimpleParagraphTextFlush(const parsedata_t *p) {
   return p && p->in_paragraph;
 }
 
-static bool CurrentLineIsRtl(const parsedata_t *p) {
-  for (int i = p->buflen - 1; i >= 0; --i) {
-    if (p->buf[i] == TEXT_RTL_LINE_PX)
-      return true;
-    if (p->buf[i] == '\n' || p->buf[i] == TEXT_SCREEN_BREAK)
-      break;
-  }
-  return false;
-}
-
 // Puts the first text of a line at the left margin of its block.
 static void StartPreformattedLine(parsedata_t *p, int left) {
   if (p->linebegan)
@@ -351,7 +341,7 @@ static void EmitPreformattedUtf8Segment(
   // A right-to-left line is aligned as a whole when drawn, so it cannot share
   // its row with a segment emitted before or after it.
   if (p->linebegan && !pre_run.empty() && pre_run[0].text.codepoint != '\n' &&
-      (pre_has_rtl || CurrentLineIsRtl(p))) {
+      (pre_has_rtl || parse_buffer_tail(p).rtl_line)) {
     page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
     parse_append_page_byte(p, '\n');
     p->pen.x = ts->margin.left;

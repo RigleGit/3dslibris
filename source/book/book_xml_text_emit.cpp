@@ -314,26 +314,10 @@ void TraceParserLineEvent(parsedata_t *p, const FlowEmitMetrics &metrics,
 
 } // namespace
 
-// Length of the buffer ignoring trailing TEXT_COLOR / TEXT_BG_COLOR /
-// TEXT_FONT_SIZE pairs, which are written at style boundaries and may follow a
-// space or newline. A pixel size of 9, 10 or 32 equals '\t', '\n' or ' ', so
-// the argument must never be read as content.
-static int ContentLenSkippingColorTokens(const parsedata_t *p) {
-  int len = (int)p->buflen;
-  while (len >= 2 && (p->buf[len - 2] == TEXT_COLOR ||
-                      p->buf[len - 2] == TEXT_BG_COLOR ||
-                      p->buf[len - 2] == TEXT_FONT_SIZE))
-    len -= 2;
-  return len;
-}
-
 bool ParsedBufferEndsWithWhitespace(const parsedata_t *p) {
-  if (!p || p->buflen == 0)
+  if (!p)
     return false;
-  const int len = ContentLenSkippingColorTokens(p);
-  if (len == 0)
-    return false;
-  const u32 c = p->buf[len - 1];
+  const u32 c = parse_buffer_tail(p).content;
   return c == ' ' || c == '\n' || c == '\t';
 }
 
@@ -848,13 +832,13 @@ void EmitFlowedShapedText(
     // buffer just before this closing-punctuation segment (e.g. from a
     // collapsed newline at an inline style boundary), remove it so the
     // punctuation appears adjacent to the previous word.
-    const int glue_len = p->buflen > 0 ? ContentLenSkippingColorTokens(p) : 0;
-    if (attached_closing_punctuation && p->linebegan && glue_len > 0 &&
-        p->buf[glue_len - 1] == (u32)' ') {
+    const BufferTail &tail = parse_buffer_tail(p);
+    if (attached_closing_punctuation && p->linebegan && tail.content == ' ') {
       // Drop the space word but keep any colour tokens that follow it.
-      for (int i = glue_len - 1; i + 1 < (int)p->buflen; ++i)
+      for (int i = tail.content_at; i + 1 < (int)p->buflen; ++i)
         p->buf[i] = p->buf[i + 1];
       p->buflen--;
+      p->tail = BufferTail();
       p->pen.x = (p->pen.x > (int)metrics.spaceadvance)
                      ? (p->pen.x - metrics.spaceadvance)
                      : metrics.margin_left;

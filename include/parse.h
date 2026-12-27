@@ -188,6 +188,17 @@ struct Fb2State {
 typedef struct parsedata_t parsedata_t;
 typedef bool (*parse_page_flush_fn)(parsedata_t *data, void *ctx);
 
+//! The end of the page buffer read as tokens, so that the argument of a token
+//! is never taken for a character. Filled by parse_buffer_tail().
+struct BufferTail {
+	int scanned = 0;     //!< words of buf already read
+	u32 last = 0;        //!< last token; 0 when there is none
+	u32 before_last = 0;
+	u32 content = 0;     //!< last token that is not a colour or size change
+	int content_at = -1;
+	bool rtl_line = false; //!< the open line holds right-to-left text
+};
+
 struct parsedata_t {
 	//! Open elements, outermost first. The current one is elements[stacksize - 1].
 	ElementState elements[PARSE_MAX_OPEN_ELEMENTS];
@@ -201,6 +212,8 @@ struct parsedata_t {
 	parse_pen_t pen;
 	u32 buf[PAGEBUFSIZE];
 	int buflen;
+	//! Forget it (BufferTail()) after changing buf other than by appending.
+	mutable BufferTail tail;
 	page_search::Events search_events;
 	bool pagebuf_overflowed;
 	size_t pagebuf_overflow_bytes;
@@ -318,6 +331,9 @@ bool parse_in(parsedata_t *data, context_t context);
 context_t parse_pop(parsedata_t *data);
 bool parse_page_buffer_overflowed(const parsedata_t *data);
 void parse_reset_page_buffer(parsedata_t *data);
+//! What was last written to the page buffer. Only words appended since the
+//! previous call are read, so asking after every word costs one pass per page.
+const BufferTail &parse_buffer_tail(const parsedata_t *data);
 void parse_printerror(XML_Parser p);
 void parse_push(parsedata_t *data, context_t context);
 int parse_current_block_margin_left(const parsedata_t *data);
