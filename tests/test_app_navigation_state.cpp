@@ -55,6 +55,17 @@ struct App {
 
   void SetMode(AppMode mode);
   void ReSortLibraryBooks();
+  void SelectBookAndShowPage(Book *book);
+  int marquee_resets = 0, dirty = 0;
+  void SetSelectedBook(Book *book) { nav_.browser.selected_book = book; }
+  int GetBookIndex(Book *book) const {
+    for (size_t i = 0; i < books.size(); ++i)
+      if (books[i] == book)
+        return (int)i;
+    return -1;
+  }
+  void ResetBrowserMarquee() { ++marquee_resets; }
+  void MarkBrowserDirty() { ++dirty; }
   AppMode GetMode() const { return nav_.mode; }
   bool ShouldAbortWork() const { return false; }
   void ShowCurrentBookView() { nav_.mode = AppMode::Book; }
@@ -134,6 +145,26 @@ int main() {
     app.ReSortLibraryBooks();
     test::ExpectEq("no selection keeps the page", app.nav_.browser.page_start,
                    0);
+  }
+  // Selecting a book from outside the library also turns to its page.
+  {
+    App app;
+    std::vector<std::unique_ptr<Book>> owned;
+    for (int i = 0; i < 60; ++i) {
+      owned.emplace_back(new Book("b"));
+      app.books.push_back(owned.back().get());
+    }
+    const int page =
+        browser_view_utils::PageSize(app.prefs->browser_view_mode);
+    app.SelectBookAndShowPage(app.books[50]);
+    test::ExpectTrue("book selected",
+                     app.nav_.browser.selected_book == app.books[50]);
+    test::ExpectEq("its page is shown", app.nav_.browser.page_start,
+                   50 / page * page);
+    test::ExpectTrue("redrawn", app.dirty > 0 && app.marquee_resets > 0);
+    app.SelectBookAndShowPage(nullptr);
+    test::ExpectEq("no selection shows the first page",
+                   app.nav_.browser.page_start, 0);
   }
   // Releasing Y toggles the bookmark, but only for a press made and released
   // in the reader.

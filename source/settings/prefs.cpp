@@ -584,7 +584,7 @@ bool Prefs::ApplyPendingCurrentBookRestore() {
     matched->GetBookmarks().push_back(pending_current_state.bookmarks[i]);
 
   app->SetCurrentBook(matched);
-  app->SetSelectedBook(matched);
+  app->SelectBookAndShowPage(matched);
   ClearPendingCurrentBookRestore();
   return true;
 }

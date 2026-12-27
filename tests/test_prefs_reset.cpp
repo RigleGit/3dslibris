@@ -42,6 +42,8 @@ public:
   void MarkPrefsDirty() {}
   void PrintStatus(const char *) {}
   Book *GetSelectedBook() const { return selected; }
+  void SetSelectedBook(Book *book_) { selected = book_; }
+  void SelectBookAndShowPage(Book *book_);
   int GetBookIndex(Book *) const { return book_index; }
   void SetBrowserPageStart(int v) { page_start = v; }
   void ReSortLibraryBooks() {

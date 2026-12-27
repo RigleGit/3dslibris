@@ -124,17 +124,7 @@ static void ToggleReopenLastBookSetting(App *app) {
 // Redraws the library on the page that holds the selection, after its view or
 // order changed.
 static void ShowSelectedBrowserPage(App *app) {
-  if (app->GetSelectedBook()) {
-    const int selected_index = app->GetBookIndex(app->GetSelectedBook());
-    const int page_size =
-        browser_view_utils::PageSize(app->prefs->browser_view_mode);
-    if (selected_index >= 0 && page_size > 0)
-      app->SetBrowserPageStart((selected_index / page_size) * page_size);
-  } else {
-    app->SetBrowserPageStart(0);
-  }
-  app->ResetBrowserMarquee();
-  app->MarkBrowserDirty();
+  app->SelectBookAndShowPage(app->GetSelectedBook());
   app->LoadVisibleBrowserCoverCaches();
 }
 

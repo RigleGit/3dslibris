@@ -148,6 +148,7 @@ struct App {
   void SetCurrentBook(Book *book) { current=book; }
   Book *GetSelectedBook() const { return selected; }
   void SetSelectedBook(Book *book) { selected=book; }
+  void SelectBookAndShowPage(Book *book) { selected=book; }
   Book *RestoreSavedBookSelection(const char *, const char *file) {
     for (Book *book : books) if (book->filename == file) return book;
     return nullptr;

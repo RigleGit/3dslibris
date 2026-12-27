@@ -148,6 +148,23 @@ void App::ReSortLibraryBooks()
   SetBrowserPageStart(index / page_size * page_size);
 }
 
+// The library page follows the selection. Covers of the new page are loaded by
+// the library's next draw and warmup, so callers that are about to open a book
+// do not pay for them.
+void App::SelectBookAndShowPage(Book *book)
+{
+  SetSelectedBook(book);
+  const int index = book ? GetBookIndex(book) : -1;
+  const int page_size = browser_view_utils::PageSize(
+      prefs ? prefs->browser_view_mode : BROWSER_VIEW_GALLERY);
+  if (!book)
+    SetBrowserPageStart(0);
+  else if (index >= 0 && page_size > 0)
+    SetBrowserPageStart(index / page_size * page_size);
+  ResetBrowserMarquee();
+  MarkBrowserDirty();
+}
+
 void App::StartupInitUiAndBrowser()
 {
   PrefsInit();

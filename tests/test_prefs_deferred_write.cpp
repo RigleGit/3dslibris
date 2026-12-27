@@ -120,6 +120,8 @@ struct App {
   Book *GetCurrentBook() const { return current; }
   void SetCurrentBook(Book *book) { current=book; }
   void SetSelectedBook(Book *book) { selected=book; }
+  Book *shown=nullptr; // Selected together with its library page.
+  void SelectBookAndShowPage(Book *book) { selected=shown=book; }
   Book *RestoreSavedBookSelection(const char *folder, const char *file) {
     requested_folder=folder; requested_file=file; return restore_result;
   }
@@ -238,6 +240,7 @@ static void TestReadContracts() {
   WriteXml("<dslibris><book file=\"A &amp; B.epub\" folder=\"books/nested\" page=\"6\" current=\"1\"><bookmark page=\"3\"/></book></dslibris>");
   App app; app.ts.reset(new Text()); Book book; app.restore_result=&book; Prefs prefs(&app);
   assert(prefs.Read() == 0 && prefs.ApplyPendingCurrentBookRestore());
+  assert(app.shown == &book && "a restored book must be shown on its library page");
   assert(app.requested_file == "A & B.epub" && app.requested_folder == "books/nested");
   assert(book.position == 5 && book.bookmarks == std::list<u16>{2});
   assert(!prefs.ApplyPendingCurrentBookRestore() && book.bookmarks.size() == 1);

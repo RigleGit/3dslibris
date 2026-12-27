@@ -170,7 +170,9 @@ void LibraryController::ActivateLibrarySearchResult(size_t index) {
     } else if(!inside_folder_ || current_folder_path_!=folder)
       LoadFolderPath(folder,BasenamePath(folder));
     if(!opened) for(Book *book:app_.books) if(EntryPath(book)==result.path) {
-      app_.SetSelectedBook(book);
+      app_.SelectBookAndShowPage(book);
+      // The covers of the page left behind would otherwise stay in memory.
+      UnloadNonVisibleBrowserCoverCaches();
       if(result.directory) {EnterFolder(book);app_.ShowLibraryView();opened=true;}
       else {
         // The normal opening flow enters the reader from the browser mode.

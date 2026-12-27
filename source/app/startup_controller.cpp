@@ -34,7 +34,6 @@
 #include "shared/sd_space_query.h"
 #include "shared/sd_space_monitor.h"
 #include "ui/notice_queue.h"
-#include "library/browser_view_utils.h"
 #include "ui/text.h"
 #include "ui/ui_button_skin.h"
 #include "ui/scoped_text_state.h"
@@ -380,18 +379,10 @@ int StartupController::RunBootSequence()
   if (app_flow_utils::ShouldReopenBookOnStartup(app_.reopen,
                                                 current_book != nullptr))
   {
-    app_.SetSelectedBook(current_book);
+    app_.SelectBookAndShowPage(current_book);
     if (notice_queue::HasPending()) {
-      // A notice (SD card, release notes) comes first: the library shows it and the book
-      // reopens once it is closed (see MainLoopController). Show the page
-      // holding the selected book, so it is not treated as off-screen.
-      const int page_size = browser_view_utils::PageSize(
-          app_.prefs ? app_.prefs->browser_view_mode : BROWSER_VIEW_GALLERY);
-      const int index = app_.GetBookIndex(current_book);
-      app_.SetBrowserPageStart(index >= 0 && page_size > 0
-                                   ? (index / page_size) * page_size
-                                   : 0);
-      app_.LoadVisibleBrowserCoverCaches();
+      // A notice (SD card, release notes) comes first: the library shows it and
+      // the book reopens once it is closed (see MainLoopController).
       app_.ts->MarkAllScreensDirty();
       app_.SetBrowserDirty(true);
     } else {

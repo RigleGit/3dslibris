@@ -140,6 +140,7 @@ public:
   void SetMode(AppMode mode);
   Book *GetSelectedBook() const;
   void SetSelectedBook(Book *book);
+  void SelectBookAndShowPage(Book *book);
   Book *GetCurrentBook() const;
   void SetCurrentBook(Book *book);
   int BookCount() const;

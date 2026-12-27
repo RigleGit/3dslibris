@@ -34,6 +34,11 @@ struct App {
   void SetSelectedBook(Book *book) {selected=book;}
   Book *GetSelectedBook() const {return selected;}
   void SetBrowserPageStart(int value) {page=value;}
+  // One entry per page, so the page shows which entry it holds.
+  void SelectBookAndShowPage(Book *book) {
+    selected=book;
+    for(size_t i=0;i<books.size();i++) if(books[i]==book) page=(int)i;
+  }
   void SetMode(AppMode value) {mode=value;}
   AppMode GetMode() const {return mode;}
   void ShowLibraryView() {mode=AppMode::Browser;}
@@ -60,6 +65,7 @@ struct LibraryController {
   void RebuildRoot() {inside_folder_=false;current_folder_path_.clear();app_.books=roots;}
   void LoadFolderPath(const std::string &path,const std::string &) {inside_folder_=true;current_folder_path_=path;app_.books=children;}
   void EnterFolder(Book *folder) {LoadFolderPath(folder->path,"");}
+  void UnloadNonVisibleBrowserCoverCaches() {}
   void RestoreSearchOrigin();void ActivateLibrarySearchResult(size_t);void CloseLibrarySearch();
 };
 #include "search_navigation.inc"
@@ -80,6 +86,7 @@ int main() {
   app.open_ok=true;owner.ActivateLibrarySearchResult(0);
   assert(!owner.search_ && owner.inside_folder_ && app.selected==&child && app.mode==AppMode::Book);
   assert(app.current==&child);
+  assert(app.page==0 && "the library must show the page of the opened result");
   // Reflow formats return 0 and leave the app in Opening mode; that is a successful open.
   owner.search_.reset(new LibrarySearchSession);app.mode=AppMode::LibrarySearch;app.open_ok=false;app.open_async=true;
   candidates.entries={{child.path,"child.epub",false}};
@@ -93,6 +100,7 @@ int main() {
   assert(owner.search_->engine.Start(library_search::Field::Name,"root",Root,&candidates,false));
   owner.search_->engine.Pump();owner.ActivateLibrarySearchResult(0);
   assert(!owner.search_ && !owner.inside_folder_ && app.current==&root && app.mode==AppMode::Book);
+  assert(app.page==0);
   // Results below the first level: a book opens through its own folder, a folder by path.
   const std::string sub=folder+"/Sub";mkdir(sub.c_str(),0700);std::ofstream(sub+"/deep.epub")<<"deep";
   Book deep{sub+"/deep.epub",false};owner.children={&deep};
