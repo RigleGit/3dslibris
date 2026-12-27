@@ -62,7 +62,6 @@ static bool ShouldAbortMobiOpen(Book *book) {
 }
 
 using mobi_parser_core::MobiHeaderInfo;
-using mobi_toc_finalize::MobiHeadingHint;
 using mobi_toc_finalize::MobiTocFinalizeResult;
 using plain_text_perf_utils::LogPlainTextStreamPerf;
 using plain_text_perf_utils::PlainTextStreamPerf;
@@ -70,7 +69,6 @@ using plain_text_perf_utils::PlainTextStreamPerf;
 struct MobiParseState {
   plain_text_stream::State stream;
   std::string text_utf8;
-  std::vector<MobiHeadingHint> heading_hints;
   std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>
       structured_toc;
   std::vector<std::pair<u32, u32>> html_to_text_map;
@@ -1060,7 +1058,7 @@ ReflowPreparation::Result Preparation::StepToc() {
   mobi_toc_finalize::FinalizePreparedToc(
       s.book, s.deps.reporter, s.deferred.structured_toc,
       s.deferred.have_structured_toc, s.deferred.structured_from_filepos,
-      s.deferred.heading_hints, s.deferred.text_len_for_pos,
+      s.deferred.text_len_for_pos,
       s.deferred.html_to_text_map, s.deferred.text_cursor_per_page, callbacks,
       NULL, apply ? s.toc.Mapped() : static_cast<size_t>(-1), s.toc.Direct(),
       apply ? &s.fallback : NULL);

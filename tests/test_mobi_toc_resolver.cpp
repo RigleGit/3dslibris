@@ -312,7 +312,7 @@ void TestTruncatedPositionMapKeepsFallbackChapters() {
   const std::vector<std::pair<u32, u32>> map{{0u, 0u}, {1000u, 100u}};
   mobi_toc_finalize::MobiTocFinalizeResult result;
   mobi_toc_finalize::FinalizePreparedToc(&book, nullptr, toc, true, true,
-      std::vector<mobi_toc_finalize::MobiHeadingHint>(), 1000u, map, cursors,
+      1000u, map, cursors,
       FinalizeCallbacks(false), &result);
   const std::vector<ChapterEntry> &chapters = book.GetChapters();
   test::ExpectEq("unusable mapping retains fallback count", (int)chapters.size(), 2);
@@ -399,29 +399,6 @@ void TestHtmlPosToLinkPage() {
                                                    std::vector<u32>()), -1);
 }
 
-void TestHeadingHintFallbackGeneration() {
-  BookContext ctx;
-  Book book(ctx);
-
-  AddPageWithText(&book, std::vector<std::string>(1, "Prologue"));
-  AddPageWithText(&book, std::vector<std::string>(1, "Chapter One"));
-  AddPageWithText(&book, std::vector<std::string>(1, "Body"));
-  AddPageWithText(&book, std::vector<std::string>(1, "Chapter Two"));
-
-  std::vector<mobi_toc_finalize::MobiHeadingHint> hints;
-  hints.push_back({"Chapter One", 0});
-  hints.push_back({"Chapter Two", 1});
-
-  const size_t mapped =
-      mobi_toc_finalize::BuildChaptersFromHints(&book, hints,
-                                                FinalizeCallbacks(false));
-  test::ExpectEq("heading hint mapped count", (int)mapped, 2);
-  const std::vector<ChapterEntry> &chapters = book.GetChapters();
-  test::ExpectEq("heading hint chapter count", (int)chapters.size(), 2);
-  test::ExpectEq("first heading page", (int)chapters[0].page, 1);
-  test::ExpectEq("second heading page", (int)chapters[1].page, 3);
-}
-
 void TestTocConfidenceScoringStrongMixedAndLow() {
   BookContext ctx;
 
@@ -441,7 +418,7 @@ void TestTocConfidenceScoringStrongMixedAndLow() {
     std::vector<u32> cursors{0u, 250u, 500u, 750u};
     mobi_toc_finalize::FinalizePreparedToc(
         &strong_book, nullptr, structured, true, true,
-        std::vector<mobi_toc_finalize::MobiHeadingHint>(), 1000u,
+        1000u,
         htm, cursors,
         FinalizeCallbacks(false), nullptr);
 
@@ -466,7 +443,7 @@ void TestTocConfidenceScoringStrongMixedAndLow() {
     std::vector<u32> cursors{0u, 200u, 400u, 600u, 800u};
     mobi_toc_finalize::FinalizePreparedToc(
         &mixed_book, nullptr, structured, true, true,
-        std::vector<mobi_toc_finalize::MobiHeadingHint>(), 1000u,
+        1000u,
         htm, cursors,
         FinalizeCallbacks(false), nullptr);
 
@@ -485,7 +462,7 @@ void TestTocConfidenceScoringStrongMixedAndLow() {
     mobi_toc_finalize::FinalizePreparedToc(
         &low_book, nullptr,
         std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>(), false,
-        false, std::vector<mobi_toc_finalize::MobiHeadingHint>(), 1000u,
+        false, 1000u,
         std::vector<std::pair<u32, u32>>(), std::vector<u32>(),
         FinalizeCallbacks(true), nullptr);
 
@@ -568,7 +545,6 @@ int main() {
   TestTruncatedPositionMapKeepsFallbackChapters();
   TestHtmlPosToPageMapping();
   TestHtmlPosToLinkPage();
-  TestHeadingHintFallbackGeneration();
   TestTocConfidenceScoringStrongMixedAndLow();
   return 0;
 }

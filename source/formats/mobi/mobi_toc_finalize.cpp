@@ -5,7 +5,6 @@
 #include "formats/mobi/mobi_toc_finalize.h"
 
 #include "book/book.h"
-#include "formats/common/page_text_extract_utils.h"
 #include "formats/mobi/mobi_toc_finalize_policy.h"
 #include "formats/mobi/mobi_toc_apply.h"
 #include "shared/debug_log.h"
@@ -15,60 +14,12 @@
 
 namespace mobi_toc_finalize {
 
-size_t BuildChaptersFromHints(Book *book,
-                              const std::vector<MobiHeadingHint> &hints,
-                              const FinalizeCallbacks &callbacks) {
-  if (!book || hints.empty() || book->GetPageCount() == 0 ||
-      !callbacks.normalize_heading_needle || !callbacks.page_has_heading_needle ||
-      !callbacks.add_chapter_at_page_if_unique)
-    return 0;
-
-  std::vector<std::vector<std::string>> page_lines;
-  page_lines.resize(book->GetPageCount());
-  for (u16 p = 0; p < book->GetPageCount(); p++)
-    page_lines[p] =
-        page_text_extract_utils::ExtractTextLinesFromPage(book->GetPage(p));
-
-  size_t mapped = 0;
-  u16 scan_start = 0;
-  const u16 page_count = book->GetPageCount();
-  for (size_t i = 0; i < hints.size(); i++) {
-    std::string needle = callbacks.normalize_heading_needle(hints[i].title);
-    if (needle.size() < 3)
-      continue;
-
-    int best = -1;
-    for (u16 p = scan_start; p < page_count; p++) {
-      if (callbacks.page_has_heading_needle(page_lines[p], needle)) {
-        best = (int)p;
-        break;
-      }
-    }
-    if (best < 0 && scan_start > 0) {
-      for (u16 p = 0; p < scan_start; p++) {
-        if (callbacks.page_has_heading_needle(page_lines[p], needle)) {
-          best = (int)p;
-          break;
-        }
-      }
-    }
-    if (best < 0)
-      continue;
-
-    callbacks.add_chapter_at_page_if_unique(book, (u16)best, hints[i].title,
-                                            hints[i].level);
-    mapped++;
-    scan_start = (u16)best;
-  }
-  return mapped;
-}
-
 void FinalizePreparedToc(
     Book *book, IStatusReporter *reporter,
     const std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>
         &structured_toc,
     bool have_structured_toc, bool structured_from_filepos,
-    const std::vector<MobiHeadingHint> &heading_hints, u32 text_len_for_pos,
+    u32 text_len_for_pos,
     const std::vector<std::pair<u32, u32>> &html_to_text_map,
     const std::vector<u32> &text_cursor_per_page,
     const FinalizeCallbacks &callbacks, MobiTocFinalizeResult *out,
@@ -149,33 +100,7 @@ void FinalizePreparedToc(
     DBG_LOG(reporter, "MOBI: toc-step structured-skip reason=unusable-map");
   }
 
-  size_t mapped_hints = 0;
-  if (!structured_used && !heading_hints.empty()) {
-    const std::vector<ChapterEntry> fallback = book->GetChapters();
-    book->ClearChapters();
-    mapped_hints = BuildChaptersFromHints(book, heading_hints, callbacks);
-    if (mapped_hints < 2) {
-      book->ClearChapters();
-      for (size_t i = 0; i < fallback.size(); i++) {
-        book->AddChapter(fallback[i].page, fallback[i].title,
-                         fallback[i].level);
-      }
-    } else {
-      mapped_chapters = mapped_hints;
-    }
-  }
-
-  if (!structured_used && mapped_hints >= 2) {
-    u16 mapped = (mapped_hints > 65535) ? 65535 : (u16)mapped_hints;
-    u16 unresolved = 0;
-    if (heading_hints.size() > mapped_hints) {
-      size_t miss = heading_hints.size() - mapped_hints;
-      unresolved = (miss > 65535) ? 65535 : (u16)miss;
-    }
-    TocQuality quality =
-        (unresolved == 0) ? TOC_QUALITY_STRONG : TOC_QUALITY_MIXED;
-    book->SetTocConfidence(quality, mapped, 0, unresolved);
-  } else if (!structured_used) {
+  if (!structured_used) {
     if (callbacks.prune_front_matter_toc_cluster)
       callbacks.prune_front_matter_toc_cluster(book, reporter);
 

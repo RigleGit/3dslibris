@@ -20,11 +20,6 @@ class IStatusReporter;
 
 namespace mobi_toc_finalize {
 
-struct MobiHeadingHint {
-  std::string title;
-  u8 level;
-};
-
 struct MobiChapterQualityStats {
   size_t chapters;
   size_t unique_pages;
@@ -54,16 +49,12 @@ struct FinalizeCallbacks {
                                          MobiChapterQualityStats *stats_out);
 };
 
-size_t BuildChaptersFromHints(Book *book,
-                              const std::vector<MobiHeadingHint> &hints,
-                              const FinalizeCallbacks &callbacks);
-
 void FinalizePreparedToc(
     Book *book, IStatusReporter *reporter,
     const std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry>
         &structured_toc,
     bool have_structured_toc, bool structured_from_filepos,
-    const std::vector<MobiHeadingHint> &heading_hints, u32 text_len_for_pos,
+    u32 text_len_for_pos,
     const std::vector<std::pair<u32, u32>> &html_to_text_map,
     const std::vector<u32> &text_cursor_per_page,
     const FinalizeCallbacks &callbacks, MobiTocFinalizeResult *out,
