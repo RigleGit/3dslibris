@@ -63,6 +63,17 @@ inline bool EqualsAsciiNoCase(const char *a, const char *b) {
   return *a == '\0' && *b == '\0';
 }
 
+// Value of one hexadecimal digit, or -1.
+inline int HexDigitValue(char c) {
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+  return -1;
+}
+
 // XML element or attribute name against `needle`, ignoring ASCII case, with or
 // without the namespace prefix of `name`.
 inline bool XmlNameMatches(const char *name, const char *needle) {

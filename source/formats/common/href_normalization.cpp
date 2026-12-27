@@ -10,20 +10,6 @@
 #include "shared/string_utils.h"
 
 namespace href_normalization {
-namespace {
-
-int HexDigit(char c) {
-  if (c >= '0' && c <= '9')
-    return c - '0';
-  if (c >= 'a' && c <= 'f')
-    return 10 + c - 'a';
-  if (c >= 'A' && c <= 'F')
-    return 10 + c - 'A';
-  return -1;
-}
-
-} // namespace
-
 std::string BasenamePathLocal(const std::string &path) {
   size_t slash = path.find_last_of('/');
   if (slash == std::string::npos)
@@ -91,8 +77,8 @@ std::string UrlDecodeComponent(const std::string &input) {
   out.reserve(input.size());
   for (size_t i = 0; i < input.size(); i++) {
     if (input[i] == '%' && i + 2 < input.size()) {
-      const int hi = HexDigit(input[i + 1]);
-      const int lo = HexDigit(input[i + 2]);
+      const int hi = HexDigitValue(input[i + 1]);
+      const int lo = HexDigitValue(input[i + 2]);
       if (hi >= 0 && lo >= 0) {
         out.push_back((char)((hi << 4) | lo));
         i += 2;

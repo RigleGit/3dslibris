@@ -9,6 +9,7 @@
     ShouldRenderHrRule is called from the hr start/end handlers.
 */
 
+#include "shared/string_utils.h"
 #include "book/book_xml_screen_advance.h"
 #include "book/book_xml_parser_support.h"
 #include "book/book_xml_heading_handler.h"
@@ -30,20 +31,6 @@
 #include <string>
 
 namespace {
-
-static std::string ToLowerLocal(const std::string &s) {
-  std::string out = s;
-  for (size_t i = 0; i < out.size(); i++)
-    out[i] = (char)tolower((unsigned char)out[i]);
-  return out;
-}
-
-static bool ContainsAsciiNoCase(const std::string &haystack,
-                                const char *needle) {
-  if (!needle || !needle[0])
-    return false;
-  return ToLowerLocal(haystack).find(ToLowerLocal(needle)) != std::string::npos;
-}
 
 static int ResolveHeadingFontSizePx(parsedata_t *p, Text *ts, int heading_level,
                                     const std::string &style_attr,
@@ -113,14 +100,14 @@ void RestoreHeadingFontSize(parsedata_t *p, Text *ts) {
 
 bool ShouldRenderHrRule(const std::string &style_attr,
                         const std::string &class_attr) {
-  if (ContainsAsciiNoCase(class_attr, "transition"))
+  if (ContainsNoCase(class_attr, "transition"))
     return false;
-  if (ContainsAsciiNoCase(style_attr, "border:none") ||
-      ContainsAsciiNoCase(style_attr, "border: none") ||
-      ContainsAsciiNoCase(style_attr, "border-top:none") ||
-      ContainsAsciiNoCase(style_attr, "border-top: none") ||
-      ContainsAsciiNoCase(style_attr, "border-bottom:none") ||
-      ContainsAsciiNoCase(style_attr, "border-bottom: none")) {
+  if (ContainsNoCase(style_attr, "border:none") ||
+      ContainsNoCase(style_attr, "border: none") ||
+      ContainsNoCase(style_attr, "border-top:none") ||
+      ContainsNoCase(style_attr, "border-top: none") ||
+      ContainsNoCase(style_attr, "border-bottom:none") ||
+      ContainsNoCase(style_attr, "border-bottom: none")) {
     return false;
   }
   return true;

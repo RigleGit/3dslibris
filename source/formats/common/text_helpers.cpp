@@ -1,3 +1,4 @@
+#include "shared/string_utils.h"
 #include "formats/common/text_helpers.h"
 
 #include "formats/common/rtf_control_word_utils.h"
@@ -83,16 +84,6 @@ void NormalizeNewlines(std::string *s) {
   s->resize(write);
 }
 
-static int HexDigit(char c) {
-  if (c >= '0' && c <= '9')
-    return c - '0';
-  if (c >= 'a' && c <= 'f')
-    return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F')
-    return c - 'A' + 10;
-  return -1;
-}
-
 std::string DecodeRtfToUtf8(const std::string &rtf) {
   std::string out;
   out.reserve(rtf.size());
@@ -155,8 +146,8 @@ std::string DecodeRtfToUtf8(const std::string &rtf) {
     }
     if (n == '\'') {
       if (i + 3 < rtf.size()) {
-        int h1 = HexDigit(rtf[i + 2]);
-        int h2 = HexDigit(rtf[i + 3]);
+        int h1 = HexDigitValue(rtf[i + 2]);
+        int h2 = HexDigitValue(rtf[i + 3]);
         if (fallback_left > 0) {
           fallback_left--;
         } else if (h1 >= 0 && h2 >= 0 && !skip) {
