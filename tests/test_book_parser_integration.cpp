@@ -3,6 +3,7 @@
 #include "reader/footnote_utils.h"
 #include "formats/common/reflow_preparation.h"
 #include "formats/common/reflow_block_cache.h"
+#include "formats/common/xml_book_parser.h"
 #include "formats/fb2/fb2_page_cache.h"
 #include "formats/fb2/fb2_parser.h"
 #include "book/book.h"
@@ -27,6 +28,7 @@
 #include "formats/mobi/mobi_parser.h"
 #include "formats/common/page_cache_utils.h"
 #include "formats/epub/epub_page_cache.h"
+#include "legacy_page_cache_writers.h"
 #include "formats/epub/epub_toc_title_match_utils.h"
 #include <unistd.h>
 #include "minizip/unzip.h"
@@ -39,7 +41,6 @@
 #include "shared/text_token_utils.h"
 #include "ui/text.h"
 #include "test_assert.h"
-#include "formats/epub/epub_parser.h"
 
 #include <algorithm>
 #include <cassert>
@@ -1028,8 +1029,6 @@ void TestRepeatedImageWidthsRemainPerOccurrence() {
       book.format = FORMAT_EPUB;
       test::ExpectEq("open repeated image widths EPUB", book_parser::Open(&book), 0);
       test::ExpectEq("three image occurrences fit on one page", book.GetPageCount(), 1);
-      test::ExpectFalse("opening leaves no image width cache save pending",
-                        book.HasPendingEpubPageCacheSave());
       test::ExpectTrue("opening saved the image width pages",
                        !CacheFiles(cache).empty());
       Page *page = book.GetPage(0);
@@ -1050,8 +1049,6 @@ void TestRepeatedImageWidthsRemainPerOccurrence() {
         ++occurrence;
       }
       test::ExpectEq("all repeated image occurrences render", occurrence, 3);
-      while (book.HasPendingEpubPageCacheSave())
-        book.PumpPendingEpubPageCacheSave();
       book.Close();
     }
   }
@@ -1129,8 +1126,6 @@ void TestImageResourcesAcrossBookFormats() {
     test::ExpectTrue("1024px detail never replaced by page thumbnail", found_detail);
     test::ExpectEq("resource reading preserves page count",book.GetPageCount(),pages);
     test::ExpectEq("resource reading preserves position",book.GetPosition(),position);
-    while (book.HasPendingEpubPageCacheSave())
-      book.PumpPendingEpubPageCacheSave();
     book.Close();
     test::ExpectEq("book close releases image resources",book.GetInlineImageCount(),0);
     // Exercise warm EPUB/MOBI cache reconstruction as well as a cold parse.
@@ -1226,8 +1221,6 @@ void TestImagePagesDoNotCoverText() {
           if (std::string(name).find(".fb2") != std::string::npos)
             test::ExpectGt("overlap check renders full-page FB2 images", images, 0);
           test::ExpectGt("overlap check renders prose", glyphs, 100);
-          while (book.HasPendingEpubPageCacheSave())
-            book.PumpPendingEpubPageCacheSave();
           book.Close();
         }
       }
@@ -1266,6 +1259,7 @@ void TestDisableEbookImages() {
       const bool off=(pass%2)!=0;
       printf("Image toggle: %s mode=%s pass=%d\n",name,off?"disabled":"enabled",pass);
       if(epub) book.format=FORMAT_EPUB;
+      const size_t files=CacheFiles(cache).size();
       test::ExpectEq("open image toggle book",book_parser::Open(&book),0);
       test::ExpectTrue("surrounding text survives image toggle",
           BookText(&book).find("Continuity")!=std::string::npos);
@@ -1288,12 +1282,11 @@ void TestDisableEbookImages() {
         if(pass==0) enabled_pages=book.GetPageCount();
         else test::ExpectEq("re-enabling restores original layout",book.GetPageCount(),enabled_pages);
       }
+      // A rewrite would leave the previous generation beside the cache.
       if(pass>=2 && (epub||mobi))
-        test::ExpectFalse("both image modes reuse their own warm cache",
-            book.HasPendingEpubPageCacheSave()||book.HasPendingMobiPageCacheSave());
+        test::ExpectEq("both image modes reuse their own warm cache",
+            CacheFiles(cache).size(),files);
       disabled=!disabled;
-      while (book.HasPendingEpubPageCacheSave())
-        book.PumpPendingEpubPageCacheSave();
       book.Close();
     }
   }
@@ -2774,9 +2767,6 @@ void TestZippedFb2MatchesPlain() {
     test::ExpectStrEq("zipped FB2 chapter", book.GetChapters()[0].title.c_str(),
                       "Chapter 1");
     book.Close();
-    test::ExpectEq("zipped FB2 synchronous parse", book_parser::Parse(&book, true), 0);
-    test::ExpectTrue("zipped FB2 sync text equals plain", BookText(&book) == plain);
-    book.Close();
   }
 
   // Inline images and the cover come from the zipped document too.
@@ -2802,8 +2792,6 @@ void TestZippedFb2MatchesPlain() {
     book.SetFileName(name);
     test::ExpectTrue(name, book_parser::Open(&book) != 0);
     book.Close();
-    test::ExpectTrue(name, book_parser::Parse(&book, true) != 0);
-    book.Close();
   }
 }
 
@@ -2828,7 +2816,7 @@ void TestXmlAllocationFailureAndRecovery() {
     test::ExpectTrue("XML failure creates no chapters", book.GetChapters().empty());
     book.Close();
   }
-  test::ExpectEq("XML retry succeeds", book_parser::Parse(&book, true), 0);
+  test::ExpectEq("XML retry succeeds", book_parser::Open(&book), 0);
   test::ExpectStrContains("FB2 recovery preserves text", BookText(&book).c_str(),
                          "tiny FB2 fixture");
   test::ExpectEq("FB2 recovery retains its chapter", (int)book.GetChapters().size(), 1);
@@ -3474,11 +3462,17 @@ ImageRenderSnapshot RenderImagePages(Book *book, Text *text) {
 
 bool LoadImagePageCache(Book *book, const std::string &path) {
   const BookParseDeps deps = BuildBookParseDeps(book);
-  return epub_page_cache::TryLoad(book, path.c_str(), deps.layout.pixel_size,
-      deps.layout.linespacing, deps.paragraph_spacing, deps.paragraph_indent,
-      deps.orientation, deps.layout.margin_left, deps.layout.margin_right,
-      deps.layout.margin_top, deps.layout.margin_bottom,
-      deps.regular_font_path.c_str());
+  const auto &l = deps.layout;
+  const auto params = page_cache_utils::BuildLayoutParams(
+      path.c_str(), l.pixel_size, l.linespacing, deps.paragraph_spacing,
+      deps.paragraph_indent, deps.orientation, l.margin_left, l.margin_right,
+      l.margin_top, l.margin_bottom, l.regular_font_path.c_str());
+  epub_page_cache::LoadSession session;
+  auto result = session.Begin(
+      book, epub_page_cache::CachePath(book, path.c_str(), params));
+  while (result == epub_page_cache::LoadSession::Pending)
+    result = session.Step();
+  return result == epub_page_cache::LoadSession::Complete;
 }
 
 void TestRepeatedInlineImageWidthsAndCachedDraw() {
@@ -3531,8 +3525,6 @@ void TestRepeatedInlineImageWidthsAndCachedDraw() {
       test::ExpectStrEq("TOC labels preserved", shared.GetChapters()[i].title.c_str(), chapters[i].title.c_str());
     }
     const PageData cold_pages = CapturePageData(&shared);
-    while (shared.HasPendingEpubPageCacheSave())
-      shared.PumpPendingEpubPageCacheSave();
     shared.Close();
     const std::vector<std::string> caches = CacheFiles(cache_dir);
     test::ExpectEq("explicit preparation saves one real image page cache", (int)caches.size(), 1);
@@ -3549,8 +3541,9 @@ void TestRepeatedInlineImageWidthsAndCachedDraw() {
     obsolete[4] = 17; obsolete[5] = 0; // Previous pagination could inherit another occurrence's width.
     WriteFileBytes(caches[0], obsolete);
     test::ExpectFalse("reject old EPUB pagination after width correction", LoadImagePageCache(&warm, path));
-    test::ExpectTrue("obsolete image pagination cache is evicted", CacheFiles(cache_dir).empty());
     test::ExpectEq("reopen reparses obsolete pagination", book_parser::Open(&warm), 0);
+    test::ExpectTrue("obsolete image pagination cache is replaced",
+                     ReadFileBytes(caches[0])[4] != 17);
     test::ExpectTrue("reparse recreates corrected tokens", CapturePageData(&warm) == cold_pages);
     warm.Close(); separate.Close();
     for (const std::string &cache : CacheFiles(cache_dir))
@@ -3966,7 +3959,6 @@ void TestMobiParseCloseCachedReopenAndRecovery() {
       ExpectMobiContent(&book);
       pages = CapturePageData(&book);
       chapters = book.GetChapters();
-      test::ExpectFalse("cold MOBI leaves no deferred save", book.HasPendingMobiPageCacheSave());
       test::ExpectEq("MOBI cache ready before reading", (int)CacheFiles(cache_dir).size(), 1);
       book.Close();
       test::ExpectEq("MOBI close releases pages", book.GetPageCount(), 0);
@@ -3989,12 +3981,11 @@ void TestMobiParseCloseCachedReopenAndRecovery() {
     test::ExpectTrue("cache preserves every page codepoint", CapturePageData(&reopened) == pages);
     for (size_t i = 0; i < chapters.size(); ++i)
       test::ExpectEq("cache preserves chapter targets", reopened.GetChapters()[i].page, chapters[i].page);
-    test::ExpectFalse("cache hit does not schedule reparsed content", reopened.HasPendingMobiPageCacheSave());
     reopened.Close();
     test::ExpectEq("remove cache for negative control", remove(caches[0].c_str()), 0);
     test::ExpectTrue("same invalid source fails without the cache", book_parser::Open(&reopened) != 0);
     test::ExpectEq("rejected source creates no pages", reopened.GetPageCount(), 0);
-    test::ExpectFalse("failed source cannot schedule a cache", reopened.HasPendingMobiPageCacheSave());
+    test::ExpectTrue("failed source writes no cache", CacheFiles(cache_dir).empty());
     reopened.Close();
     WriteFileBytes(path, source);
     test::ExpectEq("restore fixture timestamp", utime(path.c_str(), &times), 0);
@@ -4008,20 +3999,21 @@ void TestMobiParseCloseCachedReopenAndRecovery() {
     test::ExpectEq("partial cache falls back to the real MOBI parser", book_parser::Open(&reopened), 0);
     ExpectMobiContent(&reopened);
     test::ExpectTrue("fallback discards partially loaded pages", CapturePageData(&reopened) == pages);
-    test::ExpectFalse("replacement finishes before reading", reopened.HasPendingMobiPageCacheSave());
+    test::ExpectTrue("partial cache is replaced before reading",
+                     ReadFileBytes(restored_caches[0]) == saved_cache);
     reopened.Close();
-    test::ExpectTrue("Close replaces the partial cache", ReadFileBytes(restored_caches[0]) == saved_cache);
+    test::ExpectTrue("Close keeps the replaced cache", ReadFileBytes(restored_caches[0]) == saved_cache);
     text.pixelsize += 4;
     test::ExpectEq("MOBI opens with a different layout", book_parser::Open(&reopened), 0);
     ExpectMobiContent(&reopened);
-    test::ExpectFalse("different layout saves before reading", reopened.HasPendingMobiPageCacheSave());
+    test::ExpectGt("different layout saves before reading",
+                   (int)CacheFiles(cache_dir).size(), (int)restored_caches.size());
     test::ExpectGt("larger font actually repaginates", reopened.GetPageCount(), (int)pages.size());
     reopened.Close();
     for (const std::string &cache : CacheFiles(cache_dir))
       test::ExpectEq("remove isolated MOBI cache", remove(cache.c_str()), 0);
     reopened.SetFileName((std::string("truncated-") + name).c_str());
     test::ExpectTrue("truncated MOBI is rejected through dispatch", book_parser::Open(&reopened) != 0);
-    test::ExpectFalse("truncated MOBI cannot schedule cache save", reopened.HasPendingMobiPageCacheSave());
     reopened.Close();
     test::ExpectTrue("failed MOBI close leaves no cache", CacheFiles(cache_dir).empty());
     printf("PASS: real MOBI %s, %lu pages, 4000 ordered words, four chapters, cache and recovery\n",
@@ -4037,7 +4029,6 @@ void ExpectClosedReadingState(Book *book) {
   test::ExpectEqU("Close releases links after interruption", book->GetInlineLinkHrefCount(), 0);
   test::ExpectEqU("Close releases anchors after interruption", book->GetChapterAnchorCount(), 0);
   test::ExpectTrue("Close releases document navigation", book->GetChapterDocStartPages().empty());
-  test::ExpectFalse("Close clears pending EPUB cache", book->HasPendingEpubPageCacheSave());
 }
 
 void ExpectCompleteRecoveryEpub(Book *book, bool expect_middle = true) {
@@ -4066,33 +4057,17 @@ struct SpineCancellation : IStatusReporter {
   int mode = 0;
   bool enabled = true;
   bool requested = false;
-  bool first_completed = false;
+  mutable bool aborted_on_pages = false;
   void PrintStatus(const char *) override {}
   void PrintStatus(std::string) override {}
   bool ShouldAbortWork() const override {
-    return enabled && (requested || (mode == 2 && book && book->GetPageCount() > 0));
-  }
-  static void OnProgress(unsigned done, unsigned total, void *user_data) {
-    SpineCancellation *self = static_cast<SpineCancellation *>(user_data);
-    if (!self->enabled || done != 1)
-      return;
-    test::ExpectEq("cancellation fixture contains three spine documents", total, 3);
-    self->first_completed = true;
-    if (self->mode == 0)
-      self->book->RequestAbortOpen();
-    else if (self->mode == 1)
-      self->requested = true;
+    if (!enabled)
+      return false;
+    if (mode == 2 && book && book->GetPageCount() > 0)
+      return aborted_on_pages = true;
+    return requested;
   }
 };
-
-// The direct EPUB route, which the app no longer takes: it leaves partial pages
-// after a cancellation, reports spine progress and saves its cache later.
-u8 OpenDirectEpub(Book *book) {
-  book->PrepareForOpen();
-  book->CaptureEbookImageSetting();
-  return epub_parser::Open(book, std::string(book->GetFolderName()) + "/" +
-                                     book->GetFileName());
-}
 
 void TestEpubInterruptedSpineAndRecovery() {
   const char *folder = getenv("TEST_EPUB_RECOVERY_DIR");
@@ -4106,28 +4081,46 @@ void TestEpubInterruptedSpineAndRecovery() {
     BookContext ctx;
     ctx.text = &text;
     ctx.status_reporter = &cancellation;
-    ctx.on_spine_progress = SpineCancellation::OnProgress;
-    ctx.on_spine_progress_user_data = &cancellation;
     Book book(ctx);
     cancellation.book = &book;
     book.SetFolderName(folder);
     book.SetFileName("valid.epub");
     book.format = FORMAT_EPUB;
-    test::ExpectEq("interrupted EPUB returns cancellation", OpenDirectEpub(&book), BOOK_ERR_CANCELLED);
-    test::ExpectGt("cancellation occurs after actual content was parsed", book.GetPageCount(), 0);
-    const std::string partial = BookText(&book);
-    test::ExpectStrContains("cancelled book reached the first document", partial.c_str(), "FIRST-START");
-    test::ExpectTrue("cancelled book never reaches the next document", partial.find("MIDDLE-SPINE") == std::string::npos);
-    test::ExpectTrue("cancelled book never reaches the last document", partial.find("FINAL-SPINE") == std::string::npos);
-    test::ExpectTrue("cancellation happens at the intended boundary", cancellation.first_completed == (mode != 2));
-    if (mode == 2)
-      test::ExpectTrue("XML streaming aborts before the first document finishes", partial.find("FIRST-END") == std::string::npos);
-    else
-      test::ExpectStrContains("progress cancellation follows completed document", partial.c_str(), "FIRST-END");
-    test::ExpectFalse("partial EPUB cannot schedule a cache save", book.HasPendingEpubPageCacheSave());
-    book.Close();
+    ReflowPreparation prep;
+    test::ExpectTrue("interrupted EPUB preparation begins",
+                     prep.Begin(&book, std::string(folder) + "/valid.epub"));
+    ReflowPreparation::Result result = ReflowPreparation::Pending;
+    bool first_completed = false;
+    std::string partial;
+    while (result == ReflowPreparation::Pending) {
+      // The first document is parsed once its pages start being saved.
+      if (!first_completed &&
+          std::string(prep.Label()).find("saving") != std::string::npos) {
+        first_completed = true;
+        partial = BookText(&book);
+        if (mode == 0)
+          book.RequestAbortOpen();
+        else if (mode == 1)
+          cancellation.requested = true;
+      }
+      result = prep.Step();
+    }
+    test::ExpectTrue("interrupted EPUB returns cancellation",
+                     result == ReflowPreparation::Cancelled);
+    test::ExpectTrue("cancellation happens at the intended boundary",
+                     first_completed == (mode != 2));
+    if (mode == 2) {
+      test::ExpectTrue("XML streaming aborts after actual content was parsed",
+                       cancellation.aborted_on_pages);
+    } else {
+      test::ExpectStrContains("cancelled book reached the first document", partial.c_str(), "FIRST-START");
+      test::ExpectStrContains("cancellation follows the completed document", partial.c_str(), "FIRST-END");
+      test::ExpectTrue("cancelled book never reaches the next document", partial.find("MIDDLE-SPINE") == std::string::npos);
+      test::ExpectTrue("cancelled book never reaches the last document", partial.find("FINAL-SPINE") == std::string::npos);
+    }
     ExpectClosedReadingState(&book);
-    test::ExpectTrue("cancelled EPUB Close writes no partial cache", CacheFiles(cache_dir).empty());
+    book.Close();
+    test::ExpectTrue("cancelled EPUB writes no partial cache", CacheFiles(cache_dir).empty());
 
     cancellation.enabled = false;
     // Reuse the Book through a different parser before returning to this EPUB.
@@ -4142,11 +4135,8 @@ void TestEpubInterruptedSpineAndRecovery() {
     book.SetFolderName(folder);
     book.SetFileName("valid.epub");
     book.format = FORMAT_EPUB;
-    test::ExpectEq("same EPUB opens completely after cancellation", OpenDirectEpub(&book), 0);
+    test::ExpectEq("same EPUB opens completely after cancellation", book_parser::Open(&book), 0);
     ExpectCompleteRecoveryEpub(&book);
-    test::ExpectTrue("complete recovery can schedule a cache", book.HasPendingEpubPageCacheSave());
-    while (book.HasPendingEpubPageCacheSave())
-      book.PumpPendingEpubPageCacheSave();
     book.Close();
     ExpectClosedReadingState(&book);
     const std::vector<std::string> caches = CacheFiles(cache_dir);
@@ -4177,7 +4167,6 @@ void TestEpubXmlRecoveryAndZipFailure() {
     if (std::string(variant) == "badcrc") {
       test::ExpectEq("ZIP checksum failure rejects the opening", result, (u8)1);
       test::ExpectEq("CRC failure leaves no partial pages", book.GetPageCount(), 0);
-      test::ExpectFalse("CRC failure cannot schedule a cache", book.HasPendingEpubPageCacheSave());
       book.Close();
       ExpectClosedReadingState(&book);
       test::ExpectTrue("CRC failure writes no partial cache", CacheFiles(cache_dir).empty());
@@ -4190,11 +4179,8 @@ void TestEpubXmlRecoveryAndZipFailure() {
     const text_search::Match before = ExpectSearch(&book, "FIRST-START link label");
     ExpectSearch(&book, "FINAL-SPINE");
     ExpectSearch(&book, "FIRST-END MIDDLE-SPINE", false); // Separate XHTML documents are barriers.
-    while (book.HasPendingEpubPageCacheSave())
-      book.PumpPendingEpubPageCacheSave();
     book.Close();
     test::ExpectEq("reopen EPUB through actual page cache", book_parser::Open(&book), 0);
-    test::ExpectFalse("cached EPUB does not schedule another save", book.HasPendingEpubPageCacheSave());
     const text_search::Match after = ExpectSearch(&book, "FIRST-START link label");
     test::ExpectTrue("cached EPUB retains search coordinates", before.start == after.start && before.end == after.end);
     ExpectSearch(&book, "FINAL-SPINE");
@@ -4239,7 +4225,6 @@ void TestEpubDispatchUsesPreparation() {
   reporter.enabled = false;
   test::ExpectEq("EPUB opens through the preparation", book_parser::Open(&book), 0);
   ExpectCompleteRecoveryEpub(&book);
-  test::ExpectFalse("the preparation leaves no save pending", book.HasPendingEpubPageCacheSave());
   test::ExpectEq("the preparation saved the cache", (int)CacheFiles(cache_dir).size(), 1);
   book.Close();
   for (const std::string &cache : CacheFiles(cache_dir))
@@ -4247,7 +4232,7 @@ void TestEpubDispatchUsesPreparation() {
   epub_page_cache::SetCacheDirForTest(nullptr);
 }
 
-void TestWarmEpubTocRepairIsDeferred() {
+void TestWarmEpubTocRepair() {
   const char *folder = getenv("TEST_EPUB_RECOVERY_DIR");
   test::ExpectTrue("TOC repair fixture folder supplied", folder != nullptr);
   const std::string cache_dir = std::string(folder) + "/cache-toc-repair";
@@ -4257,28 +4242,24 @@ void TestWarmEpubTocRepairIsDeferred() {
   BookContext ctx; ctx.text = &text;
   Book book(ctx);
   book.SetFolderName(folder); book.SetFileName("valid.epub"); book.format = FORMAT_EPUB;
-  test::ExpectEq("open real TOC fixture", OpenDirectEpub(&book), 0);
+  test::ExpectEq("open real TOC fixture", book_parser::Open(&book), 0);
   test::ExpectGt("source fixture has chapters", (int)book.GetChapters().size(), 0);
+  std::vector<std::string> caches = CacheFiles(cache_dir);
+  test::ExpectEq("one cache prepared", (int)caches.size(), 1);
+  // Publish the same pages again without the chapter table.
   book.ClearChapters();
-  while (book.HasPendingEpubPageCacheSave())
-    book.PumpPendingEpubPageCacheSave();
+  reflow_block_cache::Writer writer;
+  test::ExpectTrue("begin chapterless cache", writer.Begin(&book, caches[0]) &&
+                   writer.AppendDocument(0, book.GetPageCount()));
+  while (writer.Step() == reflow_block_cache::Pending) {}
+  test::ExpectTrue("finish chapterless cache", writer.Finish());
+  while (writer.Step() == reflow_block_cache::Pending) {}
+  test::ExpectTrue("chapterless cache published",
+                   writer.GetResult() == reflow_block_cache::Complete);
+  writer.Abort();
   book.Close();
-  const std::vector<std::string> caches = CacheFiles(cache_dir);
-  test::ExpectEq("one chapterless cache prepared", (int)caches.size(), 1);
-  test::ExpectEq("open cached pages and repair TOC", OpenDirectEpub(&book), 0);
+  test::ExpectEq("open cached pages and repair TOC", book_parser::Open(&book), 0);
   test::ExpectGt("TOC is repaired before reading", (int)book.GetChapters().size(), 0);
-  test::ExpectTrue("TOC cache rewrite remains pending until after opening",
-                   book.HasPendingEpubPageCacheSave());
-  const std::string bytes = ReadFileBytes(caches[0]);
-  test::ExpectGt("saved header is complete", (int)bytes.size(), 16);
-  uint32_t chapter_count = 99;
-  memcpy(&chapter_count, bytes.data() + 12, sizeof(chapter_count));
-  test::ExpectEqU("opening did not synchronously rewrite the chapter table", chapter_count, 0);
-  while (book.HasPendingEpubPageCacheSave())
-    book.PumpPendingEpubPageCacheSave();
-  book.Close();
-  test::ExpectEq("reopen completed TOC cache", OpenDirectEpub(&book), 0);
-  test::ExpectFalse("completed TOC no longer requires a rewrite", book.HasPendingEpubPageCacheSave());
   book.Close();
   for (const std::string &cache : CacheFiles(cache_dir))
     remove(cache.c_str());
@@ -4492,7 +4473,9 @@ static void TestSharedReflowPreparation() {
       book.SetStyleTextAlignOverride(-1);
       Book reference(ctx);reference.SetFolderName(folder);reference.SetFileName(name);
       reference.PrepareForOpen();reference.CaptureEbookImageSetting();
-      test::ExpectEq("legacy XML parser remains a reference",fb2_parser::Parse(&reference,source.c_str(),true,BuildBookParseDeps(&reference)),0);
+      test::ExpectEq("one-shot XML parser remains a reference",
+          xml_book_parser::ParseXmlBookFile(&reference,source.c_str(),true,
+              BuildBookParseDeps(&reference),nullptr,nullptr),0);
       test::ExpectTrue("8K XML feeds preserve legacy page tokens",CapturePageData(&reference)==expected);
       test::ExpectEq("8K XML feeds preserve legacy chapter count",reference.GetChapters().size(),book.GetChapters().size());
       for(unsigned i=0;i<reference.GetChapters().size();++i) {
@@ -4507,9 +4490,12 @@ static void TestSharedReflowPreparation() {
       Book legacy(ctx);legacy.SetFolderName(folder);legacy.SetFileName(name);
       test::ExpectEq("full diagnostic reader opens before v28 fixture",book_parser::Open(&legacy),0);
       const auto deps=BuildBookParseDeps(&legacy);const auto &l=deps.layout;
-      mobi_page_cache::Save(&legacy,source.c_str(),l.pixel_size,l.linespacing,deps.paragraph_spacing,
-          deps.paragraph_indent,deps.orientation,l.margin_left,l.margin_right,l.margin_top,l.margin_bottom,
-          l.regular_font_path.c_str(),legacy.GetMobiLineWrapFix());
+      const auto params=page_cache_utils::BuildLayoutParams(source.c_str(),
+          l.pixel_size,l.linespacing,deps.paragraph_spacing,deps.paragraph_indent,
+          deps.orientation,l.margin_left,l.margin_right,l.margin_top,l.margin_bottom,
+          l.regular_font_path.c_str());
+      test::ExpectTrue("write v28 fixture",legacy_cache::WriteMobiV28(legacy,
+          mobi_page_cache::CachePath(&legacy,source.c_str(),params)));
       legacy.Close();
       const std::string file=CacheFiles(directory)[0];
       const std::string v28=ReadFileBytes(file);
@@ -5583,7 +5569,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="image-cache") TestInlineImageCacheRetainsDistinctDimensions();
     else if(std::string(argv[1])=="opaque-cache") TestOpaqueInlineCacheBudget();
     else if(std::string(argv[1])=="image-widths") TestRepeatedImageWidthsRemainPerOccurrence();
-    else if(std::string(argv[1])=="toc-cache") TestWarmEpubTocRepairIsDeferred();
+    else if(std::string(argv[1])=="toc-cache") TestWarmEpubTocRepair();
     else if(std::string(argv[1])=="mobi-diagnostics") TestMobiParseCloseCachedReopenAndRecovery();
     else if(std::string(argv[1])=="mobi-stream") TestMobiStreamIdentity();
     else if(std::string(argv[1])=="kf8") TestKf8Reading();
@@ -5684,7 +5670,7 @@ int main(int argc, char **argv) {
   TestEpubXmlRecoveryAndZipFailure();
   TestTocTitleSearchSkipsLayoutTokens();
   TestEpubDispatchUsesPreparation();
-  TestWarmEpubTocRepairIsDeferred();
+  TestWarmEpubTocRepair();
   TestDecodeCp1252();
   TestUtf8DetectionAndPassThrough();
   TestDecodeIso88591();
