@@ -1,4 +1,5 @@
 #include "formats/common/book_error.h"
+#include "reader/deferred_relayout_utils.h"
 
 #include <cassert>
 #include <cstdint>
@@ -7,6 +8,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
+#include <list>
 
 typedef uint64_t u64;
 typedef uint8_t u8;
@@ -20,17 +22,20 @@ struct FrameInput {
   u64 timestamp_ms = 1000;
 };
 struct Book {
-  bool HasPendingReflowNavigation() { std::abort(); }
-  int AdvanceReflowPageCache() { std::abort(); }
-  void SetLayoutRevision(unsigned) {
-    std::abort();
+  unsigned pages = 0, revision = 0;
+  int position = -1;
+  // Frames the remapped page still needs from the cache, or a read failure.
+  int pending_reads = 0;
+  bool read_fails = false;
+  std::list<int> bookmarks;
+  bool HasPendingReflowNavigation() { return pending_reads > 0; }
+  int AdvanceReflowPageCache() {
+    if (read_fails) return -1;
+    return --pending_reads > 0 ? 1 : 0;
   }
-  unsigned GetPageCount() {
-    std::abort();
-  }
-  void SetPosition(int) {
-    std::abort();
-  }
+  void SetLayoutRevision(unsigned value) { revision = value; }
+  unsigned GetPageCount() { return pages; }
+  void SetPosition(int value) { position = value; }
 };
 static unsigned steps = 0, cancellations = 0, destructions = 0;
 struct ReflowPreparation {
@@ -63,9 +68,8 @@ struct ReflowPreparation {
   unsigned FrameBudgetMs() const {
     return 30;
   }
-  bool PersistenceFailed() const {
-    std::abort();
-  }
+  bool persistence_failed = false;
+  bool PersistenceFailed() const { return persistence_failed; }
 };
 struct App {
   struct {
@@ -81,52 +85,30 @@ struct App {
     return abort_work;
   }
   void SetCurrentBook(Book *book) {
-    assert(!book);
     current = book;
   }
-  void SetCurrentBookSessionId(unsigned session) {
-    assert(!session);
-  }
+  unsigned session = 0;
+  void SetCurrentBookSessionId(unsigned value) { session = value; }
   void SetMode(AppMode next) {
     mode = next;
   }
   void SetBrowserDirty(bool dirty) {
     browser_dirty = dirty;
   }
-  unsigned GetLayoutRevision() {
-    std::abort();
-  }
-  bool IsOpeningNeedsRelayout() {
-    std::abort();
-  }
-  unsigned GetOpeningOldPageCount() {
-    std::abort();
-  }
-  unsigned GetOpeningOldPosition() {
-    std::abort();
-  }
-  unsigned GetOpeningSessionId() {
-    std::abort();
-  }
-  std::vector<unsigned> &MutableOpeningOldBookmarks() {
-    std::abort();
-  }
+  bool needs_relayout = false;
+  std::list<int> old_bookmarks;
+  unsigned GetLayoutRevision() { return 7; }
+  bool IsOpeningNeedsRelayout() { return needs_relayout; }
+  int GetOpeningOldPageCount() { return 80; }
+  int GetOpeningOldPosition() { return 40; }
+  unsigned GetOpeningSessionId() { return 9; }
+  std::list<int> &MutableOpeningOldBookmarks() { return old_bookmarks; }
 };
-namespace deferred_relayout_utils {
-struct Plan {
-  bool has_remap;
-  int mapped_position;
-  std::vector<unsigned> mapped_bookmarks;
-};
-static Plan BuildOpenRelayoutPlan(bool, unsigned, unsigned, unsigned,
-                                  const std::vector<unsigned> &) {
-  std::abort();
+static void ApplyRemappedBookmarks(Book *book, const std::list<int> &marks) {
+  book->bookmarks = marks;
 }
-} // namespace deferred_relayout_utils
-static void ApplyRemappedBookmarks(Book *, const std::vector<unsigned> &) {
-  std::abort();
-}
-static void ClearSavedRelayoutState(const Book *) { std::abort(); }
+static unsigned cleared_states = 0, opens = 0;
+static void ClearSavedRelayoutState(const Book *) { ++cleared_states; }
 static void ResetOpeningState(App *app) {
   ++app->resets;
 }
@@ -150,8 +132,12 @@ struct ReaderController {
   bool AdvanceCachePreparation(const FrameInput &);
   u8 FailOpen(Book *, unsigned, u8, const char *);
   void OpenBook() {
-    std::abort();
+    // The finished book is handed over as current, with nothing left pending.
+    assert(app_.current == cache_preparing_hint && !preparation_ &&
+           !cache_preparing_ && app_.mode == AppMode::Browser);
+    ++opens;
   }
+  Book *cache_preparing_hint = nullptr;
 };
 #include "back_to_library.inc"
 #include "fail_open.inc"
@@ -255,6 +241,68 @@ int main() {
     assert(reader.AdvanceCachePreparation(back));
     assert(app.mode == AppMode::Browser && app.browser_dirty);
   }
+  // A finished preparation hands the book to OpenBook. A relayout first moves
+  // the position and bookmarks to the new page count.
+  for (bool relayout : {false, true}) {
+    for (int reads : {0, 3}) {
+      if (!relayout && reads)
+        continue;
+      cancellations = destructions = opens = cleared_states = 0;
+      App app;
+      Book book;
+      book.pages = 120;
+      book.pending_reads = reads;
+      app.needs_relayout = relayout;
+      app.old_bookmarks = {10, 60};
+      ReaderController reader(app, book);
+      reader.cache_preparing_hint = &book;
+      reader.preparation_->outcome = ReflowPreparation::Complete;
+      // While the new page is being read the opening screen stays.
+      for (int frame = 1; frame < reads; ++frame) {
+        assert(reader.AdvanceCachePreparation({}));
+        assert(!opens && !cleared_states && !app.current && reader.preparation_);
+      }
+      assert(reader.AdvanceCachePreparation({}));
+      assert(opens == 1 && cleared_states == 1 && destructions == 1);
+      assert(!cancellations && app.resets == 1);
+      assert(app.current == &book && app.session == 9 && book.revision == 7);
+      assert(book.position == (relayout ? 60 : -1));
+      assert(book.bookmarks ==
+             (relayout ? std::list<int>({15, 90}) : std::list<int>()));
+    }
+  }
+  // An unsaved cache waits for A before the book is opened.
+  {
+    opens = 0;
+    App app;
+    Book book;
+    ReaderController reader(app, book);
+    reader.cache_preparing_hint = &book;
+    reader.preparation_->outcome = ReflowPreparation::Complete;
+    reader.preparation_->persistence_failed = true;
+    assert(reader.AdvanceCachePreparation({}));
+    assert(!opens && reader.preparation_ && app.mode == AppMode::Opening);
+    FrameInput accept;
+    accept.keys_down = app.key.a;
+    assert(reader.AdvanceCachePreparation(accept));
+    assert(opens == 1 && app.current == &book);
+  }
+  // The remapped page cannot be read: the error stays on screen.
+  {
+    opens = cleared_states = 0;
+    App app;
+    Book book;
+    book.pages = 120;
+    book.pending_reads = 1;
+    book.read_fails = true;
+    app.needs_relayout = true;
+    ReaderController reader(app, book);
+    reader.preparation_->outcome = ReflowPreparation::Complete;
+    assert(reader.AdvanceCachePreparation({}));
+    assert(!opens && !cleared_states && !reader.preparation_ && !app.current);
+    assert(reader.cache_label_ == "Page cache read failed; B: back");
+  }
+  puts("PASS: a finished preparation remaps and opens the book");
   puts("PASS: opening errors release resources, stay visible and wait for "
        "B/START");
 }
