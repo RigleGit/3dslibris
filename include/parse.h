@@ -214,12 +214,12 @@ struct parsedata_t {
 	parse_pen_t pen;
 	u32 buf[PAGEBUFSIZE];
 	int buflen;
-	//! Forget it (BufferTail()) after changing buf other than by appending.
 	//! Text direction of the open paragraph, see book/paragraph_direction.h.
 	u8 paragraph_direction = 0;
 	bool paragraph_has_text = false;
 	bool paragraph_has_ltr_letter = false;
 	int paragraph_start = 0; //!< where its marker goes in buf
+	//! Forget it (BufferTail()) after changing buf other than by appending.
 	mutable BufferTail tail;
 	page_search::Events search_events;
 	bool pagebuf_overflowed;

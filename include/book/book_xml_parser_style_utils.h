@@ -1,5 +1,6 @@
 #pragma once
 
+#include "book/paragraph_direction.h"
 #include "book/book_xml_css_style_utils.h"
 #include "parse.h"
 #include "ui/screen_constants.h"
@@ -273,8 +274,7 @@ inline void SyncParsedColorMarkers(parsedata_t *p) {
 inline void RestoreParsedStyleMarkers(parsedata_t *p) {
   if (!p)
     return;
-  // paragraph_direction::RIGHT_TO_LEFT
-  if (p->paragraph_direction == 2)
+  if (p->paragraph_direction == paragraph_direction::RIGHT_TO_LEFT)
     parse_append_page_byte(p, TEXT_PARAGRAPH_RTL);
   RestoreParsedParagraphAlignmentMarker(p);
   RestoreParsedHeadingFontSizeMarker(p);
