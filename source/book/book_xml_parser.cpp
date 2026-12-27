@@ -60,6 +60,7 @@
 #include "shared/string_utils.h"
 #include <algorithm>
 #include <stdio.h>
+#include <vector>
 #include <string.h>
 #include <sys/param.h>
 
@@ -346,6 +347,33 @@ void start(void *data, const char *el, const char **attr) {
       return;
   }
 
+  // Past the end of the stack an element keeps its text and structure, without
+  // the style its attributes and the style sheet give it.
+  std::vector<const char *> unstyled_attr;
+  if (p->stacksize >= PARSE_MAX_OPEN_ELEMENTS) {
+    for (int i = 0; attr && attr[i]; i += 2) {
+      if (XmlNameMatches(attr[i], "class") || XmlNameMatches(attr[i], "style"))
+        continue;
+      unstyled_attr.push_back(attr[i]);
+      unstyled_attr.push_back(attr[i + 1]);
+    }
+    unstyled_attr.push_back(nullptr);
+    attr = unstyled_attr.data();
+    el_class_raw = el_style_raw = nullptr;
+    elem_css = epub_css_class_map::CssClassMargins();
+    // Their text is told apart by the stack alone.
+    if (!strcmp(el, "script") || !strcmp(el, "style")) {
+      parse_push(p, TAG_UNKNOWN);
+      SetCurrentStackHidden(p, true);
+      return;
+    }
+    // A table that does not fit cannot be captured: its text flows.
+    if (!strcmp(el, "table") && !parse_in(p, TAG_TABLE)) {
+      parse_push(p, TAG_TABLE);
+      return;
+    }
+  }
+
   if (HandleTableStart(p, ts, el, attr, elem_css, MakeTableHandlerFns()))
     return;
 
@@ -414,10 +442,11 @@ void start(void *data, const char *el, const char **attr) {
 
   book_xml_inline_handler::HandleCssInlineStylingStart(p, ts, el, attr, elem_css);
 
-  if (BehavesAsBlock(el, elem_css) && p->stacksize > 0) {
+  ElementState *element = parse_current_element(p);
+  if (element && BehavesAsBlock(el, elem_css)) {
     if (book_xml_css_style_utils::HasPageBreakAfter(el_style_raw) ||
         elem_css.page_break_after) {
-      p->elements[p->stacksize - 1].page_break_after = true;
+      element->page_break_after = true;
     }
   }
 }
@@ -559,8 +588,9 @@ void end(void *data, const char *el) {
     return;
   }
 
+  const ElementState *element = parse_current_element(p);
   const bool current_element_hidden =
-      p->stacksize > 0 && p->elements[p->stacksize - 1].hidden;
+      p->overflow_hidden || (element && element->hidden);
   if (current_element_hidden) {
     parse_pop(p);
     return;
@@ -573,8 +603,8 @@ void end(void *data, const char *el) {
     HandleAnchorEnd(p, MakeAnchorHandlerFns());
   } else if (book_xml_block_handler::HandleBlockElementEnd(p, ts, el)) {
     // handled
-  } else if (!IsBlockLevelElement(el) && p->stacksize > 0 &&
-             p->elements[(u8)(p->stacksize - 1)].has_block_text_align) {
+  } else if (!IsBlockLevelElement(el) && element &&
+             element->has_block_text_align) {
     FlushInlineTailAndDeferredStyle(p, ts);
     if (p->linebegan)
       QueueBlockSpacingLines(p, 1, el, "block-align-bottom", false);
@@ -585,17 +615,16 @@ void end(void *data, const char *el) {
   bool restore_block_text_align = false;
   bool had_page_break_after = false;
   u8 restore_font_size_px = 0;
-  if (p->stacksize > 0) {
-    const u8 current = (u8)(p->stacksize - 1);
-    restore_block_text_align = p->elements[current].has_block_text_align;
-    if (IsBlockLevelElement(el) || p->elements[current].page_break_after)
-      had_page_break_after = p->elements[current].page_break_after;
-    restore_font_size_px = p->elements[current].font_size_restore;
-    // Emit closing paren for <rt> at the reduced annotation size, before
-    // font restore fires below.
-    if (p->elements[current].tag == TAG_RT && !HasActiveStackHiddenStyle(p))
-      chardata(p, ")", 1);
+  element = parse_current_element(p); // the handlers above may have changed it
+  if (element) {
+    restore_block_text_align = element->has_block_text_align;
+    had_page_break_after = element->page_break_after;
+    restore_font_size_px = element->font_size_restore;
   }
+  // Emit closing paren for <rt> at the reduced annotation size, before
+  // font restore fires below.
+  if (!strcmp(el, "rt") && !HasActiveStackHiddenStyle(p))
+    chardata(p, ")", 1);
 
   parse_pop(p);
   if (restore_block_text_align)

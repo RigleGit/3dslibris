@@ -2778,6 +2778,58 @@ void TestLongLtrParagraphWithRtlWordsWraps() {
   ExpectIntEq("long mixed paragraph is not clipped", d.tc.text.clipped_glyphs, 0);
 }
 
+// More elements open than the parser keeps: the ones past the limit keep their
+// text and add no style, and nothing they ask for stays on the ones below.
+void TestElementsBeyondTheStackLimit() {
+  const char *css = ".gone{display:none}"
+      ".parent{font-size:150%;font-weight:bold;text-align:center;margin-left:20px}"
+      ".child{font-size:60%;font-style:italic;text-align:right;margin-left:40px}";
+  const std::string inside =
+      "<div class=\"parent\"><p>A</p><div class=\"child\"><p class=\"child\">C</p>"
+      "<small>D</small><big>J</big><b>E</b><i>K</i><u>L</u><sup>M</sup>"
+      "<code>N</code><h2>F</h2><h5>O</h5><pre>P</pre><ul><li>Q</li></ul>"
+      "<a href=\"#x\">G</a><table><tr><td>T</td></tr></table>"
+      "<ruby>R<rt>U</rt></ruby><span class=\"gone\">H<b>H</b></span>"
+      "<script>S</script><style>S</style></div><p>B</p></div>";
+  // html, body and the parent are the other three elements.
+  for (int wrappers = 0; wrappers <= 60; wrappers++) {
+    DrawnHtml d;
+    std::string body;
+    for (int i = 0; i < wrappers; i++) body += "<div>";
+    body += inside;
+    for (int i = 0; i < wrappers; i++) body += "</div>";
+    body += "<p>Z</p>";
+    d.Run(css, body);
+    const std::string label = "depth " + std::to_string(wrappers + 3) + " ";
+    for (const char *c = "ACDJEKLMNFOPQGTRUBZ"; *c; c++)
+      ExpectTrue((label + "keeps " + *c).c_str(), d.Find(*c) != nullptr);
+    ExpectTrue((label + "hides H").c_str(), d.Find('H') == nullptr);
+    ExpectTrue((label + "hides S").c_str(), d.Find('S') == nullptr);
+    if (!d.Find('A') || !d.Find('B') || !d.Find('Z') || !d.Find('C')) continue;
+    const Text::RenderedGlyph a = *d.Find('A'), b = *d.Find('B'),
+                              c = *d.Find('C'), z = *d.Find('Z');
+    ExpectIntEq((label + "after all: size").c_str(), z.width,
+                d.tc.text.GetHeight() * 8 / 14);
+    ExpectIntEq((label + "after all: style").c_str(), z.style, TEXT_STYLE_REGULAR);
+    ExpectIntEq((label + "after all: left").c_str(), z.x, d.tc.text.margin.left);
+    ExpectIntEq((label + "parent size kept").c_str(), b.width, a.width);
+    ExpectIntEq((label + "parent style kept").c_str(), b.style, a.style);
+    ExpectIntEq((label + "parent place kept").c_str(), b.x, a.x);
+    const bool parent_fits = wrappers + 3 <= 32;
+    ExpectTrue((label + "parent size").c_str(), (a.width > z.width) == parent_fits);
+    ExpectTrue((label + "parent bold").c_str(),
+               (a.style == TEXT_STYLE_BOLD) == parent_fits);
+    if (wrappers + 4 > 32) {
+      ExpectIntEq((label + "child adds no size").c_str(), c.width, a.width);
+      ExpectIntEq((label + "child adds no style").c_str(), c.style, a.style);
+      ExpectIntEq((label + "child adds no margin or alignment").c_str(), c.x,
+                  a.x);
+    } else {
+      ExpectTrue((label + "child size").c_str(), c.width < a.width);
+    }
+  }
+}
+
 // Minified lists have no whitespace between items.
 void TestMinifiedListItemsStartTheirOwnLine() {
   DrawnHtml d;
@@ -2877,6 +2929,7 @@ int main() {
   TestParagraphDirection();
   TestDirectionInRightToLeftBook();
   TestMinifiedListItemsStartTheirOwnLine();
+  TestElementsBeyondTheStackLimit();
   TestHrOnLastLineOfFirstScreen();
   TestNestedPublisherMarginsAreCapped();
   TestJustifiedLineWithLargeSlackReachesRightEdge();

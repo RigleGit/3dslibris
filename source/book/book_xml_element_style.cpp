@@ -167,7 +167,8 @@ book_xml_css_style_utils::MarginTopResult ParseElementMarginTopWithClass(
 void ConfigureBlockTextAlign(
     parsedata_t *p, const char *el, const char **attr,
     const epub_css_class_map::CssClassMargins &elem_css) {
-  if (!p || !el || p->stacksize == 0)
+  ElementState *element = parse_current_element(p);
+  if (!element || !el)
     return;
   const std::string style_attr = book_xml_css_resolver::ExtractStyleAttr(attr);
   const bool can_carry =
@@ -213,9 +214,8 @@ void ConfigureBlockTextAlign(
   if (!has_align)
     return;
 
-  const u8 current = (u8)(p->stacksize - 1);
-  p->elements[current].has_block_text_align = true;
-  p->elements[current].block_text_align = align;
+  element->has_block_text_align = true;
+  element->block_text_align = align;
   book_xml_parser_support::AppendParagraphAlignMarker(p, align);
 }
 

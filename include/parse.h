@@ -207,6 +207,8 @@ struct parsedata_t {
 	ElementState elements[PARSE_MAX_OPEN_ELEMENTS];
 	u8 stacksize;
 	u32 stack_overflow; //! Open elements that did not fit in the stack.
+	//! stack_overflow of the outermost hidden one of those; 0 = none.
+	u32 overflow_hidden = 0;
 	class IStatusReporter *reporter;
 	class Text *ts;  //! Text renderer.
 	class Book *book;
@@ -348,6 +350,13 @@ void parse_reset_page_buffer(parsedata_t *data);
 const BufferTail &parse_buffer_tail(const parsedata_t *data);
 void parse_printerror(XML_Parser p);
 void parse_push(parsedata_t *data, context_t context);
+//! The state of the innermost open element, to read or to set. NULL when there
+//! is none, or when it did not fit in the stack: such an element keeps its text
+//! and adds no style, and must not be taken for the one it is inside.
+ElementState *parse_current_element(parsedata_t *data);
+inline const ElementState *parse_current_element(const parsedata_t *data) {
+	return parse_current_element(const_cast<parsedata_t *>(data));
+}
 int parse_current_block_margin_left(const parsedata_t *data);
 int parse_current_block_margin_right(const parsedata_t *data);
 void parse_set_current_block_margins(parsedata_t *data, int left, int right);

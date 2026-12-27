@@ -62,15 +62,15 @@ static int MeasureLineHeightForPixelSize(Text *ts, int pixel_size) {
 void ApplyHeadingFontSize(parsedata_t *p, Text *ts, int heading_level,
                           const std::string &style_attr,
                           const std::string &class_attr) {
-  if (!p || !ts || p->stacksize == 0)
+  ElementState *element = parse_current_element(p);
+  if (!element || !ts)
     return;
 
-  const u8 current = (u8)(p->stacksize - 1);
   const int inherited_px = (int)ts->GetPixelSize();
   const int default_heading_base =
       (p->base_font_size_px != 0) ? (int)p->base_font_size_px : inherited_px;
-  p->elements[current].heading_saved_font_size = (u8)inherited_px;
-  p->elements[current].heading_font_size_emitted = false;
+  element->heading_saved_font_size = (u8)inherited_px;
+  element->heading_font_size_emitted = false;
 
   const int heading_px = book_xml_parser_style_utils::ComputeHeadingFontSizeForContext(
       inherited_px, default_heading_base, heading_level,
@@ -81,21 +81,21 @@ void ApplyHeadingFontSize(parsedata_t *p, Text *ts, int heading_level,
   ts->SetPixelSize((u8)heading_px);
   parse_append_page_byte(p, TEXT_FONT_SIZE);
   parse_append_page_byte(p, (u32)heading_px);
-  p->elements[current].heading_font_size_emitted = true;
+  element->heading_font_size_emitted = true;
 }
 
 void RestoreHeadingFontSize(parsedata_t *p, Text *ts) {
-  if (!p || !ts || p->stacksize == 0)
+  ElementState *element = parse_current_element(p);
+  if (!element || !ts)
     return;
 
-  const u8 current = (u8)(p->stacksize - 1);
-  if (!p->elements[current].heading_font_size_emitted)
+  if (!element->heading_font_size_emitted)
     return;
 
-  ts->SetPixelSize(p->elements[current].heading_saved_font_size);
+  ts->SetPixelSize(element->heading_saved_font_size);
   parse_append_page_byte(p, TEXT_FONT_SIZE);
-  parse_append_page_byte(p, p->elements[current].heading_saved_font_size);
-  p->elements[current].heading_font_size_emitted = false;
+  parse_append_page_byte(p, element->heading_saved_font_size);
+  element->heading_font_size_emitted = false;
 }
 
 bool ShouldRenderHrRule(const std::string &style_attr,
@@ -148,7 +148,8 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     p->last_h1.style = heading_style;
     p->last_h1.klass = heading_class;
     ApplyHeadingFontSize(p, ts, 1, p->last_h1.style, p->last_h1.klass);
-    book_xml_parser_support::AppendParagraphAlignMarker(
+    if (parse_current_element(p))
+      book_xml_parser_support::AppendParagraphAlignMarker(
         p, book_xml_css_style_utils::HeadingTextAlign(
                book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h1.style, p->last_h1.klass,
@@ -160,7 +161,8 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     p->last_h2.style = heading_style;
     p->last_h2.klass = heading_class;
     ApplyHeadingFontSize(p, ts, 2, p->last_h2.style, p->last_h2.klass);
-    book_xml_parser_support::AppendParagraphAlignMarker(
+    if (parse_current_element(p))
+      book_xml_parser_support::AppendParagraphAlignMarker(
         p, book_xml_css_style_utils::HeadingTextAlign(
                book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h2.style, p->last_h2.klass,
@@ -172,7 +174,8 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     p->last_h.style = heading_style;
     p->last_h.klass = heading_class;
     ApplyHeadingFontSize(p, ts, 3, p->last_h.style, p->last_h.klass);
-    book_xml_parser_support::AppendParagraphAlignMarker(
+    if (parse_current_element(p))
+      book_xml_parser_support::AppendParagraphAlignMarker(
         p, book_xml_css_style_utils::HeadingTextAlign(
                book_xml_css_resolver::ResolveElementTextAlignWithClass(
                              p->last_h.style, p->last_h.klass,
@@ -181,9 +184,11 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     tag_name = "h3";
   }
 
-  parse_append_page_byte(p, TEXT_BOLD_ON);
-  p->pos++;
-  p->bold = true;
+  if (parse_current_element(p)) {
+    parse_append_page_byte(p, TEXT_BOLD_ON);
+    p->pos++;
+    p->bold = true;
+  }
 
   const book_xml_css_style_utils::MarginTopResult mtr =
       book_xml_block_handler::ParsePublisherElementMarginTop(p, attr, elem_css);

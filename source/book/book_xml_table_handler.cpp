@@ -177,7 +177,8 @@ static bool CapturedEmphasisActive(const parsedata_t *p, bool italic) {
 static void OpenCapturedEmphasis(parsedata_t *p, const char *el,
                                  const char **attr,
                                  const epub_css_class_map::CssClassMargins &css) {
-  if (!p || p->stacksize == 0) return;
+  ElementState *element = parse_current_element(p);
+  if (!element) return;
   std::string *buffer = GetActiveCapturedTableText(p);
   if (!buffer) return;
   bool bold = false, italic = false;
@@ -193,24 +194,23 @@ static void OpenCapturedEmphasis(parsedata_t *p, const char *el,
   if (css.force_italic) italic = true;
   if (reset_bold || css.reset_bold) bold = false;
   if (reset_italic || css.reset_italic) italic = false;
-  const unsigned top = p->stacksize - 1;
   if (bold && !CapturedEmphasisActive(p, false)) {
     buffer->push_back((char)TEXT_BOLD_ON);
-    p->elements[top].bold = true;
+    element->bold = true;
   }
   if (italic && !CapturedEmphasisActive(p, true)) {
     buffer->push_back((char)TEXT_ITALIC_ON);
-    p->elements[top].italic = true;
+    element->italic = true;
   }
 }
 
 static void CloseCapturedEmphasis(parsedata_t *p) {
-  if (!p || p->stacksize == 0) return;
+  const ElementState *element = parse_current_element(p);
+  if (!element) return;
   std::string *buffer = GetActiveCapturedTableText(p);
   if (!buffer) return;
-  const unsigned top = p->stacksize - 1;
-  if (p->elements[top].italic) buffer->push_back((char)TEXT_ITALIC_OFF);
-  if (p->elements[top].bold) buffer->push_back((char)TEXT_BOLD_OFF);
+  if (element->italic) buffer->push_back((char)TEXT_ITALIC_OFF);
+  if (element->bold) buffer->push_back((char)TEXT_BOLD_OFF);
 }
 
 } // namespace

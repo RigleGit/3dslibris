@@ -126,9 +126,10 @@ ParsePublisherElementMarginBottom(
 // block opened inside it cannot replace it.
 static void KeepBottomMargin(parsedata_t *p, const std::string &style,
                              const std::string &klass, const char *tag) {
-  if (p->stack_overflow || p->stacksize == 0)
+  ElementState *current = parse_current_element(p);
+  if (!current)
     return;
-  ElementState &element = p->elements[p->stacksize - 1];
+  ElementState &element = *current;
   element.margin_bottom = ParsePublisherElementMarginBottom(
       p, style, klass, p->css_class_map, tag);
   for (int i = 0; i + 1 < p->stacksize; i++) {
@@ -140,10 +141,10 @@ static void KeepBottomMargin(parsedata_t *p, const std::string &style,
 static book_xml_css_style_utils::MarginTopResult
 KeptBottomMargin(const parsedata_t *p, context_t context) {
   using book_xml_css_style_utils::MarginTopResult;
-  if (p->stack_overflow || p->stacksize == 0 ||
-      p->elements[p->stacksize - 1].tag != context)
+  const ElementState *current = parse_current_element(p);
+  if (!current || current->tag != context)
     return MarginTopResult();
-  const ElementState &element = p->elements[p->stacksize - 1];
+  const ElementState &element = *current;
   const MarginTopResult &margin = element.margin_bottom;
   // Margins collapse: none on the outer block does not take away the space
   // that the block inside has just asked for.
@@ -200,14 +201,17 @@ static void StartMinorHeading(
   p->last_h.style = book_xml_css_resolver::ExtractStyleAttr(attr);
   p->last_h.klass = book_xml_css_resolver::ExtractClassAttr(attr);
   ApplyHeadingFontSize(p, ts, level, p->last_h.style, p->last_h.klass);
-  book_xml_parser_support::AppendParagraphAlignMarker(
+  if (parse_current_element(p))
+    book_xml_parser_support::AppendParagraphAlignMarker(
       p, book_xml_css_style_utils::HeadingTextAlign(
              book_xml_css_resolver::ResolveElementTextAlignWithClass(
              p->last_h.style, p->last_h.klass,
              book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, tag)));
-  parse_append_page_byte(p, TEXT_BOLD_ON);
-  p->pos++;
-  p->bold = true;
+  if (parse_current_element(p)) {
+    parse_append_page_byte(p, TEXT_BOLD_ON);
+    p->pos++;
+    p->bold = true;
+  }
   const book_xml_css_style_utils::MarginTopResult mtr =
       ParsePublisherElementMarginTop(p, attr, elem_css);
   ApplyPublisherBlockMargins(p, ts, attr, elem_css);
@@ -514,9 +518,12 @@ bool HandleBlockElementStart(
     StartRule(p, ts, attr, elem_css);
   } else if (!strcmp(el, "pre")) {
     parse_push(p, TAG_PRE);
-    p->preformatted_wrap_enabled = true;
-    parse_append_page_byte(p, TEXT_PRE_ON);
-    if (!p->mono) {
+    const bool styled = !p->stack_overflow;
+    if (styled) {
+      p->preformatted_wrap_enabled = true;
+      parse_append_page_byte(p, TEXT_PRE_ON);
+    }
+    if (styled && !p->mono) {
       parse_append_page_byte(p, TEXT_MONO_ON);
       p->mono = true;
       ts->SetStyle(book_xml_parser_style_utils::ResolveParsedTextStyle(
@@ -764,8 +771,10 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     p->block_margin_right = 0;
   } else if (!strcmp(el, "pre")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
-    parse_append_page_byte(p, TEXT_PRE_OFF);
-    p->preformatted_wrap_enabled = false;
+    if (!p->stack_overflow) {
+      parse_append_page_byte(p, TEXT_PRE_OFF);
+      p->preformatted_wrap_enabled = false;
+    }
     book_xml_screen_advance::QueueBlockSpacingLines(
         p, 2, "pre", "block-bottom", false);
   } else if (!strcmp(el, "code") || !strcmp(el, "tt") ||

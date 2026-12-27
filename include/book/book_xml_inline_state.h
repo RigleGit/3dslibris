@@ -142,6 +142,8 @@ inline bool HasActiveStackMonoStyle(const parsedata_t *p) {
 inline bool HasActiveStackHiddenStyle(const parsedata_t *p) {
   if (!p)
     return false;
+  if (p->overflow_hidden)
+    return true;
   for (u8 i = 0; i < p->stacksize; i++) {
     if (p->elements[i].hidden)
       return true;

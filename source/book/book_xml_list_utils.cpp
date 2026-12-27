@@ -185,19 +185,19 @@ bool ParseListMarkerHiddenCssClass(const parsedata_t *p, const char **attr) {
 }
 
 void ConfigureElementListSemantics(parsedata_t *p, const char **attr) {
-  if (!p || p->stacksize == 0)
+  ElementState *element = parse_current_element(p);
+  if (!element)
     return;
 
-  const u8 current = (u8)(p->stacksize - 1);
-  const char *tag = (p->elements[current].tag == TAG_OL) ? "ol"
-                  : (p->elements[current].tag == TAG_UL) ? "ul" : nullptr;
-  p->elements[current].list_marker_hidden =
+  const char *tag = (element->tag == TAG_OL) ? "ol"
+                  : (element->tag == TAG_UL) ? "ul" : nullptr;
+  element->list_marker_hidden =
       ParseListMarkerHiddenAttr(attr) ||
       ParseListMarkerHiddenCssClass(p, attr) ||
       (tag && epub_css_class_map::LookupHideListMarkersForTag(
                   tag, p->css_class_map));
 
-  if (p->elements[current].tag != TAG_OL)
+  if (element->tag != TAG_OL)
     return;
 
   bool has_explicit_style = false;
@@ -207,7 +207,7 @@ void ConfigureElementListSemantics(parsedata_t *p, const char **attr) {
     const unsigned int depth = GetActiveListDepth(p);
     style = ResolveDefaultOrderedListStyle(depth);
   }
-  p->elements[current].ordered_list_style = (u8)style;
+  element->ordered_list_style = (u8)style;
 }
 
 context_t GetActiveListContext(const parsedata_t *p) {
@@ -273,12 +273,10 @@ bool HasPendingListItemContent(const parsedata_t *p) {
 }
 
 void MarkCurrentListItemPending(parsedata_t *p, bool pending) {
-  if (!p || p->stacksize == 0)
+  ElementState *element = parse_current_element(p);
+  if (!element || element->tag != TAG_LI)
     return;
-  const int current = (int)p->stacksize - 1;
-  if (p->elements[current].tag != TAG_LI)
-    return;
-  p->elements[current].list_item_pending = pending;
+  element->list_item_pending = pending;
 }
 
 void ConsumePendingListItemContent(parsedata_t *p) {

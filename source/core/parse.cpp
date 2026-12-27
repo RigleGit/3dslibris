@@ -190,6 +190,7 @@ bool parse_page_buffer_overflowed(const parsedata_t *data) {
 void parse_init(parsedata_t *data) {
   data->stacksize = 0;
   data->stack_overflow = 0;
+  data->overflow_hidden = 0;
   data->pos = 0;
   data->reporter = NULL;
   data->ts = NULL;
@@ -332,9 +333,22 @@ void parse_push(parsedata_t *data, context_t context) {
   }
 }
 
+ElementState *parse_current_element(parsedata_t *data) {
+  if (!data || data->stack_overflow || !data->stacksize)
+    return nullptr;
+  return &data->elements[data->stacksize - 1];
+}
+
 context_t parse_pop(parsedata_t *data) {
   if (data->stack_overflow) {
+    if (data->overflow_hidden == data->stack_overflow)
+      data->overflow_hidden = 0;
     data->stack_overflow--;
+    // End handlers clear the margins of the block they close; those around an
+    // element that had none of its own are still in force.
+    const ElementState &around = data->elements[data->stacksize - 1];
+    data->block_margin_left = around.block_margin_left;
+    data->block_margin_right = around.block_margin_right;
     return TAG_NONE;
   }
   if (data->stacksize) {
@@ -365,14 +379,14 @@ int parse_current_block_margin_right(const parsedata_t *data) {
 }
 
 void parse_set_current_block_margins(parsedata_t *data, int left, int right) {
-  if (!data)
+  if (!data || data->stack_overflow)
     return;
   data->block_margin_left = left;
   data->block_margin_right = right;
-  if (data->stacksize == 0)
-    return;
-  data->elements[data->stacksize - 1].block_margin_left = left;
-  data->elements[data->stacksize - 1].block_margin_right = right;
+  if (ElementState *element = parse_current_element(data)) {
+    element->block_margin_left = left;
+    element->block_margin_right = right;
+  }
 }
 
 bool parse_in(parsedata_t *data, context_t context) {

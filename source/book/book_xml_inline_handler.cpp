@@ -35,6 +35,19 @@ bool HandleNamedInlineElementStart(parsedata_t *p, Text *ts, const char *el,
   if (!p || !ts || !el)
     return false;
 
+  // These only style their text, so past the end of the stack they do nothing.
+  static const char *const kStyleTags[] = {
+      "strong", "b",    "em",  "i",   "u",     "ins", "strike", "s",
+      "del",    "sup",  "sub", "code", "tt",   "kbd", "samp"};
+  if (p->stacksize >= PARSE_MAX_OPEN_ELEMENTS) {
+    for (const char *tag : kStyleTags) {
+      if (!strcmp(el, tag)) {
+        parse_push(p, TAG_UNKNOWN);
+        return true;
+      }
+    }
+  }
+
   if (!strcmp(el, "strong") || !strcmp(el, "b")) {
     parse_push(p, TAG_STRONG);
     parse_append_page_byte(p, TEXT_BOLD_ON);
@@ -105,8 +118,7 @@ bool HandleNamedInlineElementStart(parsedata_t *p, Text *ts, const char *el,
     // <rp> provides fallback parens for non-ruby renderers; we add our own
     // around <rt>, so suppress <rp> content entirely.
     parse_push(p, TAG_RP);
-    if (p->stacksize > 0)
-      p->elements[p->stacksize - 1].hidden = true;
+    book_xml_parser_support::SetCurrentStackHidden(p, true);
     return true;
   }
   if (!strcmp(el, "rt")) {
@@ -114,13 +126,15 @@ bool HandleNamedInlineElementStart(parsedata_t *p, Text *ts, const char *el,
     if (!book_xml_inline_state::HasActiveStackHiddenStyle(p)) {
       // Render annotation as (text) at ~75% size.
       fns.emit_chardata(p, "(", 1);
-      const u8 current = (u8)(p->stacksize - 1);
+      ElementState *element = parse_current_element(p);
+      if (!element)
+        return true;
       const u8 saved_px = ts->GetPixelSize();
       const u8 small_px = (u8)book_xml_parser_style_utils::ClampInlineFontSize(
           p->base_font_size_px, (int)(saved_px * 3 / 4));
       if (small_px != saved_px) {
-        p->elements[current].font_size = small_px;
-        p->elements[current].font_size_restore = saved_px;
+        element->font_size = small_px;
+        element->font_size_restore = saved_px;
         ts->SetPixelSize(small_px);
         parse_append_page_byte(p, TEXT_FONT_SIZE);
         parse_append_page_byte(p, (u32)small_px);
@@ -137,7 +151,8 @@ void HandleCssInlineStylingStart(
   if (!p || !ts || !el)
     return;
   // CSS-based emphasis fallback for EPUBs that do not use semantic tags.
-  if (!parse_in(p, TAG_BODY) || p->stacksize == 0)
+  ElementState *element = parse_current_element(p);
+  if (!element || !parse_in(p, TAG_BODY))
     return;
 
   bool style_bold = false;
@@ -176,23 +191,22 @@ void HandleCssInlineStylingStart(
   if (elem_css.is_display_none)
     style_hidden = true;
 
-  const u8 current = (u8)(p->stacksize - 1);
   book_xml_list_utils::ConfigureElementListSemantics(p, attr);
-  p->elements[current].bold = style_bold;
-  p->elements[current].italic = style_italic;
-  p->elements[current].underline = style_underline;
-  p->elements[current].underline_style = style_underline_style;
-  p->elements[current].overline = style_overline;
-  p->elements[current].strikethrough = style_strikethrough;
-  p->elements[current].superscript = style_superscript;
-  p->elements[current].subscript = style_subscript;
-  p->elements[current].hidden = style_hidden;
-  p->elements[current].no_underline = style_no_underline;
-  p->elements[current].reset_bold = style_reset_bold;
-  p->elements[current].reset_italic = style_reset_italic;
-  p->elements[current].text_transform =
+  element->bold = style_bold;
+  element->italic = style_italic;
+  element->underline = style_underline;
+  element->underline_style = style_underline_style;
+  element->overline = style_overline;
+  element->strikethrough = style_strikethrough;
+  element->superscript = style_superscript;
+  element->subscript = style_subscript;
+  element->hidden = style_hidden;
+  element->no_underline = style_no_underline;
+  element->reset_bold = style_reset_bold;
+  element->reset_italic = style_reset_italic;
+  element->text_transform =
       book_xml_element_style::ParseElementTextTransform(attr, elem_css);
-  p->elements[current].white_space =
+  element->white_space =
       book_xml_element_style::ParseElementWhiteSpace(attr, elem_css);
 
   // Font-size: <small>/<big> and CSS font-size (headings manage their own)
@@ -200,16 +214,16 @@ void HandleCssInlineStylingStart(
     // <rt> already shrank the font and recorded the size to restore in its
     // element handler; keep that restore instead of clobbering it.
     const bool rt_owns_font_size =
-        p->elements[current].tag == TAG_RT &&
-        p->elements[current].font_size_restore != 0;
+        element->tag == TAG_RT &&
+        element->font_size_restore != 0;
     const bool is_heading_el =
         (el[0] == 'h' && el[1] >= '1' && el[1] <= '6' && !el[2]);
     // Scripts are already drawn smaller than the text around them. A publisher
     // size on the same element is that same reduction, not a second one, and
     // would also shorten the line if it wraps there.
     const bool is_script_el =
-        p->elements[current].tag == TAG_SUPERSCRIPT ||
-        p->elements[current].tag == TAG_SUBSCRIPT ||
+        element->tag == TAG_SUPERSCRIPT ||
+        element->tag == TAG_SUBSCRIPT ||
         ((style_superscript || style_subscript) &&
          !book_xml_parser_support::IsBlockLevelElement(el));
     u8 new_font_px = 0;
@@ -269,15 +283,15 @@ void HandleCssInlineStylingStart(
       }
     }
     if (new_font_px) {
-      p->elements[current].font_size = new_font_px;
+      element->font_size = new_font_px;
       if (!rt_owns_font_size)
-        p->elements[current].font_size_restore = ts->GetPixelSize();
+        element->font_size_restore = ts->GetPixelSize();
       ts->SetPixelSize(new_font_px);
       parse_append_page_byte(p, TEXT_FONT_SIZE);
       parse_append_page_byte(p, new_font_px);
     } else if (!rt_owns_font_size) {
-      p->elements[current].font_size = 0;
-      p->elements[current].font_size_restore = 0;
+      element->font_size = 0;
+      element->font_size_restore = 0;
     }
   }
 
@@ -358,9 +372,9 @@ void HandleCssInlineStylingStart(
     }
     // parse_push zeroed this depth; never clobber a parent's entry with 0.
     if (color)
-      p->elements[current].color = color;
+      element->color = color;
     if (bg)
-      p->elements[current].bg_color = bg;
+      element->bg_color = bg;
     book_xml_parser_style_utils::SyncParsedColorMarkers(p);
   }
 }

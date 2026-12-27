@@ -48,10 +48,8 @@ static bool DocLooksLikeTocDoc(const parsedata_t *p) {
 
 void HandleAnchorStart(parsedata_t *p, const char **attr) {
   parse_push(p, TAG_ANCHOR);
-  const u8 current = (u8)(p->stacksize - 1);
-  p->elements[current].link_active = false;
-  p->elements[current].link_href_id = 0;
-  if (book_xml_inline_state::HasActiveStackHiddenStyle(p))
+  ElementState *element = parse_current_element(p);
+  if (!element || book_xml_inline_state::HasActiveStackHiddenStyle(p))
     return;
   const char *href = NULL;
   for (int i = 0; attr && attr[i]; i += 2) {
@@ -71,8 +69,8 @@ void HandleAnchorStart(parsedata_t *p, const char **attr) {
             ? footnote_utils::MarkNoteHref(resolved_href)
             : resolved_href);
     if (href_id != 0) {
-      p->elements[current].link_active = true;
-      p->elements[current].link_href_id = href_id;
+      element->link_active = true;
+      element->link_href_id = href_id;
       parse_append_page_byte(p, TEXT_LINK_START);
       parse_append_page_byte(p, (u32)href_id);
     }
@@ -80,11 +78,9 @@ void HandleAnchorStart(parsedata_t *p, const char **attr) {
 }
 
 void HandleAnchorEnd(parsedata_t *p, const AnchorHandlerFns &fns) {
-  if (p->stacksize > 0) {
-    const u8 current = (u8)(p->stacksize - 1);
-    if (p->elements[current].link_active && p->elements[current].link_href_id != 0)
-      parse_append_page_byte(p, TEXT_LINK_END);
-  }
+  const ElementState *element = parse_current_element(p);
+  if (element && element->link_active && element->link_href_id != 0)
+    parse_append_page_byte(p, TEXT_LINK_END);
   // TOC/Nav documents are dense anchor lists; force line breaks for readability.
   if (DocLooksLikeTocDoc(p) && book_xml_screen_advance::IsMidLine(p)) {
     fns.linefeed(p);
