@@ -1550,6 +1550,19 @@ void TestDocxReading() {
 
 // Text after a style change continues on the same line: a line may only end
 // where the next word would not have fitted.
+// The image viewer reads DOCX pictures the way it reads the other formats'.
+void TestDocxImageSource() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  test::ExpectEq("picture DOCX opens", OpenDocx(&book, "sizes.docx"), 0);
+  test::ExpectTrue("DOCX registers its picture", book.GetInlineImageCount() > 0);
+  image_memory::Bytes bytes;
+  test::ExpectTrue("DOCX picture can be read",
+                   book.ReadInlineImageSource(0, &bytes) && bytes.size() > 8);
+}
+
 void TestDocxWrapsAfterStyleChange() {
   Text text;
   BookContext ctx;
@@ -5563,6 +5576,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="fb2-storage") TestFb2ResourceStorageLimitsAndRecovery();
     else if(std::string(argv[1])=="docx") {
       TestDocxReading();
+      TestDocxImageSource();
       TestDocxPreparation();
       TestDocxWrapsAfterStyleChange();
       TestDocxDrawsEveryWord();
@@ -5653,6 +5667,7 @@ int main(int argc, char **argv) {
   TestDamagedOdtError();
   TestOdtHiddenText();
   TestDocxReading();
+  TestDocxImageSource();
   TestDocxPreparation();
   TestDocxWrapsAfterStyleChange();
   TestDocxDrawsEveryWord();

@@ -20,6 +20,7 @@
 #include "app/app.h"
 #include "app/status_layout_utils.h"
 #include "reader/reader_controls.h"
+#include "reader/image_viewer_formats.h"
 #include "book/book.h"
 #include "book/page.h"
 #include "shared/app_flow_utils.h"
@@ -214,8 +215,10 @@ void StatusController::UpdateStatus()
       const int selected = current_book->GetFocusedInlineLinkIndex();
       const char *hint = "A:link";
       if (selected >= 0 && selected < (int)items.size() && items[selected].kind == Page::IMAGE)
-        hint = items[selected].href_id ? "A:image X:link" : "A:image";
-      snprintf(page_msg, sizeof(page_msg), "%s", hint);
+        hint = image_view::SelectedImageHint(current_book->GetFileName(),
+                                             current_book->IsMobiFile(),
+                                             items[selected].href_id != 0);
+      snprintf(page_msg, sizeof(page_msg), "%s", hint ? hint : "");
     }
     const int page_width =
         app_.ts->GetStringWidth(page_msg, TEXT_STYLE_BROWSER);
@@ -336,7 +339,9 @@ void StatusController::UpdateStatus()
         const auto &items = focused_page->GetRenderedSelectables();
         const int selected = current_book->GetFocusedInlineLinkIndex();
         if (selected >= 0 && selected < (int)items.size() && items[selected].kind == Page::IMAGE)
-          hint = items[selected].href_id ? "A:image X:link" : "A:image";
+          hint = image_view::SelectedImageHint(current_book->GetFileName(),
+                                             current_book->IsMobiFile(),
+                                             items[selected].href_id != 0);
       }
       if (hint)
       {

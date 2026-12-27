@@ -18,6 +18,7 @@ static const int TEXT_STYLE_BROWSER = 1;
 
 #include "reader/back_stack.h"
 #include "reader/reader_controls.h"
+#include "reader/image_viewer_formats.h"
 struct Page {
   enum { IMAGE = 1 };
   struct Selectable { int kind, href_id; };
@@ -42,7 +43,11 @@ struct Book {
   int EstimateRemainingChapterMinutes() const { return -1; }
   int GetPageCount() const { return 10; }
   int GetPosition() const { return 2; }
-  int GetFocusedInlineLinkIndex() const { return -1; }
+  const char *name = "a.epub";
+  int focus = -1;
+  const char *GetFileName() const { return name; }
+  bool IsMobiFile() const { return false; }
+  int GetFocusedInlineLinkIndex() const { return focus; }
   u8 GetOrientation() const { return orientation; }
   Page *GetPage() { return &page; }
 };
@@ -102,7 +107,8 @@ struct App {
   AppMode mode = AppMode::Opening;
   AppMode GetMode() const { return mode; }
   Book *GetCurrentBook() const { return book; }
-  bool IsInlineLinkFocusActive() const { return false; }
+  bool link_focus = false;
+  bool IsInlineLinkFocusActive() const { return link_focus; }
 };
 
 long long dslibris_test_clock = 1000;
@@ -215,7 +221,37 @@ static void CheckBackHintLeavesRoomForProgress() {
   battery_available = false;
 }
 
+// "A:image" is offered only where the viewer opens, in both HUD layouts.
+static void CheckImageHint() {
+  struct Case { const char *name; int link; const char *want; };
+  const Case cases[] = {{"a.docx", 0, "A:image"}, {"a.epub", 1, "A:image X:link"},
+                        {"a.odt", 0, nullptr}, {"a.odt", 1, "X:link"}};
+  for (u8 orientation : {(u8)orientation_utils::ORIENT_LANDSCAPE,
+                         (u8)orientation_utils::ORIENT_TURNED_LEFT}) {
+    for (const Case &c : cases) {
+      App app;
+      Book book;
+      book.name = c.name;
+      book.focus = 0;
+      book.page.items = {{Page::IMAGE, c.link}};
+      app.book = &book;
+      app.mode = AppMode::Book;
+      app.link_focus = true;
+      app.ts->orientation = orientation;
+      StatusController status(app);
+      status.UpdateStatus();
+      std::string shown;
+      for (const auto &line : app.ts->printed)
+        if (line.value.find(':') != std::string::npos &&
+            line.value.find_first_of("AX") == 0)
+          shown = line.value;
+      test::ExpectStrEq(c.name, shown.c_str(), c.want ? c.want : "");
+    }
+  }
+}
+
 int main() {
+  CheckImageHint();
   CheckBackHintLeavesRoomForProgress();
   CheckOpening(orientation_utils::ORIENT_LANDSCAPE);
   CheckOpening(orientation_utils::ORIENT_TURNED_LEFT);

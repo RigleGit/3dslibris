@@ -1,6 +1,7 @@
 #include "reader/reader_layout_state.h"
 #include "reader/image_viewer_session.h"
 #include "reader/image_view_utils.h"
+#include "reader/image_viewer_formats.h"
 #include "app/frame_input.h"
 #include "app/screen_idle_controller.h"
 #include "app/app_mode.h"
@@ -102,8 +103,9 @@ struct Book {
   }
   bool GetInlineImageMetadata(u16, InlineImageMetadata *) { return false; }
   Page page;
+  const char *name = "book.epub";
   const char *GetFileName() {
-    return "book.epub";
+    return name;
   }
   bool IsMobiFile() {
     return false;
@@ -127,9 +129,6 @@ struct Book {
     return 1;
   }
 };
-bool HasExtCI(const char *, const char *) {
-  return true;
-}
 struct Prefs {
   int control_scheme_portrait = 0, control_scheme_landscape = 0;
 };
@@ -194,11 +193,7 @@ struct ReaderController {
   void RunImageViewerFrame(const FrameInput &);
   void SuspendImageViewer();
 };
-// Mirrors shared/book_ext_utils.h on top of this file's HasExtCI stub.
-namespace book_ext_utils {
-inline bool IsMobiFamily(const char *n) { return HasExtCI(n, ".mobi"); }
-inline bool IsFb2Family(const char *n) { return HasExtCI(n, ".fb2"); }
-}
+#include "shared/book_ext_utils.h"
 #include "ui/scoped_text_state.h"
 #include "image_viewer_under_test.inc"
 
@@ -253,6 +248,21 @@ struct Fixture {
     Input(KEY_TOUCH, KEY_TOUCH, b.x + b.w / 2, b.y + b.h / 2);
   }
 };
+// Every format whose pictures the book can hand over opens them.
+void TestFormats() {
+  for (const char *name : {"a.epub", "a.fb2", "a.fbz", "a.docx", "a.docm",
+                           "a.dotx", "a.DOTM", "a.odt", "a.txt"}) {
+    App app;
+    ReaderController reader{app};
+    app.book.name = name;
+    reader.OpenImageViewer();
+    const bool want = !strstr(name, ".odt") && !strstr(name, ".txt");
+    if ((app.mode == AppMode::ImageViewer) != want) {
+      fprintf(stderr, "%s: viewer %s\n", name, want ? "did not open" : "opened");
+      assert(false);
+    }
+  }
+}
 void TestLayout() {
   for (unsigned char orientation : {0, 1, 2}) {
     Fixture f(orientation);
@@ -587,6 +597,7 @@ int main(int argc, char **argv) {
   }
   if (argc == 1 || strcmp(argv[1], "layout") == 0)
     TestLayout();
+  TestFormats();
   if (argc == 1 || strcmp(argv[1], "actions") == 0)
     TestActions();
   if (argc == 1 || strcmp(argv[1], "unavailable") == 0)

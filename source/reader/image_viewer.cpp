@@ -1,6 +1,7 @@
 #include "app/reader_controller.h"
 #include "reader/image_viewer_session.h"
 #include "reader/image_view_utils.h"
+#include "reader/image_viewer_formats.h"
 #include "app/app.h"
 #include "app/screen_idle_controller.h"
 #include "book/book.h"
@@ -20,7 +21,6 @@
 #include <algorithm>
 #include <cmath>
 #include <new>
-#include "shared/book_ext_utils.h"
 
 namespace {
 // Preserve reader text state, since closing the viewer must not change layout.
@@ -167,8 +167,7 @@ void ReaderController::SuspendImageViewer() {
 void ReaderController::OpenImageViewer() {
   Book *book = app_.GetCurrentBook();
   if (!book ||
-      (!HasExtCI(book->GetFileName(), ".epub") && !book->IsMobiFile() &&
-       !book_ext_utils::IsFb2Family(book->GetFileName())) ||
+      !image_view::SupportsViewer(book->GetFileName(), book->IsMobiFile()) ||
       !book->GetPageCount() || app_.ShouldAbortWork() || app_.BookNeedsRelayout(book))
     return;
   if (book->GetPosition() >= book->GetPageCount())
