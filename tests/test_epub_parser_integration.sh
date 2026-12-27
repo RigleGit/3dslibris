@@ -54,7 +54,7 @@ EOF
 
 # tests/stubs MUST precede include/ so stub ui/text.h and shared/main.h
 # override the FreeType-dependent real headers.
-# No book_parser.cpp: EPUB test calls epub_parser::Open directly,
+# No book_parser.cpp: the EPUB test drives epub_parser::Preparation directly,
 # avoiding the full format dispatch table and other format parsers.
 "$CXX_BIN" -std=c++11 -DunzLocateFile=ObserveTocLocate \
   ${CXXFLAGS:-} \
