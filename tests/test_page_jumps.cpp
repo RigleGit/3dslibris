@@ -125,6 +125,8 @@ public:
   struct {
     Text *value;
     Text *get() const { return value; }
+    Text *operator->() const { return value; }
+    explicit operator bool() const { return value != nullptr; }
   } ts{&text};
   Book *current = nullptr;
   ReaderController *reader = nullptr;
@@ -140,6 +142,7 @@ public:
   std::unique_ptr<Prefs> prefs{new Prefs};
   KeyMap key = {};
   u8 colorMode = 0;
+  void SetColorMode(int mode);
   bool focus_active = false, hold_armed = false, hold_consumed = false;
   uint64_t hold_started = 0;
   reader::PageRepeatState repeat;

@@ -54,6 +54,7 @@ struct Text {
   std::string fonts[TEXT_STYLE_MONO_BOLDITALIC + 1], fallbacks[4], fontdir;
   int GetColorMode() const { return color; }
   void SetColorMode(int value) { color=value; }
+  void MarkAllScreensDirty() {}
   int GetPixelSize() const { return size; }
   void SetPixelSize(u8 value) { size=value; }
   std::string GetFontFile(int style) const { return fonts[style]; }
@@ -121,6 +122,7 @@ struct App {
   Book *GetCurrentBook() const { return current; }
   void SetCurrentBook(Book *book) { current=book; }
   void SetSelectedBook(Book *book) { selected=book; }
+  void SetColorMode(int mode);
   Book *shown=nullptr; // Selected together with its library page.
   void SelectBookAndShowPage(Book *book) { selected=shown=book; }
   Book *RestoreSavedBookSelection(const char *folder, const char *file) {
@@ -138,7 +140,8 @@ struct App {
   void CloseBookToReopenLater();
 };
 namespace reader_internal { static void ClearSavedRelayoutState(Book *) {} }
-static void UiButtonSkin_SetColorMode(int) {}
+static int g_skin_mode = 0;
+static void UiButtonSkin_SetColorMode(int mode) { g_skin_mode = mode; }
 struct parsedata_t { Prefs *prefs=nullptr; Text *ts=nullptr; App *reporter=nullptr; Book *book=nullptr; };
 static void parse_init(parsedata_t *data) { *data=parsedata_t(); }
 namespace xml { namespace book {
@@ -572,6 +575,15 @@ static void TestCorruptMainRecovery() {
 }
 // Re-entering a folder builds new Book objects; the date of a book read since
 // the settings file was loaded must be the new one.
+static void TestColorModeRead() {
+  CleanPrefsFiles();
+  WriteXml("<dslibris><screen colorMode=\"3\"/></dslibris>");
+  App app; app.ts.reset(new Text()); Prefs prefs(&app);
+  g_skin_mode=0;
+  assert(prefs.Read() == 0);
+  assert(app.colorMode == 3 && app.ts->color == 3 && g_skin_mode == 3);
+  CleanPrefsFiles();
+}
 static void TestLastOpenedSurvivesReentry() {
   CleanPrefsFiles();
   WriteXml("<dslibris><books><book file=\"a.epub\" folder=\"f\" page=\"2\" lastOpened=\"100\"/>"
@@ -861,6 +873,7 @@ int main() {
   TestReadContracts();
   TestSavedBookStateBytes();
   TestEbookImagesOption();
+  TestColorModeRead();
   TestControlSchemeOption();
   TestScreenIdleOptions();
   TestParagraphPreferenceContracts();

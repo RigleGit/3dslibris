@@ -13,6 +13,7 @@
 #include "app/library_controller.h"
 #include "library/browser_view_utils.h"
 #include "settings/prefs.h"
+#include "ui/ui_button_skin.h"
 
 bool App::IsFontMode(AppMode mode)
 {
@@ -33,6 +34,15 @@ void App::SetMode(AppMode mode) {
       library_controller_)
     library_controller_->LayoutBrowserNavButtons();
   nav_.mode = mode;
+}
+
+void App::SetColorMode(int mode) {
+  if (!ts)
+    return;
+  colorMode = static_cast<u8>(mode);
+  ts->SetColorMode(mode);
+  UiButtonSkin_SetColorMode(colorMode);
+  ts->MarkAllScreensDirty();
 }
 
 Book *App::GetSelectedBook() const { return nav_.browser.selected_book; }

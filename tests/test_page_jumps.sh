@@ -25,6 +25,7 @@ extract app/app_views.cpp 'void App::ShowSettingsView('
 if grep -q '^void App::LeaveLinkFocus(' "$TEST_ROOT/source/app/app_views.cpp"; then
   extract app/app_views.cpp 'void App::LeaveLinkFocus('
 fi
+extract app/app_accessors.cpp 'void App::SetColorMode('
 build_test test_page_jumps -- -I"$TASK_TMP" -I"$TEST_ROOT/tests/stubs" -I"$TEST_ROOT/include" \
   "$TEST_ROOT/tests/test_page_jumps.cpp" "$TEST_ROOT/source/reader/footnote_utils.cpp" \
   "$TEST_ROOT/source/reader/page_repeat_utils.cpp" "$TEST_ROOT/source/reader/fixed_layout_input_utils.cpp" \

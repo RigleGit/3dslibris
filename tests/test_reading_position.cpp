@@ -151,6 +151,7 @@ struct App {
   bool landscape=false, abort_work=false;
   reader::ReaderLayoutState reader_layout;
   int colorMode=0, reopen=0;
+  void SetColorMode(int mode);
   std::string fontdir, bookdir;
   std::vector<Book *> books;
   Book *current=nullptr, *selected=nullptr;

@@ -35,7 +35,6 @@
 #include "shared/sd_space_monitor.h"
 #include "ui/notice_queue.h"
 #include "ui/text.h"
-#include "ui/ui_button_skin.h"
 #include "ui/scoped_text_state.h"
 #include "app/version.h"
 
@@ -259,7 +258,6 @@ int StartupController::RunBootSequence()
              prefs_read_err);
     app_.PrintStatus(msg);
   }
-  UiButtonSkin_SetColorMode(app_.colorMode);
 
   printf("Loading fonts...\n");
 #ifdef DSLIBRIS_DEBUG

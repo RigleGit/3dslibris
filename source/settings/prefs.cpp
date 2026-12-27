@@ -154,10 +154,7 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
       if (!strcmp(attr[i], "brightness")) {
         // Ignored on 3DS (brightness is system-managed).
       } else if (!strcmp(attr[i], "colorMode")) {
-        int mode = atoi(attr[i + 1]);
-        app->colorMode = mode;
-        ts->SetColorMode(mode);
-        UiButtonSkin_SetColorMode(mode);
+        app->SetColorMode(atoi(attr[i + 1]));
       } else if (!strcmp(attr[i], "flip")) {
         portrait_orientation = atoi(attr[i + 1])
                                    ? orientation_utils::ORIENT_TURNED_RIGHT

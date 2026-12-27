@@ -2,6 +2,7 @@
 #include "settings/prefs_button_context_utils.h"
 #include "test_assert.h"
 #include "settings/color_mode_cycle.h"
+#include "ui/ui_button_skin.h"
 #include "settings/prefs_action_utils.h"
 #include "settings/prefs_input_utils.h"
 #include "settings/prefs_style_value_utils.h"
@@ -21,6 +22,8 @@ struct App {
   Prefs *prefs=nullptr; bool reopen=false; u8 colorMode=0; int layout_dirty=0;
   reader::ReaderLayoutState reader_layout;
   void MarkBookLayoutDirty() { ++layout_dirty; }
+  Text *ts=nullptr;
+  void SetColorMode(int mode);
 };
 struct Book {
   bool reflowable=true; int indent=-1, block=-1, horizontal=-1, text_align=-1;
@@ -39,6 +42,7 @@ struct Book {
 };
 static int skin_color=-1;
 void UiButtonSkin_SetColorMode(int v) { skin_color=v; }
+#include "set_color_mode.inc"
 #include "prefs_actions_under_test.inc"
 
 namespace {
@@ -87,6 +91,7 @@ void CheckDrawablePage(const settings::PrefsPageContext &page) {
 
 static void TestSettingsActions() {
   App app; Prefs prefs; Text text; Book book; app.prefs=&prefs;
+  app.ts=&text;
   ToggleClockFormatSetting(&prefs);
   assert(!prefs.time24h && prefs.writes == 1);
   ToggleClockFormatSetting(&prefs);
@@ -96,7 +101,7 @@ static void TestSettingsActions() {
   // The real action keeps text, button skin and App color synchronized.
   for (int color : {2, 5, -1, 8}) {
     text.color=color; const int redraws=text.redraws, requested=prefs.writes;
-    settings::CycleColorMode(&text, &app.colorMode, app.prefs);
+    settings::CycleColorMode(app);
     const int expected=color == 2 ? 3 : 0;
     assert(text.color == expected && app.colorMode == expected && skin_color == expected);
     assert(prefs.writes == requested + 1);
@@ -171,7 +176,8 @@ static void TestSettingsActions() {
   ToggleEbookImagesSetting(nullptr);
   ToggleClockFormatSetting(nullptr); ToggleReopenLastBookSetting(nullptr);
   TogglePublisherTextIndentSetting(nullptr, &book, true);
-  settings::CycleColorMode((Text *)nullptr, &app.colorMode, app.prefs);
+  app.ts=nullptr;
+  settings::CycleColorMode(app);
   assert(prefs.writes == writes);
 }
 static void TestSettingsInputContext() {

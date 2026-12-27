@@ -13,6 +13,7 @@ fi
 extract source/settings/prefs.cpp 'void Prefs::Init()'
 extract source/settings/app_prefs.cpp 'static void ShowSelectedBrowserPage('
 extract source/app/app_accessors.cpp 'void App::SelectBookAndShowPage('
+extract source/app/app_accessors.cpp 'void App::SetColorMode('
 extract source/settings/app_prefs.cpp 'void SettingsController::ResetToDefaults('
 build_test test_prefs_reset -- -I"$TASK_TMP" -I"$ROOT/tests/stubs" -I"$ROOT/include" \
   "$ROOT/tests/test_prefs_reset.cpp" "$ROOT/source/library/browser_view_utils.cpp" \

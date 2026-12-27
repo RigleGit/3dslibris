@@ -336,7 +336,7 @@ void LibraryController::browser_handleevent(const FrameInput &input) {
   }
 
   else if (keys & app_.key.x) {
-    settings::CycleColorMode(app_.ts.get(), &app_.colorMode, app_.prefs.get());
+    settings::CycleColorMode(app_);
     g_marquee.Reset();
     app_.SetBrowserDirty(true);
   }

@@ -6,6 +6,7 @@ TASK_TMP="$(mktemp -d)"
 trap 'rm -rf "$TASK_TMP"' EXIT
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp" 'static void ApplyParagraphPreferences(' > "$TASK_TMP/prefs_read_callbacks.inc"
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp" 'static void ApplySavedOverrides(' >> "$TASK_TMP/prefs_read_callbacks.inc"
+python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/app/app_accessors.cpp" 'void App::SetColorMode(' >> "$TASK_TMP/prefs_read_callbacks.inc"
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp" 'static SavedBookState CaptureSavedState(' >> "$TASK_TMP/prefs_read_callbacks.inc"
 printf '%s\n' 'namespace xml { namespace prefs {' >> "$TASK_TMP/prefs_read_callbacks.inc"
 for signature in 'static bool MatchesBookFilename(' 'void start(' 'void end('; do

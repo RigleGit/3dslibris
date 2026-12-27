@@ -138,6 +138,9 @@ public:
   void parse_error(XML_ParserStruct *ps);
   AppMode GetMode() const;
   void SetMode(AppMode mode);
+  //! The only way to change the colour mode: text, gradients, buttons and the
+  //! redraw of both screens. Saving it is the caller's business.
+  void SetColorMode(int mode);
   Book *GetSelectedBook() const;
   void SetSelectedBook(Book *book);
   void SelectBookAndShowPage(Book *book);

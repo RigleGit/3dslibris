@@ -559,7 +559,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
       if (GoBack(book, ts))
         status_dirty = true;
     } else if (keys & ctrl.color_cycle) {
-      settings::CycleColorMode(ts, &app.colorMode, app.prefs.get());
+      settings::CycleColorMode(app);
       book_nav::DrawPage(book, ts);
       status_dirty = true;
     } else if (keys & ctrl.focus_hold) {

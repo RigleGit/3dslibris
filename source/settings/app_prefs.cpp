@@ -30,7 +30,6 @@
 #include "library/cover_cache.h"
 #include "reader/reader_control_scheme.h"
 #include "ui/button.h"
-#include "ui/ui_button_skin.h"
 #include "shared/color_utils.h"
 #include "shared/debug_log.h"
 #include "shared/orientation_utils.h"
@@ -1302,11 +1301,7 @@ void SettingsController::ResetToDefaults() {
     app_.SetOrientation(defaults.orientation);
   app_.ts->SetPixelSize(defaults.font_size);
   app_.ts->linespacing = defaults.line_spacing;
-  // Keep App::colorMode (gradients, menus) in step with Text and the button skin.
-  app_.colorMode = 0;
-  app_.ts->SetColorMode(0);
-  UiButtonSkin_SetColorMode(0);
-  app_.ts->MarkAllScreensDirty();
+  app_.SetColorMode(0);
   const BrowserViewMode old_view = app_.prefs->browser_view_mode;
   const LibrarySortMode old_sort = app_.prefs->library_sort_mode;
   app_.prefs->ResetSettings();
@@ -1394,7 +1389,7 @@ void SettingsController::PrefsHandlePress() {
   }
 
   if (selected_button == PREFS_BUTTON_COLORMODE) {
-    settings::CycleColorMode(app_.ts.get(), &app_.colorMode, app_.prefs.get());
+    settings::CycleColorMode(app_);
     PrefsRefreshButton(PREFS_BUTTON_COLORMODE);
     app_.MarkPrefsDirty();
     return;

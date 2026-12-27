@@ -28,15 +28,17 @@ public:
   struct Screen {
     int linespacing = 0;
     void SetPixelSize(int) {}
-    void SetColorMode(int) {}
+    int color = 0, dirtied = 0;
+    void SetColorMode(int v) { color = v; }
     void SetTopScreenWideMode(bool) {}
-    void MarkAllScreensDirty() {}
+    void MarkAllScreensDirty() { ++dirtied; }
   } screen, *ts = &screen;
   int colorMode = 0;
   bool reopen = true;
   Book book;
   Book *selected = &book;
   int book_index = 9, page_start = -1, resorts = 0, covers = 0;
+  void SetColorMode(int mode);
   void SetOrientation(u8 v) { reader_layout.orientation = v; }
   void MarkBookLayoutDirty() {}
   void MarkPrefsDirty() {}
@@ -56,7 +58,8 @@ public:
 };
 
 static void ApplyScreenIdleSettings(const Prefs *) {}
-static void UiButtonSkin_SetColorMode(int) {}
+static int g_skin_mode = 0;
+static void UiButtonSkin_SetColorMode(int mode) { g_skin_mode = mode; }
 
 struct SettingsController {
   App app_;
@@ -91,7 +94,14 @@ int main() {
   c.app_.reader_layout.hyphenation = false;
   c.app_.reader_layout.orientation = orientation_utils::ORIENT_LANDSCAPE;
 
+  c.app_.colorMode = c.app_.screen.color = g_skin_mode = 3;
+
   c.ResetToDefaults();
+
+  test::ExpectEq("App colour mode", c.app_.colorMode, 0);
+  test::ExpectEq("text colour mode", c.app_.screen.color, 0);
+  test::ExpectEq("button skin", g_skin_mode, 0);
+  test::ExpectTrue("screens redrawn", c.app_.screen.dirtied > 0);
 
 #define CHECK_DEFAULT(field)                                                   \
   test::ExpectEq(#field, (int)prefs.field, (int)fresh.field)
