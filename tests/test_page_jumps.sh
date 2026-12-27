@@ -16,6 +16,15 @@ for name, start, target in (
     line = text.count("\n", 0, at) + 1
     out.joinpath(target).write_text(f'#line {line} "{source}"\n' + text[at:])
 PY
+extract() {
+  python3 "$TEST_ROOT/tests/extract_test_function.py" "$TEST_ROOT/source/$1" "$2" >> "$TASK_TMP/link_focus.inc"
+}
+extract reader/image_viewer.cpp 'void ReaderController::InvalidateImageViewer('
+extract reader/image_viewer.cpp 'void ReaderController::CloseImageViewer('
+extract app/app_views.cpp 'void App::ShowSettingsView('
+if grep -q '^void App::LeaveLinkFocus(' "$TEST_ROOT/source/app/app_views.cpp"; then
+  extract app/app_views.cpp 'void App::LeaveLinkFocus('
+fi
 build_test test_page_jumps -- -I"$TASK_TMP" -I"$TEST_ROOT/tests/stubs" -I"$TEST_ROOT/include" \
   "$TEST_ROOT/tests/test_page_jumps.cpp" "$TEST_ROOT/source/reader/footnote_utils.cpp" \
   "$TEST_ROOT/source/reader/page_repeat_utils.cpp" "$TEST_ROOT/source/reader/fixed_layout_input_utils.cpp" \

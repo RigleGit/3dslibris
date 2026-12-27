@@ -542,7 +542,7 @@ void ReaderController::CloseBook(bool persist_progress)
   InvalidateImageViewer();
   InvalidateSearch(true);
   Book *bookcurrent_ = app_.GetCurrentBook();
-  app_.SetInlineLinkFocusActive(false);
+  app_.LeaveLinkFocus();
   app_.SetInlineLinkHoldArmed(false);
   app_.SetInlineLinkHoldConsumed(false);
   app_.SetInlineLinkHoldStartedAtMs(0);

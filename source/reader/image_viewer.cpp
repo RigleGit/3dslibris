@@ -137,10 +137,9 @@ void ReaderController::InvalidateImageViewer() {
     return;
   Book *book = app_.GetCurrentBook();
   if (book && book == image_viewer_->book) {
-    book->ClearFocusedInlineLink();
     book->ResetReadingPaceEstimate();
   }
-  app_.SetInlineLinkFocusActive(false);
+  app_.LeaveLinkFocus();
   app_.SetInlineLinkHoldArmed(false);
   app_.SetInlineLinkHoldConsumed(true);
   image_viewer_.reset();

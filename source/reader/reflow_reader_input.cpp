@@ -58,13 +58,9 @@ static bool CurrentPageHasInlineLinks(Book *book) {
   return links && !links->empty();
 }
 
-static void ExitInlineLinkFocus(App *app, Book *book) {
-  if (book)
-    book->ClearFocusedInlineLink();
-  if (app)
-    app->SetInlineLinkFocusActive(false);
-  if (app)
-    app->ResetPageRepeat();
+static void ExitInlineLinkFocus(App &app) {
+  app.LeaveLinkFocus();
+  app.ResetPageRepeat();
 }
 
 static void FinishInlineLinkHold(App &app, bool still_held) {
@@ -410,7 +406,7 @@ static bool HandleNotePopup(App &app, Book *book, Text *ts,
   if (keys & go) {
     const uint16_t target = g_note_popup.target_page;
     CloseNotePopup(book, ts);
-    ExitInlineLinkFocus(&app, book);
+    ExitInlineLinkFocus(app);
     JumpAndDraw(book, ts, target, true);
     return true;
   }
@@ -484,7 +480,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
         ctrl.link_prev & link_repeat_mask, now_ms, kPageRepeatInitialDelayMs,
         kPageRepeatIntervalMs);
     if (keys & ctrl.link_exit) {
-      ExitInlineLinkFocus(&app, book);
+      ExitInlineLinkFocus(app);
       book_nav::DrawPage(book, ts);
       status_dirty = true;
     } else if (keys & KEY_TOUCH) {
@@ -500,7 +496,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
       }
       const FollowResult followed = FollowFocusedInlineLink(book, ts);
       if (followed == FOLLOW_JUMPED) {
-        app.SetInlineLinkFocusActive(false);
+        app.LeaveLinkFocus();
         status_dirty = true;
       } else if (followed == FOLLOW_POPUP) {
         status_dirty = true;
@@ -511,7 +507,7 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
       if (targets && selected >= 0 && selected < (int)targets->size() &&
           (*targets)[selected].kind == Page::IMAGE &&
           FollowFocusedInlineLink(book, ts) == FOLLOW_JUMPED) {
-        app.SetInlineLinkFocusActive(false); status_dirty = true;
+        app.LeaveLinkFocus(); status_dirty = true;
       }
     } else if ((keys & ctrl.link_next) ||
                link_repeat == reader::PAGE_REPEAT_NEXT) {
@@ -522,10 +518,10 @@ bool HandleInBook(App &app, Book *book, Text *ts, Prefs * /*prefs*/,
       if (MoveInlineLinkFocusSequential(book, ts, -1))
         status_dirty = true;
     } else if (keys & ctrl.back_to_library) {
-      ExitInlineLinkFocus(&app, book);
+      ExitInlineLinkFocus(app);
       app.ShowLibraryView();
     } else if (keys & ctrl.open_settings) {
-      ExitInlineLinkFocus(&app, book);
+      ExitInlineLinkFocus(app);
       app.ShowSettingsView(true);
       app.prefs->Write();
     }

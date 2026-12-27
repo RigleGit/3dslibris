@@ -246,6 +246,8 @@ public:
   void SetPdfStickActiveFrames(int frames);
   bool IsInlineLinkFocusActive() const;
   void SetInlineLinkFocusActive(bool active);
+  // Link selection is kept both here and in the book; leaves both.
+  void LeaveLinkFocus();
   bool IsInlineLinkHoldArmed() const;
   void SetInlineLinkHoldArmed(bool armed);
   bool IsInlineLinkHoldConsumed() const;

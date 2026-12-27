@@ -52,7 +52,7 @@ struct App {
   void FlushReadingStats(bool) {}
   void ResetPageRepeat() {}
   size_t PauseBrowserJobs() { return 0; }
-  void SetInlineLinkFocusActive(bool) {}
+  void LeaveLinkFocus() {}
   void SetInlineLinkHoldArmed(bool) {}
   void SetInlineLinkHoldConsumed(bool) {}
   void SetInlineLinkHoldStartedAtMs(u64) {}

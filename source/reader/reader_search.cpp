@@ -68,8 +68,7 @@ void ReaderController::OpenSearch() {
   s.active = s.editor = s.dirty = s.wait_release = true;
   s.has_match = false; s.message.clear(); s.selected = 0;
   s.keyboard_pending = s.query.empty(); s.release_ms = osGetTime();
-  app_.SetInlineLinkFocusActive(false);
-  book->ClearFocusedInlineLink();
+  app_.LeaveLinkFocus();
   app_.ResetPageRepeat();
   for (int i = 0; i < 4; ++i) {
     s.buttons[i].Init(app_.ts.get());

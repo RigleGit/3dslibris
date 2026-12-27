@@ -81,6 +81,7 @@ public:
   bool RequestReflowPage(int) { return true; }
   int AdvanceReflowPageCache() { return 0; }
   void CancelReflowPageRequest() {}
+  void ResetReadingPaceEstimate() {}
   void ResetCbzFailureState() {}
   reader::BackStack &GetNavBackStack() { return back; }
   bool FindChapterAnchorPage(const std::string &, u16 *page) {
@@ -104,9 +105,38 @@ struct Prefs {
   void RequestWrite() {}
 };
 
+class App;
+struct ReaderImageViewerSession {
+  Book *book;
+  int selection;
+};
+struct ReaderController {
+  App &app_;
+  std::unique_ptr<ReaderImageViewerSession> image_viewer_;
+  explicit ReaderController(App &app) : app_(app) {}
+  bool ImageViewerValid() const { return image_viewer_ != nullptr; }
+  void InvalidateImageViewer();
+  void CloseImageViewer();
+};
+
 class App {
 public:
   Text text;
+  struct {
+    Text *value;
+    Text *get() const { return value; }
+  } ts{&text};
+  Book *current = nullptr;
+  ReaderController *reader = nullptr;
+  struct SettingsStub { void ShowSettingsView(bool) {} } settings;
+  SettingsStub *settings_controller_ = &settings;
+  Book *GetCurrentBook() const { return current; }
+  Book *bookcurrent() const { return current; }
+  void LeaveLinkFocus();
+  void InvalidateImageViewer() { reader->InvalidateImageViewer(); }
+  void InvalidateSearch(bool) {}
+  void ShowCurrentBookView() {}
+  void ShowSettingsView(bool from_book);
   std::unique_ptr<Prefs> prefs{new Prefs};
   KeyMap key = {};
   u8 colorMode = 0;
@@ -130,7 +160,6 @@ public:
   void ToggleBookmark() {}
   void OpenImageViewer() {}
   void ShowLibraryView() {}
-  void ShowSettingsView(bool) {}
   touchPosition MapTouch(const FrameInput &) { return {}; }
 };
 
@@ -152,6 +181,7 @@ void Draw(Text *, const State &, unsigned char) {}
 
 #include "page_nav.inc"
 #include "reflow_input.inc"
+#include "link_focus.inc"
 
 enum : u32 {
   GO = 1, X = 2, PAGE_NEXT = 4, MARK_NEXT = 8, MARK_PREV = 16
@@ -160,8 +190,11 @@ enum : u32 {
 struct Reader {
   App app;
   Book book;
+  ReaderController controller{app};
   ReaderControls ctrl = {};
   Reader() {
+    app.current = &book;
+    app.reader = &controller;
     ctrl.link_activate = GO;
     ctrl.color_cycle = X;
     ctrl.page_next = PAGE_NEXT;
@@ -238,7 +271,37 @@ static void TurningPagesAndBookmarks(unsigned bookmark_back) {
   ExpectAt(r, 1, 2 * bookmark_back);
 }
 
+// A picture was selected and opened; the viewer is now showing it.
+static void OpenViewer(Reader &r) {
+  r.book.focus = 0;
+  r.app.focus_active = true;
+  r.controller.image_viewer_.reset(new ReaderImageViewerSession{&r.book, 0});
+}
+
+static void BackFromViewerKeepsThePicture() {
+  Reader r;
+  OpenViewer(r);
+  r.controller.CloseImageViewer();
+  assert(r.app.focus_active && r.book.focus == 0);
+}
+
+// SELECT in the viewer is CloseImageViewer followed by the settings.
+static void SettingsFromViewerLeaveLinkSelection() {
+  Reader r;
+  OpenViewer(r);
+  r.controller.CloseImageViewer();
+  r.app.ShowSettingsView(true);
+  // A new letter size picked here must not show a link marked.
+  assert(!r.app.focus_active && r.book.focus == -1);
+  // Index, bookmarks and "go to page" end in a jump: the page keys still turn.
+  assert(book_nav::Jump(&r.book, 5, true));
+  r.Press(PAGE_NEXT);
+  assert(r.book.position == 6);
+}
+
 int main() {
+  BackFromViewerKeepsThePicture();
+  SettingsFromViewerLeaveLinkSelection();
   FollowLinkAndReturn();
   OpenNoteGoToItAndReturn();
   TurningPagesAndBookmarks(1);
