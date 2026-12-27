@@ -11,7 +11,7 @@ public:
   bool screentop_dirty = false, screenbottom_dirty = false;
   framebuffer_blit_utils::DirtyRect screentop_dirty_rect, screenbottom_dirty_rect;
   bool linebegan = false, bold = false, italic = false;
-  bool usefgcolor = false, usebgcolor = false;
+  bool usefgcolor = false;
   u16 fgcolor = 0;
   Color bgcolor;
   Margin margin;

@@ -49,7 +49,6 @@ Text::Text() : reporter_(nullptr), wide_top_pixels_(nullptr), wide_top_fb_cache_
   bgcolor.b = 15;
   fgcolor = 0;
   usefgcolor = false;
-  usebgcolor = false;
   linespacing = 1;
 
   linebegan = false;
@@ -182,9 +181,6 @@ void Text::SetClipToContentEnabled(bool enabled) {
   tr->SetClipToContentEnabled(enabled);
 }
 
-void Text::SetScriptScale(float s) { if (tr) tr->SetScriptScale(s); }
-float Text::GetScriptScale() const { return tr ? tr->GetScriptScale() : 1.0f; }
-
 void Text::SetOrientation(u8 orientation) {
   if (tr->GetOrientation() != orientation) {
     fixed_layout_gpu::Software(this, true);
@@ -226,8 +222,6 @@ void Text::SetTextColorOverride(u16 color) { tr->SetTextColorOverride(color); }
 
 void Text::ClearTextColorOverride() { tr->ClearTextColorOverride(); }
 
-void Text::SetFace(u8 astyle) { tr->SetStyle((int)astyle); }
-
 void Text::SetFontFile(const char *path, u8 style) { fm->SetFontFile(path, style); }
 
 bool Text::SetFallbackFontFile(int index, const char *path) {
@@ -257,8 +251,6 @@ void Text::MarkScreenDirty(u16 *target) { tr->MarkScreenDirty(target); }
 void Text::MarkScreenDirtyRect(u16 *target, int x0, int y0, int x1, int y1) {
   tr->MarkScreenDirtyRect(target, x0, y0, x1, y1);
 }
-
-void Text::MarkCurrentScreenDirty() { tr->MarkCurrentScreenDirty(); }
 
 void Text::MarkCurrentScreenDirtyRect(int x0, int y0, int x1, int y1) {
   tr->MarkCurrentScreenDirtyRect(x0, y0, x1, y1);

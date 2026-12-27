@@ -70,7 +70,7 @@ int main() {
   b = a; b.margin_left = 0;          EXPECT(Diff(a, b) == kDiffMargins);
   b = a; b.linespacing = 2;          EXPECT(Diff(a, b) == kDiffTs);
   b = a; b.fg_override = 1;          EXPECT(Diff(a, b) == kDiffTs);
-  b = a; b.bg_rgb = 1;               EXPECT(Diff(a, b) == kDiffTs);
+  b = a; b.fg_color = 1;             EXPECT(Diff(a, b) == kDiffTs);
   // Several changes accumulate.
   b = a; b.font_revision = 6; b.pixel_size = 16;
   EXPECT(Diff(a, b) == (kDiffFont | kDiffSize));

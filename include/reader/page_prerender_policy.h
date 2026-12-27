@@ -40,8 +40,8 @@ struct Key {
   unsigned selectables; // rendered_selectables_.size() produced by the draw
   int margin_left, margin_right, margin_top, margin_bottom;
   int linespacing;
-  int fg_override, bg_override; // usefgcolor / usebgcolor
-  unsigned fg_color, bg_rgb;
+  int fg_override; // usefgcolor
+  unsigned fg_color;
 };
 
 enum DiffBit {
@@ -81,8 +81,7 @@ inline unsigned Diff(const Key &a, const Key &b) {
       a.margin_top != b.margin_top || a.margin_bottom != b.margin_bottom)
     d |= kDiffMargins;
   if (a.linespacing != b.linespacing || a.fg_override != b.fg_override ||
-      a.bg_override != b.bg_override || a.fg_color != b.fg_color ||
-      a.bg_rgb != b.bg_rgb)
+      a.fg_color != b.fg_color)
     d |= kDiffTs;
   return d;
 }

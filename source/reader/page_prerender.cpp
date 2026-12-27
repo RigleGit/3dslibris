@@ -91,11 +91,7 @@ Key MakeKey(Book *book, Text *ts, int page_index) {
   k.margin_bottom = ts->margin.bottom;
   k.linespacing = ts->linespacing;
   k.fg_override = ts->usefgcolor ? 1 : 0;
-  k.bg_override = ts->usebgcolor ? 1 : 0;
   k.fg_color = ts->usefgcolor ? ts->fgcolor : 0; // stale when not in use
-  k.bg_rgb = !ts->usebgcolor ? 0u
-             : ((unsigned)ts->bgcolor.r << 16) | ((unsigned)ts->bgcolor.g << 8) |
-                   (unsigned)ts->bgcolor.b;
   return k;
 }
 

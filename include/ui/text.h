@@ -50,7 +50,6 @@ public:
   } bgcolor;
   u16 fgcolor;
   bool usefgcolor;
-  bool usebgcolor;
   //! Pointers to screens and which one is current.
   u16 *screen, *screentop, *screenbottom;
   //! Offscreen buffer. Only used when OFFSCREEN defined.
@@ -121,7 +120,6 @@ public:
   u8 GetHeight(void);
   u8 GetAscent(void);
   u8 GetDescent(void);
-  bool GetInvert();
   void GetPen(u16 *x, u16 *y);
   void GetPen(u16 &x, u16 &y);
   u16 GetPenX();
@@ -139,15 +137,12 @@ public:
   void SetAutoWrapEnabled(bool enabled);
   bool IsClipToContentEnabled() const;
   void SetClipToContentEnabled(bool enabled);
-  void SetScriptScale(float s);
-  float GetScriptScale() const;
   void SetOrientation(u8 orientation);
   u8 GetOrientation() const;
   void SetPen(u16 x, u16 y);
   void SetPixelSize(u8 size);
   void SetTextColorOverride(u16 color);
   void ClearTextColorOverride();
-  void SetFace(u8 astyle);
   void SetFontFile(const char *path, u8 style);
   bool SetFallbackFontFile(int index, const char *path);
   void ClearFallbackFonts();
@@ -156,7 +151,6 @@ public:
   void SetStyle(int astyle);
   void MarkScreenDirty(u16 *target);
   void MarkScreenDirtyRect(u16 *target, int x0, int y0, int x1, int y1);
-  void MarkCurrentScreenDirty();
   void MarkCurrentScreenDirtyRect(int x0, int y0, int x1, int y1);
   void MarkAllScreensDirty();
   bool HasDirtyScreens() const;

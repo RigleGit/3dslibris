@@ -25,7 +25,6 @@ public:
   struct { u8 r, g, b; } bgcolor;
   u16 fgcolor;
   bool usefgcolor;
-  bool usebgcolor;
   u16 *screen, *screentop, *screenbottom, *offscreen;
   struct { int left, right, top, bottom; } margin;
   struct { int width, height; } display;
@@ -48,7 +47,7 @@ public:
   std::vector<RenderedRect> rendered_rects;
 
   Text()
-      : pixelsize(14), fgcolor(0), usefgcolor(false), usebgcolor(false),
+      : pixelsize(14), fgcolor(0), usefgcolor(false),
         screen(nullptr), screentop(nullptr), screenbottom(nullptr),
         offscreen(nullptr), linespacing(1), linebegan(false), bold(false),
         italic(false), screentop_dirty(true), screenbottom_dirty(true) {
@@ -201,8 +200,4 @@ public:
   void SetAutoWrapEnabled(bool) {}
   bool IsClipToContentEnabled() const { return false; }
   void SetClipToContentEnabled(bool) {}
-
-  // Script scale (superscript/subscript)
-  void SetScriptScale(float) {}
-  float GetScriptScale() const { return 1.0f; }
 };

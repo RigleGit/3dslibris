@@ -329,8 +329,6 @@ void TextRenderer::MarkScreenDirtyRect(u16 *target, int x0, int y0, int x1,
                                           parent->LogicalHeightFor(is_top));
 }
 
-void TextRenderer::MarkCurrentScreenDirty() { MarkScreenDirty(parent->screen); }
-
 void TextRenderer::MarkCurrentScreenDirtyRect(int x0, int y0, int x1, int y1) {
   MarkScreenDirtyRect(parent->screen, x0, y0, x1, y1);
 }

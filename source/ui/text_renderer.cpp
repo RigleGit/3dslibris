@@ -47,7 +47,7 @@ TextRenderer::TextRenderer(Text *owner)
       splash_light_loaded(false), splash_light_pixels(nullptr),
       splash_dark_attempted(false), splash_dark_loaded(false),
       splash_dark_pixels(nullptr), stats_hits(0), stats_misses(0),
-      auto_wrap_enabled(true), clip_to_content_enabled(false), script_scale_(1.0f) {
+      auto_wrap_enabled(true), clip_to_content_enabled(false) {
   pen.x = 0;
   pen.y = 0;
 }
@@ -161,169 +161,96 @@ void TextRenderer::PrintChar(u32 ucs, FT_Face face) {
   int clipRight = text_render_layout_utils::ResolveClipRight(
       screenWidth, contentRight, clip_to_content_enabled);
 
-  if (script_scale_ != 1.0f && script_scale_ > 0.0f) {
-    const float s = script_scale_;
-    const int sc_bx = (int)(bx * s);
-    const int sc_by = (int)(by * s);
-    const int sc_w = std::max(1, (int)((int)width * s));
-    const int sc_h = std::max(1, (int)((int)height * s));
-    const int sc_adv = std::max(1, (int)(advance * s));
+  MarkCurrentScreenDirtyRect((int)pen.x + (int)bx, (int)pen.y - (int)by,
+                             (int)pen.x + (int)bx + (int)width,
+                             (int)pen.y - (int)by + (int)height);
 
-    MarkCurrentScreenDirtyRect((int)pen.x + sc_bx, (int)pen.y - sc_by,
-                               (int)pen.x + sc_bx + sc_w,
-                               (int)pen.y - sc_by + sc_h);
-
-    if (width > 0) {
-      const int glyph_right_sc = (int)pen.x + sc_bx + sc_w;
-      if (text_render_layout_utils::ShouldAutoWrapGlyph(
-              auto_wrap_enabled, is_browser_style, (int)pen.x,
-              (int)parent->margin.left, glyph_right_sc, contentRight)) {
-        if (PrintNewLine()) {
-        } else {
-          pen.x += sc_adv;
-          codeprev = ucs;
-          return;
-        }
+  // For wide glyphs (CJK/RTL), line-breaking can land exactly at the right
+  // boundary and overflow visually. Wrap before drawing when possible.
+  if (width > 0) {
+    const int glyph_right = (int)pen.x + bx + (int)width;
+    if (text_render_layout_utils::ShouldAutoWrapGlyph(
+            auto_wrap_enabled, is_browser_style, (int)pen.x,
+            (int)parent->margin.left, glyph_right, contentRight)) {
+      if (PrintNewLine()) {
+        // Recompute line clip reference after wrap.
+      } else {
+        pen.x += advance;
+        codeprev = ucs;
+        return;
       }
     }
-
-    // Box-filter downscale: each destination pixel averages all source pixels
-    // whose source-space footprint overlaps it. Prevents missing strokes from
-    // nearest-neighbor skipping at scale ~0.70 (inv_s ~1.43).
-    // Alternative: render at scaled pixelsize via SetPixelSize(size*s) for
-    // native FreeType hinting. Costs ~2 full glyph-cache flushes per
-    // superscript character (SetPixelSize clears render cache each call).
-    const float inv_s = 1.0f / s;
-    const int src_w = (int)width;
-    const int src_h = (int)height;
-    for (int dy = 0; dy < sc_h; dy++) {
-      const int sy0 = (int)(dy * inv_s);
-      const int sy1 = std::min((int)((dy + 1) * inv_s), src_h - 1);
-      for (int dx = 0; dx < sc_w; dx++) {
-        const int sx0 = (int)(dx * inv_s);
-        const int sx1 = std::min((int)((dx + 1) * inv_s), src_w - 1);
-        // Accumulate source alpha over the box region
-        int sum = 0, count = 0;
-        for (int ky = sy0; ky <= sy1; ky++) {
-          for (int kx = sx0; kx <= sx1; kx++) {
-            sum += buffer[ky * src_w + kx];
-            count++;
-          }
-        }
-        u8 a = (u8)(sum / count);
-        if (!a)
-          continue;
-        int sx = (int)pen.x + dx + sc_bx;
-        int sy = (int)pen.y + dy - sc_by;
-        if (sy < 0 || sy >= maxY - bottomClip || sx < 0 || sx >= screenWidth)
-          continue;
-        if (!GlyphWithinContentRight(sx, clipRight))
-          continue;
-        const size_t dst_index =
-            (size_t)sy * (size_t)parent->BufferStride() + (size_t)sx;
-        if (a == 255) {
-          parent->screen[dst_index] = fg_color;
-          continue;
-        }
-        const u16 backdrop = parent->screen[dst_index];
-        parent->screen[dst_index] =
-            backdrop == bg_color ? blend_lut[a]
-                                 : glyph_blend::BlendLinear(fg_lin, backdrop, a);
-      }
-    }
-    pen.x += sc_adv;
-  } else {
-    MarkCurrentScreenDirtyRect((int)pen.x + (int)bx, (int)pen.y - (int)by,
-                               (int)pen.x + (int)bx + (int)width,
-                               (int)pen.y - (int)by + (int)height);
-
-    // For wide glyphs (CJK/RTL), line-breaking can land exactly at the right
-    // boundary and overflow visually. Wrap before drawing when possible.
-    if (width > 0) {
-      const int glyph_right = (int)pen.x + bx + (int)width;
-      if (text_render_layout_utils::ShouldAutoWrapGlyph(
-              auto_wrap_enabled, is_browser_style, (int)pen.x,
-              (int)parent->margin.left, glyph_right, contentRight)) {
-        if (PrintNewLine()) {
-          // Recompute line clip reference after wrap.
-        } else {
-          pen.x += advance;
-          codeprev = ucs;
-          return;
-        }
-      }
-    }
-#ifdef DSLIBRIS_DEBUG
-    const int pen_x_before = (int)pen.x;
-    const bool on_left_screen = (parent->screen == parent->screentop);
-    int clipped_right_pixels = 0;
-    int layout_overflow_pixels = 0;
-    if (parent->reporter_ && g_text_margin_diag_budget > 0 &&
-        (contentRight <= 0 || contentRight > screenWidth ||
-         contentRight < screenWidth - 32)) {
-      DBG_LOGF_CAT(parent->reporter_, DBG_LEVEL_TRACE, DBG_CAT_CLIP,
-                   "TXT margin side=%s sw=%d mr=%d content_right=%d pen=%d,%d style=%d",
-                   on_left_screen ? "left" : "right", screenWidth,
-                   (int)parent->margin.right, contentRight, pen_x_before,
-                   (int)pen.y, (int)style);
-      g_text_margin_diag_budget--;
-    }
-#endif
-
-    const int glyph_x = (int)pen.x + bx;
-    const int glyph_y = (int)pen.y - by;
-    const int x0 = std::max(0, -glyph_x);
-    int x1 = std::min((int)width, screenWidth - glyph_x);
-    const int y0 = std::max(0, -glyph_y);
-    const int y1 = std::min((int)height, maxY - bottomClip - glyph_y);
-#ifndef DSLIBRIS_DEBUG
-    // Debug builds retain their nonzero-alpha clipping counters below.
-    x1 = std::min(x1, clipRight - glyph_x);
-#endif
-    const int stride = parent->BufferStride();
-    for (int gy = y0; gy < y1 && x0 < x1; ++gy) {
-      const u8 *alpha_row = buffer + (size_t)gy * width;
-      u16 *dst_row = parent->screen +
-          (size_t)(glyph_y + gy) * stride + (glyph_x + x0);
-      for (int gx = x0; gx < x1; ++gx) {
-        const u8 a = alpha_row[gx];
-        if (!a)
-          continue;
-#ifdef DSLIBRIS_DEBUG
-        const int sx = glyph_x + gx;
-        if (sx >= contentRight)
-          layout_overflow_pixels++;
-        if (!GlyphWithinContentRight(sx, clipRight)) {
-          clipped_right_pixels++;
-          continue;
-        }
-#endif
-        u16 &pixel = dst_row[gx - x0];
-        if (a == 255) {
-          pixel = fg_color;
-          continue;
-        }
-        pixel = pixel == bg_color ? blend_lut[a]
-                                  : glyph_blend::BlendLinear(fg_lin, pixel, a);
-      }
-    }
-
-#ifdef DSLIBRIS_DEBUG
-    if (parent->reporter_ &&
-        (clipped_right_pixels > 0 || layout_overflow_pixels > 0) &&
-        g_text_clip_right_budget > 0) {
-      DBG_LOGF_CAT(parent->reporter_, DBG_LEVEL_TRACE, DBG_CAT_CLIP,
-                   "TXT clipR side=%s ucs=%lu pen=%d bx=%d w=%u overflow=%d clip=%d layout_right=%d clip_right=%d mr=%d style=%d",
-                   on_left_screen ? "left" : "right", (unsigned long)ucs,
-                   pen_x_before, bx, (unsigned)width, layout_overflow_pixels,
-                   clipped_right_pixels, contentRight, clipRight,
-                   (int)parent->margin.right, (int)style);
-      g_text_clip_right_budget--;
-    }
-#endif
-
-    pen.x += advance;
   }
+#ifdef DSLIBRIS_DEBUG
+  const int pen_x_before = (int)pen.x;
+  const bool on_left_screen = (parent->screen == parent->screentop);
+  int clipped_right_pixels = 0;
+  int layout_overflow_pixels = 0;
+  if (parent->reporter_ && g_text_margin_diag_budget > 0 &&
+      (contentRight <= 0 || contentRight > screenWidth ||
+       contentRight < screenWidth - 32)) {
+    DBG_LOGF_CAT(parent->reporter_, DBG_LEVEL_TRACE, DBG_CAT_CLIP,
+                 "TXT margin side=%s sw=%d mr=%d content_right=%d pen=%d,%d style=%d",
+                 on_left_screen ? "left" : "right", screenWidth,
+                 (int)parent->margin.right, contentRight, pen_x_before,
+                 (int)pen.y, (int)style);
+    g_text_margin_diag_budget--;
+  }
+#endif
+
+  const int glyph_x = (int)pen.x + bx;
+  const int glyph_y = (int)pen.y - by;
+  const int x0 = std::max(0, -glyph_x);
+  int x1 = std::min((int)width, screenWidth - glyph_x);
+  const int y0 = std::max(0, -glyph_y);
+  const int y1 = std::min((int)height, maxY - bottomClip - glyph_y);
+#ifndef DSLIBRIS_DEBUG
+  // Debug builds retain their nonzero-alpha clipping counters below.
+  x1 = std::min(x1, clipRight - glyph_x);
+#endif
+  const int stride = parent->BufferStride();
+  for (int gy = y0; gy < y1 && x0 < x1; ++gy) {
+    const u8 *alpha_row = buffer + (size_t)gy * width;
+    u16 *dst_row = parent->screen +
+        (size_t)(glyph_y + gy) * stride + (glyph_x + x0);
+    for (int gx = x0; gx < x1; ++gx) {
+      const u8 a = alpha_row[gx];
+      if (!a)
+        continue;
+#ifdef DSLIBRIS_DEBUG
+      const int sx = glyph_x + gx;
+      if (sx >= contentRight)
+        layout_overflow_pixels++;
+      if (!GlyphWithinContentRight(sx, clipRight)) {
+        clipped_right_pixels++;
+        continue;
+      }
+#endif
+      u16 &pixel = dst_row[gx - x0];
+      if (a == 255) {
+        pixel = fg_color;
+        continue;
+      }
+      pixel = pixel == bg_color ? blend_lut[a]
+                                : glyph_blend::BlendLinear(fg_lin, pixel, a);
+    }
+  }
+
+#ifdef DSLIBRIS_DEBUG
+  if (parent->reporter_ &&
+      (clipped_right_pixels > 0 || layout_overflow_pixels > 0) &&
+      g_text_clip_right_budget > 0) {
+    DBG_LOGF_CAT(parent->reporter_, DBG_LEVEL_TRACE, DBG_CAT_CLIP,
+                 "TXT clipR side=%s ucs=%lu pen=%d bx=%d w=%u overflow=%d clip=%d layout_right=%d clip_right=%d mr=%d style=%d",
+                 on_left_screen ? "left" : "right", (unsigned long)ucs,
+                 pen_x_before, bx, (unsigned)width, layout_overflow_pixels,
+                 clipped_right_pixels, contentRight, clipRight,
+                 (int)parent->margin.right, (int)style);
+    g_text_clip_right_budget--;
+  }
+#endif
+
+  pen.x += advance;
   codeprev = ucs;
 }
 
@@ -526,43 +453,13 @@ void TextRenderer::PrintSplash(u16 *screen) {
   SetScreen(s);
 }
 
-int TextRenderer::GetDisplayWidth() const { return parent->display.width; }
-
-int TextRenderer::GetDisplayHeight() const { return parent->display.height; }
-
 int TextRenderer::GetStyle() const { return style; }
 
 void TextRenderer::SetStyle(int s) { style = s; }
 
 int TextRenderer::GetPixelSize() const { return parent->pixelsize; }
 
-void TextRenderer::SetPixelSizeVal(u8 s) { parent->pixelsize = s; }
-
-bool TextRenderer::GetFtc() const { return false; }
-
-u32 TextRenderer::GetCodeprev() const { return codeprev; }
-
-void TextRenderer::SetCodeprev(u32 c) { codeprev = c; }
-
-bool TextRenderer::IsHit() const { return hit; }
-
 void TextRenderer::SetHit(bool h) { hit = h; }
-
-bool TextRenderer::IsLinebegan() const { return parent->linebegan; }
-
-void TextRenderer::SetLinebegan(bool b) { parent->linebegan = b; }
-
-bool TextRenderer::IsBold() const { return parent->bold; }
-
-void TextRenderer::SetBold(bool b) { parent->bold = b; }
-
-bool TextRenderer::IsItalic() const { return parent->italic; }
-
-void TextRenderer::SetItalic(bool b) { parent->italic = b; }
-
-bool TextRenderer::IsJustify() const { return justify; }
-
-int TextRenderer::GetLinespacing() const { return parent->linespacing; }
 
 bool TextRenderer::IsAutoWrapEnabled() const { return auto_wrap_enabled; }
 
@@ -577,8 +474,6 @@ bool TextRenderer::IsClipToContentEnabled() const {
 void TextRenderer::SetClipToContentEnabled(bool enabled) {
   clip_to_content_enabled = enabled;
 }
-
-void TextRenderer::SetScriptScale(float s) { script_scale_ = s; }
 
 void TextRenderer::InitPen() {
   pen.x = parent->margin.left;

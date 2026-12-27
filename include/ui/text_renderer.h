@@ -53,7 +53,6 @@ public:
 
   void MarkScreenDirty(u16 *target);
   void MarkScreenDirtyRect(u16 *target, int x0, int y0, int x1, int y1);
-  void MarkCurrentScreenDirty();
   void MarkCurrentScreenDirtyRect(int x0, int y0, int x1, int y1);
   void MarkAllScreensDirty();
   bool HasDirtyScreens() const;
@@ -66,32 +65,14 @@ public:
 
   void PrintSplash(u16 *screen);
 
-  int GetDisplayWidth() const;
-  int GetDisplayHeight() const;
-
   int GetStyle() const;
   void SetStyle(int s);
   int GetPixelSize() const;
-  void SetPixelSizeVal(u8 s);
-  bool GetFtc() const;
-  u32 GetCodeprev() const;
-  void SetCodeprev(u32 c);
-  bool IsHit() const;
   void SetHit(bool h);
-  bool IsLinebegan() const;
-  void SetLinebegan(bool b);
-  bool IsBold() const;
-  void SetBold(bool b);
-  bool IsItalic() const;
-  void SetItalic(bool b);
-  bool IsJustify() const;
-  int GetLinespacing() const;
   bool IsAutoWrapEnabled() const;
   void SetAutoWrapEnabled(bool enabled);
   bool IsClipToContentEnabled() const;
   void SetClipToContentEnabled(bool enabled);
-  void SetScriptScale(float s);
-  float GetScriptScale() const;
 
 private:
   Text *parent;
@@ -115,7 +96,6 @@ private:
   int stats_misses;
   bool auto_wrap_enabled;
   bool clip_to_content_enabled;
-  float script_scale_;
 
   bool EnsureSplashLoaded(bool dark);
   void DrawFallbackSplash();

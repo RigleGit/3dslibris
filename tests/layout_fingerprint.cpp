@@ -60,7 +60,9 @@ int halt(Text *, const char *message, int) {
 }
 // Declared and called by production but defined nowhere; the console linker
 // drops the unused caller.
+#ifdef TREE_DECLARES_SCRIPT_SCALE
 __attribute__((weak)) float TextRenderer::GetScriptScale() const { return 1; }
+#endif
 
 namespace {
 
