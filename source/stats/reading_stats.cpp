@@ -513,7 +513,8 @@ SessionTracker::SessionTracker(Store *store)
       flush_requested_(false), retry_pending_(false), retry_at_ms_(0),
       last_input_ms_(0), last_tick_ms_(0),
       last_page_ms_(0), last_flush_ms_(0), pending_ms_(0),
-      session_seconds_(0), session_pages_(0), last_pos_(-1), last_count_(0) {}
+      session_seconds_(0), session_pages_(0), last_pos_(-1), last_count_(0),
+      finish_pending_(false) {}
 
 void SessionTracker::Start(const BookView &v, uint64_t now_ms) {
   key_ = v.key ? v.key : "";
@@ -528,6 +529,7 @@ void SessionTracker::Start(const BookView &v, uint64_t now_ms) {
   session_pages_ = 0;
   last_pos_ = v.position;
   last_count_ = v.page_count;
+  finish_pending_ = false;
 }
 
 void SessionTracker::Credit(uint64_t ms, uint32_t wall) {
@@ -547,6 +549,13 @@ void SessionTracker::UpdateProgress(int position, int page_count) {
   book_->progress_permille = pm;
   if (pm > book_->furthest_permille)
     book_->furthest_permille = pm;
+}
+
+void SessionTracker::Finish(uint32_t wall) {
+  book_->finished = 1;
+  book_->finished_at = wall;
+  finish_pending_ = false;
+  store_->MarkDirty();
 }
 
 void SessionTracker::EndSession(uint64_t now_ms, uint32_t wall) {
@@ -609,10 +618,12 @@ void SessionTracker::Tick(uint64_t now_ms, uint32_t wall, const BookView *view,
     last_page_ms_ = now_ms;
     // Progress follows the new pagination; no page counted, nothing finished.
     UpdateProgress(view->position, view->page_count);
+    finish_pending_ = false;
     store_->MarkDirty();
   } else if (view->position != last_pos_) {
-    if (view->position == last_pos_ + 1 &&
-        now_ms - last_page_ms_ >= kMinPageDwellMs) {
+    const bool page_read = view->position == last_pos_ + 1 &&
+                           now_ms - last_page_ms_ >= kMinPageDwellMs;
+    if (page_read) {
       book_->pages_read++;
       session_pages_++;
       store_->AddPages(1);
@@ -620,12 +631,13 @@ void SessionTracker::Tick(uint64_t now_ms, uint32_t wall, const BookView *view,
     last_pos_ = view->position;
     last_page_ms_ = now_ms;
     UpdateProgress(view->position, view->page_count);
-    if (!book_->finished &&
-        IsFinishedPosition(view->position, view->page_count)) {
-      book_->finished = 1;
-      book_->finished_at = wall;
-    }
+    finish_pending_ = !book_->finished &&
+                      IsFinishedPosition(view->position, view->page_count);
+    if (page_read && finish_pending_)
+      Finish(wall);
     store_->MarkDirty();
+  } else if (finish_pending_ && now_ms - last_page_ms_ >= kFinishDwellMs) {
+    Finish(wall);
   }
 }
 

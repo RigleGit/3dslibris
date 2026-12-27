@@ -26,6 +26,9 @@ namespace reading_stats {
 static const uint32_t kIdleThresholdMs = 2 * 60 * 1000;
 // A forward page turn counts as "read" only after this long on the page.
 static const uint32_t kMinPageDwellMs = 2000;
+// Arriving at the end by a jump or by flipping finishes the book only after
+// this long there: two seconds are enough to glance at a page, not to read it.
+static const uint32_t kFinishDwellMs = 30 * 1000;
 // Sessions shorter than this with no pages read are not counted.
 static const uint32_t kMinSessionSeconds = 30;
 // A day counts for streaks from this much reading.
@@ -174,6 +177,7 @@ class SessionTracker {
   void Start(const BookView &v, uint64_t now_ms);
   void Credit(uint64_t ms, uint32_t wall);
   void UpdateProgress(int position, int page_count);
+  void Finish(uint32_t wall);
 
   Store *store_;
   BookStats *book_;
@@ -192,6 +196,7 @@ class SessionTracker {
   uint32_t session_pages_;
   int last_pos_;
   int last_count_;
+  bool finish_pending_;  // at the end, not yet counted as read
 };
 
 }  // namespace reading_stats

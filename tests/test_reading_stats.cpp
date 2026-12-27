@@ -123,7 +123,10 @@ static void TestPagesAndFinished() {
   v.page_count = 200;
   t.Tick(c.ms, c.wall, &v, true);
   test::ExpectEqU("relayout no pages", b->pages_read, 10);
-  // Reaching 99% finishes the book once.
+  // Turning the page into the last 1% finishes the book once.
+  v.position = 196;
+  t.Tick(c.ms, c.wall, &v, true);
+  test::ExpectFalse("not finished before 99%", b->finished != 0);
   Run(t, c, v, 3, false);
   v.position = 197;  // 198/200 = 99%
   t.Tick(c.ms, c.wall, &v, true);
@@ -468,7 +471,80 @@ static void TestRepaginationRefreshesProgress() {
   test::ExpectFalse("repagination never finishes", b->finished != 0);
 }
 
+// Jumping to the end is not reading it: the reader has to turn into it, or stay.
+static void TestFinishNeedsTheEndRead() {
+  // A short look after a jump, then back.
+  {
+    Store s;
+    SessionTracker t(&s);
+    Clock c(kBase);
+    BookView v = {"k", 10, 100};
+    t.Tick(c.ms, c.wall, &v, true);
+    Run(t, c, v, 5, true);
+    v.position = 99;
+    t.Tick(c.ms, c.wall, &v, true);
+    Run(t, c, v, 20, false);
+    test::ExpectFalse("a jump does not finish", s.Find("k")->finished != 0);
+    v.position = 10;
+    t.Tick(c.ms, c.wall, &v, true);
+    Run(t, c, v, 60, true);
+    test::ExpectFalse("a short look does not finish", s.Find("k")->finished != 0);
+    // Staying at the end after a jump does.
+    v.position = 99;
+    t.Tick(c.ms, c.wall, &v, true);
+    Run(t, c, v, 31, false);
+    test::ExpectTrue("reading the end finishes", s.Find("k")->finished != 0);
+    test::ExpectEqU("finish date", s.Find("k")->finished_at, c.wall - 1);
+  }
+  // A held page button runs through the end without reading it.
+  {
+    Store s;
+    SessionTracker t(&s);
+    Clock c(kBase);
+    BookView v = {"k", 90, 100};
+    t.Tick(c.ms, c.wall, &v, true);
+    while (v.position < 99) {
+      c.ms += 100;
+      ++v.position;
+      t.Tick(c.ms, c.wall, &v, true);
+    }
+    test::ExpectFalse("flipping does not finish", s.Find("k")->finished != 0);
+  }
+  // A two-page book can be finished, turned at any speed.
+  for (int quick = 0; quick < 2; ++quick) {
+    Store s;
+    SessionTracker t(&s);
+    Clock c(kBase);
+    BookView v = {"k", 0, 2};
+    t.Tick(c.ms, c.wall, &v, true);
+    Run(t, c, v, quick ? 1 : 3, false);
+    v.position = 1;
+    t.Tick(c.ms, c.wall, &v, true);
+    test::ExpectTrue("normal turn finishes at once",
+                     (s.Find("k")->finished != 0) == !quick);
+    Run(t, c, v, 31, false);
+    test::ExpectTrue("two pages finished", s.Find("k")->finished != 0);
+  }
+  // Neither a relayout nor coming back to a book left at its end finishes it.
+  {
+    Store s;
+    SessionTracker t(&s);
+    Clock c(kBase);
+    BookView v = {"k", 50, 100};
+    t.Tick(c.ms, c.wall, &v, true);
+    v.position = 199;
+    v.page_count = 200;
+    t.Tick(c.ms, c.wall, &v, true);
+    Run(t, c, v, 60, true);
+    test::ExpectFalse("relayout does not finish", s.Find("k")->finished != 0);
+    t.EndSession(c.ms, c.wall);
+    Run(t, c, v, 60, true);
+    test::ExpectFalse("reopening does not finish", s.Find("k")->finished != 0);
+  }
+}
+
 int main() {
+  TestFinishNeedsTheEndRead();
   TestFinishedRule();
   TestIdleGap();
   TestSuspendClosesSession();
