@@ -51,7 +51,6 @@ bool HandleNamedInlineElementStart(parsedata_t *p, Text *ts, const char *el,
   if (!strcmp(el, "strong") || !strcmp(el, "b")) {
     parse_push(p, TAG_STRONG);
     parse_append_page_byte(p, TEXT_BOLD_ON);
-    p->pos++;
     p->bold = true;
     ts->SetStyle(book_xml_parser_style_utils::ResolveParsedTextStyle(
         p->bold, p->italic, p->mono));
@@ -298,7 +297,6 @@ void HandleCssInlineStylingStart(
   bool style_changed = false;
   if (style_bold && !style_reset_bold && !p->bold) {
     parse_append_page_byte(p, TEXT_BOLD_ON);
-    p->pos++;
     p->bold = true;
     style_changed = true;
   }

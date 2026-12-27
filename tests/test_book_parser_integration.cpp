@@ -3644,7 +3644,6 @@ void TestDjvuReadPageZoomCloseAndReopen() {
   book.format=FORMAT_CBZ; // LibraryController supplies the format before opening.
   test::ExpectEq("DjVu opens through Book parser dispatch", book_parser::Open(&book), 0);
   assert(book.IsCbz() && book.GetPageCount() == 3 && book.GetChapters().empty());
-  test::ExpectStrEq("DjVu label", book.GetFixedLayoutLabel(), "DJVU");
   const int mid=1 + 200 * 240 + 120;
   const auto channel=[&](int y,int x,int shift,int bits) { return (top[1 + y * 240 + x] >> shift) & ((1 << bits) - 1); };
   // Page 1 (bitonal): white paper with a black block upper-left. The page is

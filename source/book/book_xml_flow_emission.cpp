@@ -476,8 +476,6 @@ void ApplyDeferredStyleSync(parsedata_t *p, Text *ts) {
   bool style_changed = false;
   if (p->bold != p->deferred_target_bold) {
     parse_append_page_byte(p, p->deferred_target_bold ? TEXT_BOLD_ON : TEXT_BOLD_OFF);
-    if (p->deferred_target_bold)
-      p->pos++;
     p->bold = p->deferred_target_bold;
     style_changed = true;
   }

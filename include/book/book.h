@@ -367,7 +367,6 @@ public:
   bool IsPdf() const;
   bool IsCbz() const;
   bool IsFixedLayout() const;
-  const char *GetFixedLayoutLabel() const;
   bool UsesTextLayoutSettings() const;
   bool SupportsBookmarks() const;
   // Populates title/author/coverImagePath from the disk cache without
@@ -393,7 +392,6 @@ public:
   void SetFolderName(const std::string &foldername);
   void SetFolderName(const char *foldername);
   void SetFolderName(std::string &foldername);
-  void SetPage(u16 index);
   void SetPosition(int pos);
   void ResetReadingPaceEstimate();
   bool HasReadingPaceEstimate() const;
@@ -437,8 +435,6 @@ public:
   bool HasPendingMuPdfDeferredWork() const;
   bool PumpDeferredMuPdfWork();
   void Close();
-  void IndexHTML();
-  int ParseHTML();
   bool StartReflowPageCache(const std::string &path, size_t budget);
   bool AdoptPreparedReflowPageCache(reflow_block_cache::Reader *reader);
   reflow_block_cache::Result GetReflowPageCacheResult() const;
@@ -453,7 +449,6 @@ public:
   void CancelReflowPageRequest();
   bool HasPendingReflowNavigation() const;
   bool HasPendingReflowPageRead() const;
-  bool IsReflowPageCacheCorrupt() const;
   void InvalidateReflowPageCacheFile();
   unsigned ReflowPageLinkCount(unsigned page);
   void ResetCbzFailureState();

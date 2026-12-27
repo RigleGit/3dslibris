@@ -209,7 +209,6 @@ static void StartMinorHeading(
              book_xml_inline_state::ActiveBlockTextAlign(p), p->css_class_map, tag)));
   if (parse_current_element(p)) {
     parse_append_page_byte(p, TEXT_BOLD_ON);
-    p->pos++;
     p->bold = true;
   }
   const book_xml_css_style_utils::MarginTopResult mtr =
@@ -520,7 +519,6 @@ bool HandleBlockElementStart(
     parse_push(p, TAG_PRE);
     const bool styled = !p->stack_overflow;
     if (styled) {
-      p->preformatted_wrap_enabled = true;
       parse_append_page_byte(p, TEXT_PRE_ON);
     }
     if (styled && !p->mono) {
@@ -773,7 +771,6 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     if (!p->stack_overflow) {
       parse_append_page_byte(p, TEXT_PRE_OFF);
-      p->preformatted_wrap_enabled = false;
     }
     book_xml_screen_advance::QueueBlockSpacingLines(
         p, 2, "pre", "block-bottom", false);

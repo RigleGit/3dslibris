@@ -96,7 +96,6 @@ void TestDetectBookFormat() {
   for (const auto &entry : cases)
     ExpectEq(entry.filename ? entry.filename : "null filename",
              app_flow_utils::DetectBookFormat(entry.filename), entry.format);
-  ExpectTrue("cbz support enabled", app_flow_utils::CbzSupportEnabled());
 }
 
 void TestMuPdfDocumentKindHelpers() {

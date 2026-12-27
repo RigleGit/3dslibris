@@ -227,12 +227,9 @@ struct parsedata_t {
 	page_search::Events search_events;
 	bool pagebuf_overflowed;
 	size_t pagebuf_overflow_bytes;
-	//! Our total parse position in terms of cooked text.
-	int pos;
 	bool linebegan;
 	//! Consecutive lines that ended in a hyphenation break (limit: 2).
 	int hyphen_streak;
-	bool preformatted_wrap_enabled;
 	bool strip_leading_list_marker;
 	bool in_paragraph;
 	bool paragraph_has_content;
@@ -305,8 +302,6 @@ struct parsedata_t {
 	u32 perf_inline_images;
 	u32 perf_page_overflows;
 	int status;
-	int totalbytes;
-	int pagecount;
 	//! Reusable shaped glyph buffer — avoids per-token heap alloc during
 	//! pagination. Passed as `out` to ShapeTextRunBidi/ShapeTextRunUtf8,
 	//! which call clear() before filling it.
@@ -331,8 +326,6 @@ void parse_error(XML_ParserStruct *ps);
 void parse_init(parsedata_t *data);
 u8 parse_resolve_text_transform(const parsedata_t *data);
 bool parse_append_page_byte(parsedata_t *data, u32 c);
-bool parse_append_page_byte_soft(parsedata_t *data, u32 c,
-                                 parse_page_flush_fn flush_page, void *ctx);
 size_t parse_append_page_bytes(parsedata_t *data, const u32 *src, size_t len);
 size_t parse_append_page_bytes_soft(parsedata_t *data, const u32 *src,
                                     size_t len,
@@ -348,7 +341,6 @@ void parse_reset_page_buffer(parsedata_t *data);
 //! What was last written to the page buffer. Only words appended since the
 //! previous call are read, so asking after every word costs one pass per page.
 const BufferTail &parse_buffer_tail(const parsedata_t *data);
-void parse_printerror(XML_Parser p);
 void parse_push(parsedata_t *data, context_t context);
 //! The state of the innermost open element, to read or to set. NULL when there
 //! is none, or when it did not fit in the stack: such an element keeps its text

@@ -49,27 +49,6 @@ static bool HyphPatternReadable(const char *path, void *) {
   return true;
 }
 
-static bool HasExtCaseInsensitive(const std::string &name, const char *ext) {
-  if (!ext)
-    return false;
-  const size_t name_len = name.size();
-  const size_t ext_len = strlen(ext);
-  if (name_len < ext_len)
-    return false;
-  const size_t start = name_len - ext_len;
-  for (size_t i = 0; i < ext_len; i++) {
-    unsigned char a = (unsigned char)name[start + i];
-    unsigned char b = (unsigned char)ext[i];
-    if (a >= 'A' && a <= 'Z')
-      a = (unsigned char)(a - 'A' + 'a');
-    if (b >= 'A' && b <= 'Z')
-      b = (unsigned char)(b - 'A' + 'a');
-    if (a != b)
-      return false;
-  }
-  return true;
-}
-
 static const u32 kEtaSampleMinMs = 600;
 static const u32 kEtaSampleMaxMs = 240000;
 static const float kEtaEmaAlpha = 0.20f;
@@ -736,17 +715,6 @@ bool Book::IsFixedLayout() const {
   return IsPdf() || IsCbz();
 }
 
-const char *Book::GetFixedLayoutLabel() const {
-  if (IsCbz())
-    return cbz_state && cbz_state->djvu ? "DJVU" : "CBZ";
-  if (IsPdf() && mupdf_state) {
-    return app_flow_utils::GetMuPdfDocumentLabel(mupdf_state->document_kind);
-  }
-  if (IsPdf())
-    return "PDF";
-  return "BOOK";
-}
-
 bool Book::UsesTextLayoutSettings() const {
   return !IsFixedLayout();
 }
@@ -797,10 +765,6 @@ const char *Book::GetFolderName() {
 
 int Book::GetPosition() {
   return position;
-}
-
-void Book::SetPage(u16 index) {
-  SetPosition((int)index);
 }
 
 void Book::SetPosition(int pos) {
@@ -978,10 +942,6 @@ bool Book::HasPendingReflowNavigation() const {
 bool Book::HasPendingReflowPageRead() const {
   return reflow_cache_reader_ &&
          reflow_cache_reader_->GetResult() == reflow_block_cache::Pending;
-}
-bool Book::IsReflowPageCacheCorrupt() const {
-  return reflow_cache_reader_ &&
-         reflow_cache_reader_->GetResult() == reflow_block_cache::Corrupt;
 }
 void Book::InvalidateReflowPageCacheFile() {
   if (reflow_cache_reader_)

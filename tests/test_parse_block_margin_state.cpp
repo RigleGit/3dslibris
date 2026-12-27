@@ -36,7 +36,6 @@ void TestParserResetDropsPendingSpacing() {
   p.pending.advance_ok = true;
   p.pending.suppress_only = true;
   p.current_screen_has_drawable_content = true;
-  p.totalbytes = 1234;
 
   parse_init(&p);
   ExpectEq("reset block break", p.pending.line_break, false);
@@ -46,7 +45,6 @@ void TestParserResetDropsPendingSpacing() {
   ExpectEq("reset suppress-only spacing", p.pending.suppress_only,
            false);
   ExpectEq("reset drawable content", p.current_screen_has_drawable_content, false);
-  ExpectEq("reset input size", p.totalbytes, 0);
 }
 
 void TestBlockMarginStateInheritsAndRestores() {

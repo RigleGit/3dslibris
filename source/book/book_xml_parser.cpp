@@ -131,29 +131,6 @@ ParseElementClear(const char **attr,
                   const epub_css_class_map::CssClassMargins &elem_css) {
   return book_xml_element_style::ParseElementClear(attr, elem_css);
 }
-static book_xml_css_style_utils::FloatMode
-ParseElementFloat(const char **attr,
-                  const epub_css_class_map::CssClassMargins &elem_css) {
-  return book_xml_element_style::ParseElementFloat(attr, elem_css);
-}
-static u8 ParseElementTextTransform(
-    const char **attr, const epub_css_class_map::CssClassMargins &elem_css) {
-  return book_xml_element_style::ParseElementTextTransform(attr, elem_css);
-}
-static u8 ParseElementWhiteSpace(
-    const char **attr, const epub_css_class_map::CssClassMargins &elem_css) {
-  return book_xml_element_style::ParseElementWhiteSpace(attr, elem_css);
-}
-static void ApplyElementBlockMargins(
-    parsedata_t *p, Text *ts, const char **attr,
-    const epub_css_class_map::CssClassMargins &elem_css) {
-  book_xml_element_style::ApplyElementBlockMargins(p, ts, attr, elem_css);
-}
-static book_xml_css_style_utils::MarginTopResult
-ParseElementMarginTopWithClass(const char **attr,
-                               const epub_css_class_map::CssClassMargins &elem_css) {
-  return book_xml_element_style::ParseElementMarginTopWithClass(attr, elem_css);
-}
 static void ConfigureBlockTextAlign(
     parsedata_t *p, const char *el, const char **attr,
     const epub_css_class_map::CssClassMargins &elem_css) {

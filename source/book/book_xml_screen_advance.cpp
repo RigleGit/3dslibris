@@ -228,8 +228,6 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
     paragraph_direction::StorePage(
         page, p->buf, p->buflen, p->search_events,
         book_xml_screen_advance::BookPixelSize(p));
-    p->pos += p->buflen;
-    p->pagecount++;
 
     parse_reset_page_buffer(p);
     book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);

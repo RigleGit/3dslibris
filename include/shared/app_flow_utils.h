@@ -66,7 +66,6 @@ struct StatusSnapshot {
 };
 
 format_t DetectBookFormat(const char *filename);
-bool CbzSupportEnabled();
 MuPdfDocumentKind DetectMuPdfDocumentKind(const char *filename);
 const char *GetMuPdfDocumentLabel(MuPdfDocumentKind kind);
 float GetMuPdfReadingBaseZoom(MuPdfDocumentKind kind);

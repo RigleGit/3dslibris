@@ -186,7 +186,6 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
 
   if (parse_current_element(p)) {
     parse_append_page_byte(p, TEXT_BOLD_ON);
-    p->pos++;
     p->bold = true;
   }
 

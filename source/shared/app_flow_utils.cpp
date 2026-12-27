@@ -25,8 +25,7 @@ format_t DetectBookFormat(const char *filename) {
       HasExtCI(filename, ".oxps"))
     return FORMAT_PDF;
   if (HasExtCI(filename, ".cbz"))
-    return CbzSupportEnabled() ? FORMAT_CBZ
-                               : FORMAT_UNDEF;
+    return FORMAT_CBZ;
   // DjVu pages are shown by the fixed-layout CBZ viewer.
   if (book_ext_utils::IsDjvu(filename))
     return FORMAT_CBZ;
@@ -39,8 +38,6 @@ format_t DetectBookFormat(const char *filename) {
   }
   return FORMAT_UNDEF;
 }
-
-bool CbzSupportEnabled() { return true; }
 
 MuPdfDocumentKind DetectMuPdfDocumentKind(const char *filename) {
   if (!filename)

@@ -132,19 +132,6 @@ bool parse_append_page_byte(parsedata_t *data, u32 c) {
   return true;
 }
 
-bool parse_append_page_byte_soft(parsedata_t *data, u32 c,
-                                 parse_page_flush_fn flush_page, void *ctx) {
-  if (!data)
-    return false;
-  if (parse_append_page_byte(data, c))
-    return true;
-  if (!flush_page || data->buflen <= 0)
-    return false;
-  if (!flush_page(data, ctx))
-    return false;
-  return parse_append_page_byte(data, c);
-}
-
 size_t parse_append_page_bytes(parsedata_t *data, const u32 *src, size_t len) {
   if (!data || !src || len == 0)
     return 0;
@@ -191,7 +178,6 @@ void parse_init(parsedata_t *data) {
   data->stacksize = 0;
   data->stack_overflow = 0;
   data->overflow_hidden = 0;
-  data->pos = 0;
   data->reporter = NULL;
   data->ts = NULL;
   data->book = NULL;
@@ -202,7 +188,6 @@ void parse_init(parsedata_t *data) {
   data->pen.y = 0;
   data->linebegan = false;
   data->hyphen_streak = 0;
-  data->preformatted_wrap_enabled = false;
   data->strip_leading_list_marker = false;
   data->in_paragraph = false;
   data->paragraph_has_content = false;
@@ -311,8 +296,6 @@ void parse_init(parsedata_t *data) {
   data->current_screen_has_drawable_content = false;
   parse_reset_page_buffer(data);
   data->status = 0;
-  data->totalbytes = 0;
-  data->pagecount = 0;
 }
 
 void parse_error(XML_Parser p, char *msg) {
