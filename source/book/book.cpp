@@ -115,6 +115,7 @@ Book::Book(const BookContext &c) : ctx(c) {
 
   // Position state / basic rendering
   position = 0;
+  layout_page_count_ = 0;
   eta_ms_per_page_ = 0.0f;
   eta_last_adjacent_turn_ms_ = 0;
   eta_samples_ = 0;

@@ -126,6 +126,7 @@ private:
   bool browser_display_name_cached;
   bool browser_folder_entry;
   int position;             //! as page index.
+  int layout_page_count_;   //! pages position and bookmarks refer to; 0 unknown.
   float eta_ms_per_page_;
   u32 eta_last_adjacent_turn_ms_;
   u16 eta_samples_;
@@ -420,6 +421,8 @@ public:
   Page *GetPage(int i);
   u16 GetPageCount();
   int GetPosition(void);
+  int GetLayoutPageCount() const { return layout_page_count_; }
+  void SetLayoutPageCount(int count) { layout_page_count_ = count; }
   const char *GetTitle();
   void SetAuthor(const std::string &s);
   void SetSeries(const std::string &s);

@@ -69,6 +69,13 @@ static void ApplyEffectiveTextLayoutSettings(App *app, Book *book) {
 
 } // namespace
 
+// The book is fully laid out and its position and bookmarks refer to these
+// pages. A fixed-layout file never changes its page count.
+static void CommitLayoutPageCount(Book *book) {
+  book->SetLayoutPageCount(
+      book->UsesTextLayoutSettings() ? book->GetPageCount() : 0);
+}
+
 u8 ReaderController::FailOpen(Book *book, unsigned int session_id, u8 err,
                               const char *reason) {
   AbandonOpen(&app_, book, session_id, reason);
@@ -124,10 +131,10 @@ u8 ReaderController::OpenBook()
            session_id, app_.GetCurrentBookSessionId(), SafeBookName(bookcurrent_),
            SafeBookName(selected_book), needs_relayout ? 1u : 0u);
 
-  // Switching books closes the previous one in DetachCurrentBookForSwitch().
-  // Persist first so Close() cannot reset/write it back as page 1.
-  if (progress_autosave_dirty_ && progress_autosave_book_ &&
-      progress_autosave_book_ != selected_book)
+  // Switching books closes the previous one in DetachCurrentBookForSwitch(),
+  // and a relayout closes the selected one. Persist first: a closed book keeps
+  // what was last saved.
+  if (progress_autosave_dirty_ && progress_autosave_book_)
     TryPersistProgress(progress_autosave_book_, true);
   if (switching_books) {
     TryPersistProgress(bookcurrent_, true);
@@ -148,6 +155,7 @@ u8 ReaderController::OpenBook()
       ClearDeferredRelayoutState();
     app_.RequestStatusRedraw();
     app_.SetPrefsLayoutNoticePending(false);
+    CommitLayoutPageCount(selected_book);
     prefs->Write();
     ClearSavedRelayoutState(selected_book);
     ResetProgressAutosave(selected_book);
@@ -296,6 +304,7 @@ u8 ReaderController::OpenBook()
   boot_trace::Boot("open book first page drawn");
   app_.RequestStatusRedraw();
   app_.SetPrefsLayoutNoticePending(false);
+  CommitLayoutPageCount(bookcurrent_);
   prefs->Write();
   ClearSavedRelayoutState(bookcurrent_);
   ResetProgressAutosave(bookcurrent_);

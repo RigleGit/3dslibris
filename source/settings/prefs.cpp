@@ -79,6 +79,8 @@ static void ApplySavedOverrides(Book *book, const SavedBookState &state) {
       state.style_publisher_horizontal_margins);
   book->SetStyleTextAlignOverride(state.style_text_align);
   book->SetHyphenationOverride(state.hyphenation);
+  // Belongs with the position and bookmarks the callers set.
+  book->SetLayoutPageCount(state.page_count);
 }
 
 }
@@ -218,6 +220,11 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
         snprintf(folder, sizeof(folder), "%s", attr[i + 1]);
       if (!strcmp(attr[i], "page"))
         state.position = atoi(attr[i + 1]);
+      if (!strcmp(attr[i], "pages")) {
+        char *rest = NULL;
+        const long v = strtol(attr[i + 1], &rest, 10);
+        state.page_count = (!*rest && v > 0 && v <= 0xFFFF) ? (int)v : 0;
+      }
       if (!strcmp(attr[i], "mobiLineWrapFix"))
         state.mobi_line_wrap_fix = atoi(attr[i + 1]) != 0;
       if (!strcmp(attr[i], "fontSize"))
@@ -814,6 +821,18 @@ int Prefs::Write() {
     for (std::list<u16>::const_iterator j = bookmarks.begin();
          j != bookmarks.end(); ++j)
       state.bookmarks.push_back(*j);
+    state.page_count = book->GetLayoutPageCount();
+    // A book that is closed or still being laid out does not hold a position
+    // that can be trusted against that total: keep what was saved.
+    if (state.page_count > 0 && (int)book->GetPageCount() != state.page_count) {
+      const SavedBookState *saved = FindSavedBookState(
+          saved_state_by_book_key, book->GetFolderName(), book->GetFileName());
+      if (saved) {
+        state.position = saved->position;
+        state.page_count = saved->page_count;
+        state.bookmarks = saved->bookmarks;
+      }
+    }
     ::RememberSavedBookState(&saved_state_by_book_key, book->GetFolderName(),
                              book->GetFileName(), state);
     if (app->GetCurrentBook() == book)
@@ -843,6 +862,8 @@ int Prefs::Write() {
     Appendf(&out, "\t\t<book file=\"%s\" folder=\"%s\" page=\"%d\"",
             escaped_filename.c_str(), escaped_folder.c_str(),
             state.position);
+    if (state.page_count > 0)
+      Appendf(&out, " pages=\"%d\"", state.page_count);
     // Only persist the override when enabled so old prefs stay readable.
     if (state.mobi_line_wrap_fix)
       Appendf(&out, " mobiLineWrapFix=\"1\"");

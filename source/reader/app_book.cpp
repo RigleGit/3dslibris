@@ -399,7 +399,7 @@ bool ReaderController::PumpPageCache(const FrameInput &input) {
       cache_page_error_ = false;
       book->InvalidateReflowPageCacheFile();
       const int position = book->GetPosition();
-      CloseBook(false);
+      CloseBook(true);
       book->SetPosition(position);
       app_.SetMode(AppMode::Browser);
       OpenBook();

@@ -202,6 +202,22 @@ OpenBookRelayoutState CaptureRelayoutState(Book *book, bool needs_relayout) {
   const auto saved = saved_relayout_states.find(book);
   if (book->GetPageCount() == 0 && saved != saved_relayout_states.end())
     return saved->second;
+  if (book->GetPageCount() == 0 && book->UsesTextLayoutSettings()) {
+    // Not loaded, with a saved total: keep what was saved before opening can
+    // clamp it to the new page count.
+    const int total = book->GetLayoutPageCount();
+    bool fits = total > book->GetPosition();
+    for (u16 bookmark : book->GetBookmarks())
+      fits = fits && bookmark < total;
+    if (total > 0 && fits) {
+      state.needs_relayout = true;
+      state.old_page_count = total;
+      state.old_position = book->GetPosition();
+      state.old_bookmarks = CopyBookmarksAsInts(book->GetBookmarks());
+      saved_relayout_states[book] = state;
+      return state;
+    }
+  }
   if (!needs_relayout || book->GetPageCount() == 0)
     return state;
 

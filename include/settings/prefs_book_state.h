@@ -7,6 +7,8 @@
 
 struct SavedBookState {
   int position;
+  // Pages of the layout position and bookmarks refer to; 0 = not known.
+  int page_count;
   bool mobi_line_wrap_fix;
   int style_font_size;
   int style_line_spacing;
@@ -20,7 +22,7 @@ struct SavedBookState {
   std::vector<uint16_t> bookmarks;
 
   SavedBookState()
-      : position(0), mobi_line_wrap_fix(false), style_font_size(-1),
+      : position(0), page_count(0), mobi_line_wrap_fix(false), style_font_size(-1),
         style_line_spacing(-1), style_paragraph_spacing(-1),
         style_publisher_text_indent(-1), style_publisher_block_margins(-1),
         style_publisher_horizontal_margins(-1), style_text_align(-1),

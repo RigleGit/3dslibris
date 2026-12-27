@@ -3087,6 +3087,36 @@ void TestSavedPositionPastTheEnd() {
   book.Close();
 }
 
+// The relayout of a closed book reads its place from the Book before opening:
+// Close() must keep it, and opening fewer pages clamps the position.
+void TestClosedBookKeepsItsSavedPlace() {
+  Text text; text.display.width=240; text.display.height=240;
+  BookContext ctx; ctx.text=&text; Book book(ctx);
+  const std::string folder = getenv("TEST_CBZ_READING_DIR");
+  std::ofstream out(folder + "/sizes.txt");
+  for (int i = 0; i < 400; ++i) out << "Line " << i << " of a longer text.\n";
+  out.close();
+  book.SetFolderName(folder.c_str()); book.SetFileName("sizes.txt");
+  test::ExpectEq("new book has no layout total", book.GetLayoutPageCount(), 0);
+  text.SetPixelSize(20);
+  assert(book_parser::Open(&book) == 0);
+  const int large = book.GetPageCount();
+  book.SetPosition(large - 2);
+  book.GetBookmarks().push_back((u16)(large - 1));
+  book.SetLayoutPageCount(large);
+  book.Close();
+  test::ExpectEq("closed position", book.GetPosition(), large - 2);
+  test::ExpectEq("closed total", book.GetLayoutPageCount(), large);
+  assert(book.GetBookmarks() == std::list<u16>{(u16)(large - 1)});
+  text.SetPixelSize(8);
+  assert(book_parser::Open(&book) == 0);
+  const int small = book.GetPageCount();
+  assert(small < large - 2);
+  test::ExpectEq("clamped by opening", book.GetPosition(), small - 1);
+  test::ExpectEq("opening leaves the total", book.GetLayoutPageCount(), large);
+  book.Close();
+}
+
 void TestCbzReadPageZoomCloseAndReopen() {
   const char *folder=getenv("TEST_CBZ_READING_DIR"); assert(folder);
   Text text; text.display.width=240; text.display.height=240;
@@ -5634,6 +5664,7 @@ int main(int argc, char **argv) {
   TestOpenErrorMessages();
   TestEpubMetadataOpenCloseRecovery();
   TestSavedPositionPastTheEnd();
+  TestClosedBookKeepsItsSavedPlace();
   TestCbzReadPageZoomCloseAndReopen();
   TestCbzZoomFramingSurvivesTransientReset();
   TestDjvuReadPageZoomCloseAndReopen();

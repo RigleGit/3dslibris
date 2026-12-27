@@ -73,6 +73,10 @@ struct Book {
   std::list<u16> bookmarks;
   bool IsBrowserFolder() const { return browser_folder; }
   int GetPosition() const { return position; }
+  int pages=0, layout_pages=0;
+  int GetPageCount() const { return pages; }
+  int GetLayoutPageCount() const { return layout_pages; }
+  void SetLayoutPageCount(int value) { layout_pages=value; }
   void SetPosition(int value) { position=value; }
   bool GetMobiLineWrapFix() const { return wrap; }
   void SetMobiLineWrapFix(bool value) { wrap=value; }
