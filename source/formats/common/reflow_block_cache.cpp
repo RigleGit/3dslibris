@@ -57,7 +57,8 @@ const unsigned kIndexLimit = 4 * 1024 * 1024, kBytes = 65536,
                kNoBlock = 0xffffffffU;
 // Limits the writer keeps and the reader enforces. A cache over any of them
 // would be refused, and its book laid out again on every opening.
-const unsigned kMaxPages = 65535, kMaxBlocks = 50000, kMaxPageWords = 4096,
+const unsigned kMaxPages = 65535, kMaxBlocks = 50000,
+               kMaxPageWords = page_buffer_utils::kMaxStoredPageWords,
                kMaxChapters = 16384, kMaxAnchors = 8192, kMaxStrings = 65535,
                kMaxTitleBytes = 1000, kMaxChapterBytes = 2048,
                kMaxResourceBytes = 4u * 1024u * 1024u,

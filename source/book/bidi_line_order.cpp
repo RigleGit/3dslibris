@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "book/inline_image_layout.h"
+#include "book/page_buffer_utils.h"
 #include "shared/text_bidi_utils.h"
 #include "shared/text_token_utils.h"
 
@@ -295,6 +296,9 @@ bool Apply(const u32 *buf, int len, const page_search::Events &events,
   }
   finish_line(len);
   w.Finish();
+  // A page the caches would refuse stays in reading order.
+  if (w.out.size() > page_buffer_utils::kMaxStoredPageWords)
+    return false;
   out->swap(w.out);
   out_events->swap(w.out_events);
   return true;

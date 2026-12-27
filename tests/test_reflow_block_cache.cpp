@@ -1,12 +1,15 @@
 // Writer batching, block fill and old tiny-block compatibility for the shared
 // MOBI/FB2 block cache. Pages are deterministic and independent of the parser.
+#include "book/bidi_line_order.h"
 #include "book/book.h"
 #include "book/book_context.h"
 #include "book/page.h"
+#include "book/page_buffer_utils.h"
 #include "formats/common/page_cache_codec.h"
 #include "formats/common/reflow_append_policy.h"
 #include "formats/common/reflow_block_cache.h"
 #include "shared/status_reporter.h"
+#include "shared/text_token_constants.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -449,6 +452,53 @@ void TestManyChaptersAreReadBack() {
   }
 }
 
+// Putting right-to-left lines in drawing order can write a style change again
+// on each side of a turn, so a stored page may be longer than the buffer it was
+// laid out in. A dense page of alternating scripts and styles.
+void TestPageLongerThanPageBufferRoundtrips() {
+  std::vector<u32> logical(1, TEXT_PARAGRAPH_RTL);
+  // In each line a styled span runs from English into Hebrew, so reordering
+  // splits it and every style in it is written twice.
+  while (logical.size() < 3900) {
+    const u32 open[] = {TEXT_BOLD_ON, TEXT_UNDERLINE_ON, TEXT_UNDERLINE_STYLE,
+                        1, TEXT_COLOR, TEXT_COLOR_FLAG | 0x102030};
+    const u32 close[] = {TEXT_BOLD_OFF, TEXT_UNDERLINE_OFF, TEXT_COLOR, 0};
+    logical.push_back('a');
+    logical.push_back(' ');
+    logical.insert(logical.end(), open, open + 6);
+    logical.push_back('b');
+    logical.push_back(' ');
+    logical.push_back(0x05D0);
+    logical.insert(logical.end(), close, close + 4);
+    logical.push_back(' ');
+    logical.push_back(0x05D1);
+    logical.push_back('\n');
+  }
+  std::vector<u32> drawn;
+  page_search::Events events;
+  Require(bidi_line_order::Apply(logical.data(), (int)logical.size(),
+                                 page_search::Events(), 12, &drawn, &events),
+          "reorder dense page");
+  Check(drawn.size() > 4096, "reordered page is longer than the page buffer");
+
+  Fixture f;
+  f.book.AppendPage()->SetBuffer(drawn.data(), (int)drawn.size());
+  f.lengths.push_back((unsigned)drawn.size());
+  f.total_words += drawn.size();
+  WriteBook(f, f.Path("long.mpc"), 1, 0);
+  Check(LoadMatches(f, f.Path("long.mpc")), "long page loads identically");
+
+  // A page that would not fit a cache is left in reading order instead.
+  std::vector<u32> huge;
+  while (huge.size() <= page_buffer_utils::kMaxStoredPageWords) {
+    huge.push_back(0x05D0);
+    huge.push_back(' ');
+  }
+  Check(!bidi_line_order::Apply(huge.data(), (int)huge.size(),
+                                page_search::Events(), 12, &drawn, &events),
+        "a page over the stored limit is not rewritten");
+}
+
 int main() {
   TestManyChaptersAreReadBack();
   TestPolicy();
@@ -459,6 +509,7 @@ int main() {
   TestCancelLeavesNoPartialCache();
   TestRewriteInPlace();
   TestPrefetchLoadsBlocksWithinBudget();
+  TestPageLongerThanPageBufferRoundtrips();
   if (failures)
     fprintf(stderr, "%d failure(s)\n", failures);
   return failures ? 1 : 0;

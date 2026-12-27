@@ -6,6 +6,11 @@
 
 namespace page_buffer_utils {
 
+// Longest page the caches take. A page is laid out in 4096 words; putting
+// right-to-left lines in drawing order can write style changes again. It must
+// fit one cache block of 16384 words, and so must its search events.
+static const unsigned kMaxStoredPageWords = 16383;
+
 struct OwnedPageBuffer {
   std::vector<uint32_t> codepoints;
 };
