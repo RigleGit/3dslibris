@@ -353,8 +353,6 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
     }
   } else if (!strcmp(name, "option")) {
     for (i = 0; attr[i]; i += 2) {
-      if (!strcmp(attr[i], "swapshoulder"))
-        p->prefs->swapshoulder = atoi(attr[i + 1]);
       if (!strcmp(attr[i], "time24h"))
         p->prefs->time24h = atoi(attr[i + 1]);
       if (!strcmp(attr[i], "showTimeRemaining"))
@@ -547,14 +545,6 @@ int Prefs::Read() {
   return err;
 }
 
-void Prefs::Apply() {
-  //! After Read().
-  if (swapshoulder) {
-    std::swap(app->key.l, app->key.r);
-    std::swap(app->key.zl, app->key.zr);
-  }
-}
-
 void Prefs::ClearPendingCurrentBookRestore() {
   pending_current_book_restore = false;
   collecting_pending_current_book = false;
@@ -697,8 +687,8 @@ int Prefs::Write() {
 #endif
   Appendf(&out, "<dslibris format=\"2\">\n");
   Appendf(&out,
-      "<option swapshoulder=\"%d\" time24h=\"%d\" showTimeRemaining=\"%d\" browserView=\"%s\" fixedLayoutRtl=\"%d\" fixedLayoutWideTopScreen=\"%d\" circlePadPageTurn=\"%d\" librarySortMode=\"%d\" disableEbookImages=\"%d\" controlsPortrait=\"%d\" controlsLandscape=\"%d\" dimScreensMin=\"%d\" screensOffMin=\"%d\" lastSeenVersion=\"%s\" />\n",
-          swapshoulder, time24h,
+      "<option time24h=\"%d\" showTimeRemaining=\"%d\" browserView=\"%s\" fixedLayoutRtl=\"%d\" fixedLayoutWideTopScreen=\"%d\" circlePadPageTurn=\"%d\" librarySortMode=\"%d\" disableEbookImages=\"%d\" controlsPortrait=\"%d\" controlsLandscape=\"%d\" dimScreensMin=\"%d\" screensOffMin=\"%d\" lastSeenVersion=\"%s\" />\n",
+          time24h,
       show_time_remaining ? 1 : 0,
           browser_view_utils::ToPrefValue(browser_view_mode),
           fixed_layout_rtl ? 1 : 0,
@@ -989,7 +979,6 @@ int Prefs::Write() {
 
 // The one list of default values: a new setting goes here.
 void Prefs::ResetSettings() {
-  swapshoulder = false;
   time24h = true;
   show_time_remaining = false;
   browser_view_mode = BROWSER_VIEW_GALLERY;

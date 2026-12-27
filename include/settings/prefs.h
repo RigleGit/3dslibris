@@ -27,7 +27,6 @@ class Prefs {
 public:
   Prefs(App *app);
   ~Prefs();
-  void Apply();
   int Read();
   int Write();
   // The book stays the one to reopen although it is no longer open.
@@ -50,7 +49,6 @@ public:
   void ApplySavedBookState(Book *book) const;
   App *GetApp() const { return app; }
   long modtime;
-  bool swapshoulder;
   bool time24h;
   bool show_time_remaining;
   BrowserViewMode browser_view_mode;

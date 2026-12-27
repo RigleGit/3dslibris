@@ -498,7 +498,7 @@ static void TestCorruptMainRecovery() {
   App app; app.ts.reset(new Text()); Book book; book.folder="books"; book.filename="novel.epub";
   app.books={&book}; Prefs prefs(&app);
   assert(prefs.Read() == 0);
-  assert(prefs.time24h && !prefs.swapshoulder);  // partial main must not leak
+  assert(prefs.time24h);  // partial main must not leak
   assert(app.reader_layout.font_size == 12);
   prefs.ApplySavedBookState(&book);
   assert(book.position == 82);
@@ -510,7 +510,7 @@ static void TestCorruptMainRecovery() {
   fresh.ApplySavedBookState(&later);
   assert(later.position == 82);
   // A second write keeps the main file valid and does not touch .bak again.
-  prefs.swapshoulder=true; assert(prefs.Write() == 0);
+  prefs.show_time_remaining=true; assert(prefs.Write() == 0);
   assert(ReadFile(paths::GetPrefsBackupFile()) != truncated);
 
   // First boot: nothing on disk, nothing to protect, writes normally.
@@ -520,7 +520,9 @@ static void TestCorruptMainRecovery() {
   assert(first.Write() == 0 && Exists(paths::GetPrefsFile()));
 
   // Valid main plus valid backup keeps the ordinary rotation.
-  const std::string main_xml="<dslibris><option time24h=\"0\"/></dslibris>";
+  // Older versions wrote swapshoulder; such a file still reads.
+  const std::string main_xml=
+      "<dslibris><option swapshoulder=\"1\" time24h=\"0\"/></dslibris>";
   CleanPrefsFiles();
   WriteXml(main_xml); WriteRaw(paths::GetPrefsBackupFile(), good);
   App ok_app; ok_app.ts.reset(new Text()); Prefs ok_prefs(&ok_app);
@@ -543,7 +545,7 @@ static void TestCorruptMainRecovery() {
   App reread; reread.ts.reset(new Text()); Prefs after(&reread);
   assert(after.Read() == 0);
   // Saving keeps working afterwards and the set-aside copies stay put.
-  damaged.swapshoulder=true; assert(damaged.Write() == 0);
+  damaged.show_time_remaining=true; assert(damaged.Write() == 0);
   assert(ReadFile(paths::GetPrefsCorruptFile()) == bad_main);
   assert(ReadFile(paths::GetPrefsBackupCorruptFile()) == bad_bak);
 
@@ -752,17 +754,17 @@ int main() {
   now=6999; assert(!p.FlushPendingWrite());
   now=7000; assert(p.FlushPendingWrite());
   const std::string first=ReadCurrent();
-  assert(first.find("swapshoulder=\"0\"") != std::string::npos);
+  assert(first.find("showTimeRemaining=\"0\"") != std::string::npos);
   assert(first.find("time24h=\"1\"") != std::string::npos);
   assert(!p.FlushPendingWrite(true));
 
   // Later changes restart the coalescing delay and persist their latest value.
-  p.swapshoulder=true; now=8000; p.RequestWrite();
+  p.show_time_remaining=true; now=8000; p.RequestWrite();
   now=8300; p.RequestWrite(); now=10299; assert(!p.FlushPendingWrite());
   assert(ReadCurrent() == first);
   now=10300; assert(p.FlushPendingWrite());
   const std::string second=ReadCurrent();
-  assert(second.find("swapshoulder=\"1\"") != std::string::npos);
+  assert(second.find("showTimeRemaining=\"1\"") != std::string::npos);
   assert(second.find("time24h=\"1\"") != std::string::npos);
   assert(!p.FlushPendingWrite());
 
@@ -778,13 +780,13 @@ int main() {
   now=17999; assert(!p.FlushPendingWrite());
   now=18000; assert(p.FlushPendingWrite());
   const std::string retried=ReadCurrent();
-  assert(retried.find("swapshoulder=\"1\"") != std::string::npos);
+  assert(retried.find("showTimeRemaining=\"1\"") != std::string::npos);
   assert(retried.find("time24h=\"0\"") != std::string::npos);
   assert(!p.FlushPendingWrite(true));
   // A forced flush bypasses the normal coalescing wait.
-  p.swapshoulder=false; p.RequestWrite(); assert(p.FlushPendingWrite(true));
+  p.show_time_remaining=false; p.RequestWrite(); assert(p.FlushPendingWrite(true));
   const std::string forced=ReadCurrent();
-  assert(forced.find("swapshoulder=\"0\"") != std::string::npos);
+  assert(forced.find("showTimeRemaining=\"0\"") != std::string::npos);
   assert(forced.find("time24h=\"0\"") != std::string::npos);
   assert(!p.FlushPendingWrite(true));
   // An unchanged re-write is skipped: no rotation, backup stays the older file.

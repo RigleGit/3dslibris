@@ -73,7 +73,6 @@ int main() {
   SettingsController c;
   Prefs prefs(&c.app_), fresh(&c.app_);
   c.app_.prefs.p = &prefs;
-  prefs.swapshoulder = true;
   prefs.time24h = false;
   prefs.show_time_remaining = true;
   prefs.browser_view_mode = BROWSER_VIEW_LIST;
@@ -105,7 +104,6 @@ int main() {
 
 #define CHECK_DEFAULT(field)                                                   \
   test::ExpectEq(#field, (int)prefs.field, (int)fresh.field)
-  CHECK_DEFAULT(swapshoulder);
   CHECK_DEFAULT(time24h);
   CHECK_DEFAULT(show_time_remaining);
   CHECK_DEFAULT(browser_view_mode);
