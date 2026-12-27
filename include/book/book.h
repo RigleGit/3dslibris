@@ -39,7 +39,6 @@ struct fz_context;
 struct fz_document;
 struct fz_display_list;
 struct fz_outline;
-namespace epub_page_cache { class StreamWriter; }
 namespace reflow_block_cache {
 enum Result : int;
 enum Prefetch : int;
@@ -105,7 +104,6 @@ public:
 private:
   friend class reflow_block_cache::Writer;
   friend class reflow_block_cache::Reader;
-  epub_page_cache::StreamWriter *epub_cache_save_writer_;
   reflow_block_cache::Reader *reflow_cache_reader_;
   int reflow_pending_position_;
   std::string filename;
@@ -194,45 +192,6 @@ public:
   bool metadataIndexed;
   bool tocResolveTried;
   bool tocResolved;
-  bool epub_page_cache_save_pending;
-  struct EpubCacheSaveParams
-  {
-    int pixel_size;
-    int line_spacing;
-    int paragraph_spacing;
-    int paragraph_indent;
-    int orientation;
-    int margin_left;
-    int margin_right;
-    int margin_top;
-    int margin_bottom;
-    std::string regular_font;
-    EpubCacheSaveParams()
-        : pixel_size(0), line_spacing(0), paragraph_spacing(0),
-          paragraph_indent(0), orientation(0), margin_left(0), margin_right(0),
-          margin_top(0), margin_bottom(0) {}
-  };
-  EpubCacheSaveParams epub_cache_save_params;
-  bool mobi_page_cache_save_pending;
-  struct MobiCacheSaveParams
-  {
-    int pixel_size;
-    int line_spacing;
-    int paragraph_spacing;
-    int paragraph_indent;
-    int orientation;
-    int margin_left;
-    int margin_right;
-    int margin_top;
-    int margin_bottom;
-    std::string regular_font;
-    bool line_wrap_fix_enabled;
-    MobiCacheSaveParams()
-        : pixel_size(0), line_spacing(0), paragraph_spacing(0),
-          paragraph_indent(0), orientation(0), margin_left(0), margin_right(0),
-          margin_top(0), margin_bottom(0), line_wrap_fix_enabled(false) {}
-  };
-  MobiCacheSaveParams mobi_cache_save_params;
   //! Per-book opt-in for collapsing visually hard-wrapped MOBI prose.
   bool mobi_line_wrap_fix;
   //! Remembers which wrap-fix state produced the currently cached pages.
@@ -481,7 +440,7 @@ public:
   void Close();
   void IndexHTML();
   int ParseHTML();
-  void FlushPendingCacheSaves();
+  void FlushPendingCacheSaves() {}
   bool StartReflowPageCache(const std::string &path, size_t budget);
   bool AdoptPreparedReflowPageCache(reflow_block_cache::Reader *reader);
   reflow_block_cache::Result GetReflowPageCacheResult() const;
@@ -499,24 +458,12 @@ public:
   bool IsReflowPageCacheCorrupt() const;
   void InvalidateReflowPageCacheFile();
   unsigned ReflowPageLinkCount(unsigned page);
-  void PumpPendingEpubPageCacheSave();
-  void CancelPendingEpubPageCacheSave();
-  bool HasPendingEpubPageCacheSave() const;
-  void SetPendingEpubPageCacheSave(bool pending);
-  void SetPendingEpubPageCacheSaveWithParams(
-      int pixel_size, int line_spacing, int paragraph_spacing,
-      int paragraph_indent, int orientation,
-      int margin_left, int margin_right, int margin_top, int margin_bottom,
-      const char *regular_font);
-  const EpubCacheSaveParams &GetEpubCacheSaveParams() const;
-  bool HasPendingMobiPageCacheSave() const;
-  void SetPendingMobiPageCacheSave(bool pending);
-  void SetPendingMobiPageCacheSaveWithParams(
-      int pixel_size, int line_spacing, int paragraph_spacing,
-      int paragraph_indent, int orientation,
-      int margin_left, int margin_right, int margin_top, int margin_bottom,
-      const char *regular_font, bool line_wrap_fix_enabled);
-  const MobiCacheSaveParams &GetMobiCacheSaveParams() const;
+  // No page cache save is deferred any more. These remain for their callers
+  // in app/, reader/ and settings/.
+  void CancelPendingEpubPageCacheSave() {}
+  void SetPendingEpubPageCacheSave(bool) {}
+  bool HasPendingMobiPageCacheSave() const { return false; }
+  void SetPendingMobiPageCacheSave(bool) {}
   void ResetCbzFailureState();
   bool IsMobiFile() const;
   bool GetMobiLineWrapFix() const;

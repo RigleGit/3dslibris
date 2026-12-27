@@ -963,7 +963,6 @@ void Preparation::Cancel() {
   s.writer.Abort();
   s.loader.Cancel();
   s.book->SetInlineImageProbeZip(NULL);
-  s.book->CancelPendingEpubPageCacheSave();
   s.book->Close();
   // Only an unfinished run still holds what it took; a finished or already
   // cancelled one has stashed or dropped it.

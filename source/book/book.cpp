@@ -24,9 +24,7 @@
 #include "book/heading_layout.h"
 #include "formats/common/href_normalization.h"
 #include "formats/epub/epub.h"
-#include "formats/epub/epub_page_cache.h"
 #include "formats/common/reflow_block_cache.h"
-#include "formats/mobi/mobi_page_cache.h"
 #include "shared/main.h"
 #include "book/page.h"
 #include "book/page_buffer_utils.h"
@@ -104,7 +102,6 @@ static int RemainingMinutesFromMsPerPage(int remaining_pages,
 } // namespace
 
 Book::Book(const BookContext &c) : ctx(c) {
-  epub_cache_save_writer_ = NULL;
   reflow_cache_reader_ = NULL;
   reflow_pending_position_ = -1;
   // State / Formats
@@ -133,8 +130,6 @@ Book::Book(const BookContext &c) : ctx(c) {
   tocResolved = false;
 
   // Cache state / rendering heuristics
-  epub_page_cache_save_pending = false;
-  mobi_page_cache_save_pending = false;
   mobi_line_wrap_fix = false;
   parsed_with_mobi_line_wrap_fix = false;
   CaptureEbookImageSetting();
@@ -1028,50 +1023,6 @@ int Book::AdvanceReflowPageCache() {
   return 0;
 }
 
-void Book::PumpPendingEpubPageCacheSave() {
-  if (!HasPendingEpubPageCacheSave())
-    return;
-  if (GetPageCount() == 0) {
-    CancelPendingEpubPageCacheSave();
-    return;
-  }
-  if (!epub_cache_save_writer_) {
-    if (foldername.empty() || filename.empty()) {
-      CancelPendingEpubPageCacheSave();
-      return;
-    }
-    epub_cache_save_writer_ = new (std::nothrow) epub_page_cache::StreamWriter;
-    if (!epub_cache_save_writer_) {
-      epub_page_cache_save_pending = false;
-      return;
-    }
-    std::string path = foldername + "/" + filename;
-    const EpubCacheSaveParams &p = epub_cache_save_params;
-    if (!epub_cache_save_writer_->Begin(this, path.c_str(), p.pixel_size,
-            p.line_spacing, p.paragraph_spacing, p.paragraph_indent, p.orientation,
-            p.margin_left, p.margin_right, p.margin_top, p.margin_bottom,
-            p.regular_font.empty() ? NULL : p.regular_font.c_str())) {
-      DBG_LOG(GetStatusReporter(), "EPUB cache save: cannot begin idle save");
-      CancelPendingEpubPageCacheSave();
-      return;
-    }
-  }
-  if (epub_cache_save_writer_->Step(this, 65536, 50) !=
-      epub_page_cache::StreamWriter::Pending)
-    CancelPendingEpubPageCacheSave();
-}
-
-void Book::CancelPendingEpubPageCacheSave() {
-  delete epub_cache_save_writer_;
-  epub_cache_save_writer_ = NULL;
-  epub_page_cache_save_pending = false;
-}
-
-void Book::FlushPendingCacheSaves() {
-  // Page persistence belongs to visible preparation, never to reading/closing.
-  mobi_page_cache_save_pending = false;
-}
-
 void Book::PrepareForOpen() {
   Text *text = GetText();
   if (text)
@@ -1089,8 +1040,6 @@ void Book::Close() {
   delete reflow_cache_reader_;
   reflow_cache_reader_ = NULL;
   reflow_pending_position_ = -1;
-  CancelPendingEpubPageCacheSave();
-  mobi_page_cache_save_pending = false;
   std::vector<Page *>::iterator it = pages.begin();
   while (it != pages.end()) {
     delete *it;
@@ -1145,70 +1094,6 @@ void Book::MarkMobiRenderSettingsApplied(bool enabled) {
 
 bool Book::NeedsMobiRenderRefresh() const {
   return IsMobiFile() && parsed_with_mobi_line_wrap_fix != mobi_line_wrap_fix;
-}
-
-bool Book::HasPendingEpubPageCacheSave() const {
-  return epub_page_cache_save_pending;
-}
-
-void Book::SetPendingEpubPageCacheSave(bool pending) {
-  if (!pending)
-    CancelPendingEpubPageCacheSave();
-  else
-    epub_page_cache_save_pending = true;
-}
-
-void Book::SetPendingEpubPageCacheSaveWithParams(
-    int pixel_size, int line_spacing, int paragraph_spacing,
-    int paragraph_indent, int orientation, int margin_left, int margin_right,
-    int margin_top, int margin_bottom, const char *regular_font) {
-  CancelPendingEpubPageCacheSave();
-  epub_page_cache_save_pending = true;
-  epub_cache_save_params.pixel_size = pixel_size;
-  epub_cache_save_params.line_spacing = line_spacing;
-  epub_cache_save_params.paragraph_spacing = paragraph_spacing;
-  epub_cache_save_params.paragraph_indent = paragraph_indent;
-  epub_cache_save_params.orientation = orientation;
-  epub_cache_save_params.margin_left = margin_left;
-  epub_cache_save_params.margin_right = margin_right;
-  epub_cache_save_params.margin_top = margin_top;
-  epub_cache_save_params.margin_bottom = margin_bottom;
-  epub_cache_save_params.regular_font = regular_font ? regular_font : "";
-}
-
-const Book::EpubCacheSaveParams &Book::GetEpubCacheSaveParams() const {
-  return epub_cache_save_params;
-}
-
-bool Book::HasPendingMobiPageCacheSave() const {
-  return mobi_page_cache_save_pending;
-}
-
-void Book::SetPendingMobiPageCacheSave(bool pending) {
-  mobi_page_cache_save_pending = pending;
-}
-
-void Book::SetPendingMobiPageCacheSaveWithParams(
-    int pixel_size, int line_spacing, int paragraph_spacing,
-    int paragraph_indent, int orientation, int margin_left, int margin_right,
-    int margin_top, int margin_bottom, const char *regular_font,
-    bool line_wrap_fix_enabled) {
-  mobi_page_cache_save_pending = true;
-  mobi_cache_save_params.pixel_size = pixel_size;
-  mobi_cache_save_params.line_spacing = line_spacing;
-  mobi_cache_save_params.paragraph_spacing = paragraph_spacing;
-  mobi_cache_save_params.paragraph_indent = paragraph_indent;
-  mobi_cache_save_params.orientation = orientation;
-  mobi_cache_save_params.margin_left = margin_left;
-  mobi_cache_save_params.margin_right = margin_right;
-  mobi_cache_save_params.margin_top = margin_top;
-  mobi_cache_save_params.margin_bottom = margin_bottom;
-  mobi_cache_save_params.regular_font = regular_font ? regular_font : "";
-  mobi_cache_save_params.line_wrap_fix_enabled = line_wrap_fix_enabled;
-}
-
-const Book::MobiCacheSaveParams &Book::GetMobiCacheSaveParams() const {
-  return mobi_cache_save_params;
 }
 
 unsigned int Book::GetLayoutRevision() const {

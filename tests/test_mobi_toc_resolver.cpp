@@ -494,7 +494,6 @@ Book::Book(const BookContext &ctx) : ctx(ctx) {
   metadataIndexed = false;
   tocResolveTried = false;
   tocResolved = false;
-  epub_page_cache_save_pending = false;
   mobi_line_wrap_fix = false;
   parsed_with_mobi_line_wrap_fix = false;
   ClearTocConfidence();
