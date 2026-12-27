@@ -12,10 +12,6 @@ namespace book_xml_list_utils {
 
 namespace {
 
-bool AttrNameEqualsLocal(const char *name, const char *literal) {
-  return name && literal && EqualsAsciiNoCase(name, literal);
-}
-
 std::string ToLowerAscii(const char *value) {
   if (!value)
     return std::string();
@@ -34,10 +30,6 @@ bool ContainsClassToken(const std::string &class_names, const char *token) {
   return ContainsToken(class_names, ToLowerAscii(token));
 }
 
-bool AttrValueEqualsNoCase(const char *value, const char *literal) {
-  return value && literal && EqualsAsciiNoCase(value, literal);
-}
-
 bool ParseListMarkerHiddenAttr(const char **attr) {
   if (!attr)
     return false;
@@ -47,7 +39,7 @@ bool ParseListMarkerHiddenAttr(const char **attr) {
     if (!value || !value[0])
       continue;
 
-    if (AttrNameEqualsLocal(name, "style")) {
+    if (EqualsAsciiNoCase(name, "style")) {
       const std::string style = ToLowerAscii(value);
       if (style.find("list-style-type:none") != std::string::npos ||
           style.find("list-style-type: none") != std::string::npos ||
@@ -55,16 +47,16 @@ bool ParseListMarkerHiddenAttr(const char **attr) {
           style.find("list-style: none") != std::string::npos) {
         return true;
       }
-    } else if (AttrNameEqualsLocal(name, "class")) {
+    } else if (EqualsAsciiNoCase(name, "class")) {
       const std::string class_names = ToLowerAscii(value);
       if (ContainsClassToken(class_names, "simplelist") ||
           ContainsClassToken(class_names, "toc") ||
           ContainsClassToken(class_names, "index")) {
         return true;
       }
-    } else if (AttrNameEqualsLocal(name, "data-type")) {
-      if (AttrValueEqualsNoCase(value, "toc") ||
-          AttrValueEqualsNoCase(value, "index")) {
+    } else if (EqualsAsciiNoCase(name, "data-type")) {
+      if (EqualsAsciiNoCase(value, "toc") ||
+          EqualsAsciiNoCase(value, "index")) {
         return true;
       }
     }
@@ -83,8 +75,8 @@ ordered_list_style_t ParseOrderedListStyleAttr(const char **attr,
     const char *value = attr[i + 1];
     if (!value || !value[0])
       continue;
-    if (AttrNameEqualsLocal(name, "type")) {
-      if (AttrValueEqualsNoCase(value, "1")) {
+    if (EqualsAsciiNoCase(name, "type")) {
+      if (EqualsAsciiNoCase(value, "1")) {
         if (has_explicit_style)
           *has_explicit_style = true;
         return ORDERED_LIST_DECIMAL;
@@ -109,7 +101,7 @@ ordered_list_style_t ParseOrderedListStyleAttr(const char **attr,
           *has_explicit_style = true;
         return ORDERED_LIST_UPPER_ROMAN;
       }
-    } else if (AttrNameEqualsLocal(name, "class")) {
+    } else if (EqualsAsciiNoCase(name, "class")) {
       const std::string class_names = ToLowerAscii(value);
       if (ContainsClassToken(class_names, "orderedlistalpha")) {
         if (has_explicit_style)
@@ -184,7 +176,7 @@ bool ParseListMarkerHiddenCssClass(const parsedata_t *p, const char **attr) {
     const char *value = attr[i + 1];
     if (!value || !value[0])
       continue;
-    if (!AttrNameEqualsLocal(name, "class"))
+    if (!EqualsAsciiNoCase(name, "class"))
       continue;
     return epub_css_class_map::LookupHideListMarkersForClassAttr(
         value, p->css_class_map);

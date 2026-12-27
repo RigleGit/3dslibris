@@ -83,16 +83,6 @@ bool ClassListContains(const char *class_attr, const char *needle) {
   return false;
 }
 
-bool AttrNameEquals(const char *name, const char *needle) {
-  if (!name || !needle)
-    return false;
-  if (!strcmp(name, needle) || EqualsAsciiNoCase(name, needle))
-    return true;
-  const char *colon = strrchr(name, ':');
-  return (colon && (strcmp(colon + 1, needle) == 0 ||
-                    EqualsAsciiNoCase(colon + 1, needle)));
-}
-
 void AppendParagraphAlignMarker(parsedata_t *p,
                                 book_xml_css_style_utils::TextAlign align) {
   if (!p)
@@ -276,16 +266,6 @@ void FlushInlineTailAndDeferredStyle(parsedata_t *p, Text *ts) {
 }
 void QueueFlowedFragmentRaw(parsedata_t *p, const XML_Char *txt, int txtlen) {
   book_xml_flow_emission::QueueFlowedFragmentRaw(p, txt, txtlen, MakeFlowEmissionFns());
-}
-
-bool XmlNameEquals(const char *name, const char *needle) {
-  if (!name || !needle)
-    return false;
-  if (!strcmp(name, needle) || EqualsAsciiNoCase(name, needle))
-    return true;
-  const char *colon = strrchr(name, ':');
-  return (colon && (strcmp(colon + 1, needle) == 0 ||
-                    EqualsAsciiNoCase(colon + 1, needle)));
 }
 
 bool IsBlockLevelElement(const char *el) {

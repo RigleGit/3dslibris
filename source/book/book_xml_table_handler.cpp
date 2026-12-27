@@ -8,6 +8,7 @@
     when the closing </table> tag is reached.
 */
 
+#include "shared/string_utils.h"
 #include "book/book_xml_table_handler.h"
 #include "book/book_xml_css_resolver.h"
 #include "book/book_xml_table_utils.h"
@@ -22,33 +23,6 @@
 namespace {
 
 // Trivial helpers duplicated from book_xml_parser.cpp (no shared state).
-
-static bool EqAsciiICase(const char *a, const char *b) {
-  if (!a || !b)
-    return false;
-  while (*a && *b) {
-    unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
-    if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
-    if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
-    if (ca != cb) return false;
-    a++; b++;
-  }
-  return *a == '\0' && *b == '\0';
-}
-
-static bool AttrEq(const char *name, const char *needle) {
-  if (!name || !needle) return false;
-  if (!strcmp(name, needle) || EqAsciiICase(name, needle)) return true;
-  const char *colon = strrchr(name, ':');
-  return colon && (strcmp(colon + 1, needle) == 0 || EqAsciiICase(colon + 1, needle));
-}
-
-static bool XmlEq(const char *name, const char *needle) {
-  if (!name || !needle) return false;
-  if (!strcmp(name, needle) || EqAsciiICase(name, needle)) return true;
-  const char *colon = strrchr(name, ':');
-  return colon && (strcmp(colon + 1, needle) == 0 || EqAsciiICase(colon + 1, needle));
-}
 
 static void HideCurrentStack(parsedata_t *p, bool hidden) {
   if (!p || p->stacksize == 0) return;
@@ -93,7 +67,7 @@ static bool AttrScopeEqualsRow(const char **attr) {
   if (!attr) return false;
   for (int i = 0; attr[i]; i += 2) {
     if (!attr[i + 1] || !attr[i + 1][0]) continue;
-    if (AttrEq(attr[i], "scope") && EqAsciiICase(attr[i + 1], "row"))
+    if (XmlNameMatches(attr[i], "scope") && EqualsAsciiNoCase(attr[i + 1], "row"))
       return true;
   }
   return false;
@@ -353,7 +327,7 @@ bool HandleTableStart(parsedata_t *p, Text *ts, const char *el,
     }
     return true;
   }
-  if (XmlEq(el, "img") || XmlEq(el, "image")) {
+  if (XmlNameMatches(el, "img") || XmlNameMatches(el, "image")) {
     parse_push(p, TAG_UNKNOWN);
     HideCurrentStack(p, hidden);
     // Images in table cells can't be positioned in columns; suppress them

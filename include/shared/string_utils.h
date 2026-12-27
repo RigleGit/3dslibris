@@ -63,6 +63,17 @@ inline bool EqualsAsciiNoCase(const char *a, const char *b) {
   return *a == '\0' && *b == '\0';
 }
 
+// XML element or attribute name against `needle`, ignoring ASCII case, with or
+// without the namespace prefix of `name`.
+inline bool XmlNameMatches(const char *name, const char *needle) {
+  if (!name || !needle)
+    return false;
+  if (EqualsAsciiNoCase(name, needle))
+    return true;
+  const char *colon = strrchr(name, ':');
+  return colon && EqualsAsciiNoCase(colon + 1, needle);
+}
+
 inline bool ContainsNoCase(const std::string &haystack, const char *needle) {
   if (!needle || !needle[0])
     return false;

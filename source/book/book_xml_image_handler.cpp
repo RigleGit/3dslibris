@@ -7,6 +7,7 @@
     inline image layout planning, and token emission into the page buffer.
 */
 
+#include "shared/string_utils.h"
 #include "book/book_xml_image_handler.h"
 #include "book/book.h"
 #include "book/book_xml_css_resolver.h"
@@ -49,39 +50,6 @@ static const char *InlineImageLayoutModeToStringLocal(
   }
 }
 
-static bool EqualsAsciiNoCaseLocal(const char *a, const char *b) {
-  if (!a || !b)
-    return false;
-  while (*a && *b) {
-    unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
-    if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
-    if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
-    if (ca != cb) return false;
-    a++; b++;
-  }
-  return *a == '\0' && *b == '\0';
-}
-
-static bool XmlNameEqualsLocal(const char *name, const char *needle) {
-  if (!name || !needle)
-    return false;
-  if (!strcmp(name, needle) || EqualsAsciiNoCaseLocal(name, needle))
-    return true;
-  const char *colon = strrchr(name, ':');
-  return colon && (strcmp(colon + 1, needle) == 0 ||
-                   EqualsAsciiNoCaseLocal(colon + 1, needle));
-}
-
-static bool AttrNameEqualsLocal(const char *name, const char *needle) {
-  if (!name || !needle)
-    return false;
-  if (!strcmp(name, needle) || EqualsAsciiNoCaseLocal(name, needle))
-    return true;
-  const char *colon = strrchr(name, ':');
-  return colon && (strcmp(colon + 1, needle) == 0 ||
-                   EqualsAsciiNoCaseLocal(colon + 1, needle));
-}
-
 static bool BlankLineLocal(const parsedata_t *p) {
   if (!p || p->buflen < 3 || p->buf[p->buflen - 3] == TEXT_HR_BOUNDS)
     return true;
@@ -106,7 +74,7 @@ ParseElementClearLocal(const char **attr,
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (AttrNameEqualsLocal(attr[i], "style")) {
+      if (XmlNameMatches(attr[i], "style")) {
         ClearMode mode = ClearMode::None;
         if (book_xml_css_style_utils::TryParseClear(attr[i + 1], &mode))
           return mode;
@@ -124,7 +92,7 @@ ParseElementFloatLocal(const char **attr,
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (AttrNameEqualsLocal(attr[i], "style")) {
+      if (XmlNameMatches(attr[i], "style")) {
         FloatMode mode = FloatMode::None;
         if (book_xml_css_style_utils::TryParseFloat(attr[i + 1], &mode))
           return mode;
@@ -218,11 +186,11 @@ void HandleInlineImageStart(parsedata_t *p, Text *ts, const char **attr,
   const char *img_style = NULL;
   const char *img_width_attr = NULL;
   for (int i = 0; attr && attr[i]; i += 2) {
-    if (XmlNameEqualsLocal(attr[i], "src") || XmlNameEqualsLocal(attr[i], "href"))
+    if (XmlNameMatches(attr[i], "src") || XmlNameMatches(attr[i], "href"))
       src = attr[i + 1];
-    else if (AttrNameEqualsLocal(attr[i], "style"))
+    else if (XmlNameMatches(attr[i], "style"))
       img_style = attr[i + 1];
-    else if (AttrNameEqualsLocal(attr[i], "width"))
+    else if (XmlNameMatches(attr[i], "width"))
       img_width_attr = attr[i + 1];
   }
 

@@ -19,7 +19,6 @@ void QueueDeferredStyleSync(parsedata_t *p, bool want_bold, bool want_italic,
                             bool want_superscript, bool want_subscript,
                             bool want_mono);
 bool ClassListContains(const char *class_attr, const char *needle);
-bool AttrNameEquals(const char *name, const char *needle);
 void AppendParagraphAlignMarker(parsedata_t *p,
                                 book_xml_css_style_utils::TextAlign align);
 void RestoreActiveBlockTextAlignMarker(parsedata_t *p);
@@ -88,7 +87,6 @@ void ApplyDeferredStyleSync(parsedata_t *p, Text *ts);
 void FlushInlineTailAndDeferredStyle(parsedata_t *p, Text *ts);
 void QueueFlowedFragmentRaw(parsedata_t *p, const XML_Char *txt, int txtlen);
 
-bool XmlNameEquals(const char *name, const char *needle);
 
 bool IsBlockLevelElement(const char *el);
 bool BehavesAsBlock(const char *el,

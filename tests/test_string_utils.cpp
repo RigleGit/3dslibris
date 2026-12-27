@@ -137,7 +137,19 @@ static void TestContainsWithoutCopies() {
   test::ExpectEq("case insensitive search never copies input", (int)allocation_count, 0);
 }
 
+static void TestXmlNameMatches() {
+  test::ExpectTrue("same name", XmlNameMatches("href", "href"));
+  test::ExpectTrue("case", XmlNameMatches("HREF", "href"));
+  test::ExpectTrue("prefix", XmlNameMatches("xlink:Href", "href"));
+  test::ExpectTrue("prefixed needle", XmlNameMatches("epub:type", "epub:type"));
+  test::ExpectFalse("other name", XmlNameMatches("hrefs", "href"));
+  test::ExpectFalse("prefix alone", XmlNameMatches("href:x", "href"));
+  test::ExpectFalse("null name", XmlNameMatches(nullptr, "href"));
+  test::ExpectFalse("null needle", XmlNameMatches("href", nullptr));
+}
+
 int main() {
+  TestXmlNameMatches();
   TestContainsWithoutCopies();
   TestSanitizeBasic();
   TestSanitizeSpecialChars();

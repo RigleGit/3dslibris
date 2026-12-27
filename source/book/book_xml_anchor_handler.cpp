@@ -7,6 +7,7 @@
     them with the book, and emits TEXT_LINK_START/END tokens into the page buffer.
 */
 
+#include "shared/string_utils.h"
 #include "book/book_xml_anchor_handler.h"
 #include "book/book.h"
 #include "book/book_xml_inline_state.h"
@@ -19,29 +20,6 @@
 #include <string>
 
 namespace {
-
-static bool EqualsAsciiNoCaseLocal(const char *a, const char *b) {
-  if (!a || !b)
-    return false;
-  while (*a && *b) {
-    unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
-    if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
-    if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
-    if (ca != cb) return false;
-    a++; b++;
-  }
-  return *a == '\0' && *b == '\0';
-}
-
-static bool XmlNameEqualsLocal(const char *name, const char *needle) {
-  if (!name || !needle)
-    return false;
-  if (!strcmp(name, needle) || EqualsAsciiNoCaseLocal(name, needle))
-    return true;
-  const char *colon = strrchr(name, ':');
-  return colon && (strcmp(colon + 1, needle) == 0 ||
-                   EqualsAsciiNoCaseLocal(colon + 1, needle));
-}
 
 static bool PathLooksLikeTocDoc(const std::string &path) {
   if (path.empty())
@@ -76,7 +54,7 @@ void HandleAnchorStart(parsedata_t *p, const char **attr) {
     return;
   const char *href = NULL;
   for (int i = 0; attr && attr[i]; i += 2) {
-    if (XmlNameEqualsLocal(attr[i], "href")) {
+    if (XmlNameMatches(attr[i], "href")) {
       href = attr[i + 1];
       break;
     }

@@ -5,6 +5,7 @@
     Extracted from book_xml_parser.cpp.
 */
 
+#include "shared/string_utils.h"
 #include "book/book_xml_element_style.h"
 
 #include "book/book.h"
@@ -26,30 +27,6 @@
 #endif
 
 namespace {
-
-static bool EqualsAsciiNoCase(const char *a, const char *b) {
-  if (!a || !b)
-    return false;
-  while (*a && *b) {
-    unsigned char ca = (unsigned char)*a;
-    unsigned char cb = (unsigned char)*b;
-    if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
-    if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
-    if (ca != cb) return false;
-    a++; b++;
-  }
-  return *a == '\0' && *b == '\0';
-}
-
-static bool AttrNameEquals(const char *name, const char *needle) {
-  if (!name || !needle)
-    return false;
-  if (!strcmp(name, needle) || EqualsAsciiNoCase(name, needle))
-    return true;
-  const char *colon = strrchr(name, ':');
-  return (colon && (strcmp(colon + 1, needle) == 0 ||
-                    EqualsAsciiNoCase(colon + 1, needle)));
-}
 
 static void AppendParagraphAlignMarker(
     parsedata_t *p, book_xml_css_style_utils::TextAlign align) {
@@ -77,7 +54,7 @@ book_xml_css_style_utils::ClearMode ParseElementClear(
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (AttrNameEquals(attr[i], "style")) {
+      if (XmlNameMatches(attr[i], "style")) {
         ClearMode mode = ClearMode::None;
         if (book_xml_css_style_utils::TryParseClear(attr[i + 1], &mode))
           return mode;
@@ -94,7 +71,7 @@ book_xml_css_style_utils::FloatMode ParseElementFloat(
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (AttrNameEquals(attr[i], "style")) {
+      if (XmlNameMatches(attr[i], "style")) {
         FloatMode mode = FloatMode::None;
         if (book_xml_css_style_utils::TryParseFloat(attr[i + 1], &mode))
           return mode;
@@ -111,7 +88,7 @@ u8 ParseElementTextTransform(
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (AttrNameEquals(attr[i], "style")) {
+      if (XmlNameMatches(attr[i], "style")) {
         const TextTransform tt =
             book_xml_css_style_utils::ParseTextTransform(attr[i + 1]);
         if (tt != TextTransform::None)
@@ -129,7 +106,7 @@ u8 ParseElementWhiteSpace(
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (AttrNameEquals(attr[i], "style")) {
+      if (XmlNameMatches(attr[i], "style")) {
         WhiteSpaceMode mode = WhiteSpaceMode::Normal;
         if (book_xml_css_style_utils::TryParseWhiteSpace(attr[i + 1], &mode))
           return (u8)mode + 1;
@@ -160,7 +137,7 @@ void ApplyElementBlockMargins(
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (AttrNameEquals(attr[i], "style")) {
+      if (XmlNameMatches(attr[i], "style")) {
         const auto r = book_xml_css_style_utils::ParseMarginLeft(attr[i + 1]);
         if (r.unit != MarginTopResult::Unit::None)
           ml = r;

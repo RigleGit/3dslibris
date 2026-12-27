@@ -309,14 +309,14 @@ void start(void *data, const char *el, const char **attr) {
     for (int i = 0; attr[i]; i += 2) {
       if (!attr[i + 1] || !attr[i + 1][0])
         continue;
-      if (XmlNameEquals(attr[i], "id") || XmlNameEquals(attr[i], "name")) {
+      if (XmlNameMatches(attr[i], "id") || XmlNameMatches(attr[i], "name")) {
         book_xml_screen_advance::RegisterAnchor(p, attr[i + 1]);
       }
     }
   }
 
   if (p->book && !p->book->GetEbookImagesEnabled() &&
-      (XmlNameEquals(el, "img") || XmlNameEquals(el, "image"))) {
+      (XmlNameMatches(el, "img") || XmlNameMatches(el, "image"))) {
     // Use the normal hidden-element lifecycle before image margins, probing
     // or tokens can affect layout. Named anchors above remain available.
     PushHiddenElement(p, el);
@@ -328,9 +328,9 @@ void start(void *data, const char *el, const char **attr) {
   const char *el_class_raw = nullptr;
   const char *el_style_raw = nullptr;
   for (int i = 0; attr && attr[i]; i += 2) {
-    if (AttrNameEquals(attr[i], "class"))
+    if (XmlNameMatches(attr[i], "class"))
       el_class_raw = attr[i + 1];
-    else if (AttrNameEquals(attr[i], "style"))
+    else if (XmlNameMatches(attr[i], "style"))
       el_style_raw = attr[i + 1];
   }
   epub_css_class_map::CssClassMargins elem_css;
@@ -384,7 +384,7 @@ void start(void *data, const char *el, const char **attr) {
     HandleHeadingStart(p, ts, attr, elem_css, 2, MakeHeadingHandlerFns());
   } else if (!strcmp(el, "h3")) {
     HandleHeadingStart(p, ts, attr, elem_css, 3, MakeHeadingHandlerFns());
-  } else if (XmlNameEquals(el, "title")) {
+  } else if (XmlNameMatches(el, "title")) {
     parse_push(p, TAG_TITLE);
   } else {
     bool block_early_return = false;
@@ -396,7 +396,7 @@ void start(void *data, const char *el, const char **attr) {
       // handled
     } else if (!strcmp(el, "a")) {
       HandleAnchorStart(p, attr);
-    } else if (XmlNameEquals(el, "img") || XmlNameEquals(el, "image")) {
+    } else if (XmlNameMatches(el, "img") || XmlNameMatches(el, "image")) {
       HandleInlineImageStart(p, ts, attr, elem_css, MakeImageHandlerFns());
     } else if (book_xml_fb2_handler::HandleFb2BinaryStart(p, el, attr)) {
       // handled
