@@ -42,7 +42,6 @@ typedef struct {
   std::vector<epub_item *> manifest;
   std::vector<epub_itemref *> spine;
   Book *book;
-  bool metadataonly;
   std::string title;
   std::string creator;
   std::string series;
@@ -58,7 +57,6 @@ typedef struct {
   std::string parsed_doc_title; //! per-XHTML parsed title/heading candidate
   std::map<std::string, std::vector<std::string>> css_sources_by_doc;
   std::map<std::string, epub_css_class_map::CssClassMap> css_class_map_by_path;
-  bool metadata_parse_complete;
   SpreadCarry spread_carry; //! page held between spine documents
 } epub_data_t;
 

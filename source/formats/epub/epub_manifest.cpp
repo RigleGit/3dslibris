@@ -266,8 +266,6 @@ void epub_data_init(epub_data_t *d) {
   d->parsed_doc_title = "";
   d->css_sources_by_doc.clear();
   d->css_class_map_by_path.clear();
-  d->metadataonly = false;
-  d->metadata_parse_complete = false;
   d->book = nullptr;
   d->spread_carry.Clear();
 }
@@ -298,19 +296,12 @@ void epub_container_start(void *data, const char *el, const char **attr) {
 
 void epub_rootfile_start(void *data, const char *el, const char **attr) {
   epub_data_t *d = (epub_data_t *)data;
-  if (d->metadata_parse_complete)
-    return;
   std::string elem = el;
   if (d->ctx.empty())
     return;
   std::string *ctx = d->ctx.back();
   if (!ctx)
     return;
-
-  if (d->metadataonly && (elem == "spine" || elem == "opf:spine")) {
-    d->metadata_parse_complete = true;
-    return;
-  }
 
   if ((*ctx == "manifest" || *ctx == "opf:manifest") &&
       (elem == "item" || elem == "opf:item")) {
@@ -328,42 +319,28 @@ void epub_rootfile_start(void *data, const char *el, const char **attr) {
       if (!strcmp(attr[i], "properties"))
         properties = attr[i + 1];
     }
-    const bool is_image = media_type.find("image/") == 0;
     const bool is_cover_image =
         !properties.empty() && ContainsToken(properties, "cover-image");
-    const bool looks_like_cover =
-        ContainsNoCase(id, "cover") || ContainsNoCase(href, "cover") ||
-        ContainsNoCase(href, "portada");
-    const bool keep_manifest_item =
-        !d->metadataonly || is_image || is_cover_image || looks_like_cover;
+    epub_item *item = new epub_item;
+    item->id = id;
+    item->href = href;
+    item->media_type = media_type;
+    item->properties = properties;
+    d->manifest.push_back(item);
 
-    if (keep_manifest_item) {
-      epub_item *item = new epub_item;
-      item->id = id;
-      item->href = href;
-      item->media_type = media_type;
-      item->properties = properties;
-      d->manifest.push_back(item);
-    }
-
-    if (!d->metadataonly && !properties.empty() &&
-        ContainsToken(properties, "nav")) {
+    if (!properties.empty() && ContainsToken(properties, "nav")) {
       d->navid = id;
     }
     if (is_cover_image) {
       d->coverid = id;
     }
-    if (!d->metadataonly && d->tocid.empty() &&
+    if (d->tocid.empty() &&
         media_type == "application/x-dtbncx+xml") {
       d->tocid = id;
     }
   }
 
   else if (elem == "spine" || elem == "opf:spine") {
-    if (d->metadataonly) {
-      d->metadata_parse_complete = true;
-      return;
-    }
     for (int i = 0; attr[i]; i += 2) {
       if (!strcmp(attr[i], "toc"))
         d->tocid = attr[i + 1];
@@ -425,8 +402,6 @@ void epub_rootfile_start(void *data, const char *el, const char **attr) {
 
 void epub_rootfile_end(void *data, const char *el) {
   epub_data_t *d = (epub_data_t *)data;
-  if (d->metadata_parse_complete)
-    return;
   if (d->ctx.empty())
     return;
 
@@ -451,8 +426,6 @@ void epub_rootfile_end(void *data, const char *el) {
 
 void epub_rootfile_char(void *data, const XML_Char *txt, int len) {
   epub_data_t *d = (epub_data_t *)data;
-  if (d->metadata_parse_complete)
-    return;
   if (d->ctx.empty())
     return;
   std::string *ctx = d->ctx.back();
@@ -524,8 +497,6 @@ int epub_parse_currentfile(unzFile uf, epub_data_t *epd, const EpubDeps &deps,
       epub_data_t *data = static_cast<epub_data_t *>(user_data);
       if (!data)
         return false;
-      if (data->metadataonly && data->metadata_parse_complete)
-        return true;
       Book *book = data->book;
       return book &&
              (open_cancel_poll::Poll(book, book->GetStatusReporter(),
@@ -679,10 +650,7 @@ int epub_parse_currentfile(unzFile uf, epub_data_t *epd, const EpubDeps &deps,
     xml::book::finish_after_error(content_data.get());
   if (!parse_result.ok)
     rc = (parse_result.error_code == XML_ERROR_ABORTED)
-             ? ((epd->type == PARSE_ROOTFILE && epd->metadataonly &&
-                 epd->metadata_parse_complete)
-                    ? 0
-                    : BOOK_ERR_CANCELLED)
+             ? BOOK_ERR_CANCELLED
              : (int)parse_result.error_code;
   if (epd->type == PARSE_CONTENT) {
     const parsedata_t &pd = *content_data;
@@ -743,7 +711,7 @@ int LoadEpubPackageData(unzFile uf, Book *book, epub_data_t *parsedata,
 
 int LoadEpubPackageForParse(
     unzFile uf, Book *book, epub_data_t *parsedata, std::string *folder,
-    bool metadataonly, const EpubDeps &deps
+    const EpubDeps &deps
 #ifdef DSLIBRIS_DEBUG
     ,
     u64 *t_after_container, u64 *t_after_rootfile
@@ -787,7 +755,6 @@ int LoadEpubPackageForParse(
     epub_data_init(parsedata);
     parsedata->book = book;
     parsedata->type = PARSE_ROOTFILE;
-    parsedata->metadataonly = metadataonly;
     const int parse_rc = epub_parse_currentfile(uf, parsedata, deps);
     const int close_rc = unzCloseCurrentFile(uf);
     rc = (parse_rc != 0) ? parse_rc : close_rc;

@@ -1044,7 +1044,7 @@ Preparation::Result Preparation::Step() {
     const int rc =
         (!s.cached && s.TakeMemo())
             ? 0
-            : LoadEpubPackageForParse(s.zip, s.book, &s.data, &s.folder, false,
+            : LoadEpubPackageForParse(s.zip, s.book, &s.data, &s.folder,
                                       s.deps
 #ifdef DSLIBRIS_DEBUG
                                       ,
