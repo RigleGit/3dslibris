@@ -22,8 +22,6 @@ typedef void *Thread;
 #include "book/book.h"
 #include "formats/mupdf/mupdf_state.h"
 static const int kPdfPreviewPadding=fixed_layout_preview::kPadding;
-static const int kPdfPreviewScreenWidth=fixed_layout_screen::kBottomScreenWidth;
-static const int kPdfPreviewScreenHeight=fixed_layout_screen::kBottomScreenHeight;
 #include "mupdf_viewport_touch_under_test.inc"
 
 static void CheckCenter(const Book::MuPdfState &state, float x, float y) {

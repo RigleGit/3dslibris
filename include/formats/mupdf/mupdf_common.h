@@ -27,13 +27,7 @@ struct App;
 extern fz_locks_context g_mupdf_locks_ctx;
 extern u16 g_gray_to_rgb565[256];
 
-static const int kPdfPreviewScreenWidth =
-    fixed_layout_screen::kBottomScreenWidth;
-static const int kPdfPreviewScreenHeight =
-    fixed_layout_screen::kBottomScreenHeight;
 static const int kPdfPreviewPadding = fixed_layout_preview::kPadding;
-static const int kPdfZoomScreenWidth = fixed_layout_screen::kTopScreenWidth;
-static const int kPdfZoomScreenHeight = fixed_layout_screen::kTopScreenHeight;
 static const int kMuPdfAaLevel = 8;
 static const u16 kPdfPaper = fixed_layout_preview::kPaper;
 static const u16 kPdfFrame = fixed_layout_preview::kFrame;
@@ -61,15 +55,6 @@ struct MuPdfBitmapBoundsPx {
   int height;
 
   MuPdfBitmapBoundsPx() : left(0), top(0), width(0), height(0) {}
-};
-
-struct MuPdfNavigationBounds {
-  float left;
-  float top;
-  float width;
-  float height;
-
-  MuPdfNavigationBounds() : left(0.0f), top(0.0f), width(1.0f), height(1.0f) {}
 };
 
 void InitMuPdfLocks();

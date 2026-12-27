@@ -90,99 +90,16 @@ static void UpdateMuPdfCachesForZoom(Book::MuPdfState *mupdf_state) {
 
 } // namespace
 
-MuPdfNavigationBounds GetMuPdfNavigationBounds(float content_left,
-                                               float content_top,
-                                               float content_width,
-                                               float content_height) {
-  MuPdfNavigationBounds bounds;
-  (void)content_left;
-  (void)content_top;
-  (void)content_width;
-  (void)content_height;
-  return bounds;
-}
-
-pdf_view_utils::NormalizedRect ComputeMuPdfViewportRect(
-    float page_width, float page_height,
-    app_flow_utils::MuPdfDocumentKind document_kind, int zoom_index,
-    float center_x, float center_y, float content_left, float content_top,
-    float content_width, float content_height) {
-  pdf_view_utils::NormalizedRect out = {0.0f, 0.0f, 1.0f, 1.0f};
-  const MuPdfNavigationBounds nav =
-      GetMuPdfNavigationBounds(content_left, content_top, content_width,
-                               content_height);
-  const float local_center_x =
-      std::max(0.0f, std::min(1.0f, (center_x - nav.left) /
-                                        std::max(0.0001f, nav.width)));
-  const float local_center_y =
-      std::max(0.0f, std::min(1.0f, (center_y - nav.top) /
-                                        std::max(0.0001f, nav.height)));
-  const pdf_view_utils::NormalizedRect local =
-      pdf_view_utils::ComputeViewportRect(
-          std::max(1.0f, page_width * nav.width),
-          std::max(1.0f, page_height * nav.height),
-          ComputeEffectiveMuPdfZoom(document_kind, zoom_index),
-          (float)kPdfZoomScreenWidth, (float)kPdfZoomScreenHeight,
-          local_center_x, local_center_y);
-
-  out.left = nav.left + local.left * nav.width;
-  out.top = nav.top + local.top * nav.height;
-  out.width = local.width * nav.width;
-  out.height = local.height * nav.height;
-  return out;
-}
-
-static void GetMuPdfPreviewContentBounds(const Book::MuPdfState *mupdf_state,
-                                         float *left, float *top,
-                                         float *width, float *height) {
-  if (!left || !top || !width || !height)
-    return;
-  if (mupdf_state && BitmapCacheValid(mupdf_state->current_preview,
-                                      mupdf_state->current_preview.page)) {
-    *left = mupdf_state->current_preview.left;
-    *top = mupdf_state->current_preview.top;
-    *width = mupdf_state->current_preview.width;
-    *height = mupdf_state->current_preview.height;
-    return;
-  }
-  *left = 0.0f;
-  *top = 0.0f;
-  *width = 1.0f;
-  *height = 1.0f;
-}
-
 pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport(
     const Book::MuPdfState *mupdf_state) {
-  float left = 0.0f;
-  float top = 0.0f;
-  float width = 1.0f;
-  float height = 1.0f;
-  GetMuPdfPreviewContentBounds(mupdf_state, &left, &top, &width, &height);
-  const MuPdfNavigationBounds nav =
-      GetMuPdfNavigationBounds(left, top, width, height);
-  const float local_center_x =
-      std::max(0.0f, std::min(1.0f,
-          (mupdf_state->viewport.center_x - nav.left) /
-              std::max(0.0001f, nav.width)));
-  const float local_center_y =
-      std::max(0.0f, std::min(1.0f,
-          (mupdf_state->viewport.center_y - nav.top) /
-              std::max(0.0001f, nav.height)));
-  const pdf_view_utils::NormalizedRect local =
-      pdf_view_utils::ComputeViewportRect(
-          std::max(1.0f, mupdf_state->page_width * nav.width),
-          std::max(1.0f, mupdf_state->page_height * nav.height),
-          ComputeEffectiveMuPdfZoom(mupdf_state->document_kind,
-                                    mupdf_state->viewport.zoom_index),
-          (float)mupdf_state->target_top_width,
-          (float)mupdf_state->target_top_height, local_center_x,
-          local_center_y);
-  pdf_view_utils::NormalizedRect out;
-  out.left = nav.left + local.left * nav.width;
-  out.top = nav.top + local.top * nav.height;
-  out.width = local.width * nav.width;
-  out.height = local.height * nav.height;
-  return out;
+  return pdf_view_utils::ComputeViewportRect(
+      std::max(1.0f, mupdf_state->page_width),
+      std::max(1.0f, mupdf_state->page_height),
+      ComputeEffectiveMuPdfZoom(mupdf_state->document_kind,
+                                mupdf_state->viewport.zoom_index),
+      (float)mupdf_state->target_top_width,
+      (float)mupdf_state->target_top_height, mupdf_state->viewport.center_x,
+      mupdf_state->viewport.center_y);
 }
 
 bool Book::ChangeMuPdfZoom(int delta) {

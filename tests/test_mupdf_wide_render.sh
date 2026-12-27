@@ -27,7 +27,7 @@ python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf
 for signature in 'void ResetMuPdfRenderFailureState(' 'bool HasMuPdfInteractiveRenderFailed(' 'bool IsMuPdfPageRenderBlocked(' 'static void RetireMuPdfDisplayList(' 'bool EnsureMuPdfDisplayListForPage(' 'bool EnsureCurrentMuPdfInteractiveTile(' 'bool EnsureCurrentMuPdfPreviewCache('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf_cache.cpp" "$signature" >> "$TASK_TMP/interactive_owner.inc"
 done
-for signature in 'bool MuPdfInteractiveTileCoversViewport(' 'bool CanReuseMuPdfInteractiveRaster(' 'MuPdfNavigationBounds GetMuPdfNavigationBounds(' 'static void GetMuPdfPreviewContentBounds(' 'pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport('; do
+for signature in 'bool MuPdfInteractiveTileCoversViewport(' 'bool CanReuseMuPdfInteractiveRaster(' 'pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/formats/mupdf/mupdf_viewport.cpp" "$signature" >> "$TASK_TMP/viewport_owner.inc"
 done
 for signature in 'float ComputeFitScale(' 'float ComputeEffectiveMuPdfZoom('; do

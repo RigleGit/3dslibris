@@ -11,17 +11,12 @@
 #include <cmath>
 #include <cstdlib>
 
-struct MuPdfNavigationBounds {
-  float left = 0, top = 0, width = 1, height = 1;
-};
 struct Prefs {
   bool fixed_layout_rtl = false;
 };
 struct PreviewCache {
   int page = -1, bitmap_width = 0, bitmap_height = 0;
-  float left = 0, top = 0, width = 1, height = 1;
 };
-static bool BitmapCacheValid(const PreviewCache &, int) { return false; }
 namespace app_flow_utils {
 enum class MuPdfDocumentKind { Pdf };
 }
