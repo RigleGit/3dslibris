@@ -9,6 +9,7 @@
 #include "formats/djvu/djvu_parser.h"
 #include "formats/odt/odt_parser.h"
 #include "formats/pdf/pdf_parser.h"
+#include <string>
 
 #ifndef DSLIBRIS_REAL_MOBI_TEST
 namespace mobi_parser {
@@ -30,8 +31,14 @@ uint8_t Parse(Book *, const char *) { return 1; }
 } // namespace docx_parser
 #endif
 
+// The path the app last handed to the MuPDF parser.
+std::string g_stub_pdf_parse_path;
+
 namespace pdf_parser {
-uint8_t Parse(Book *, const char *) { return 1; }
+uint8_t Parse(Book *, const char *path) {
+  g_stub_pdf_parse_path = path;
+  return 1;
+}
 uint8_t Index(Book *, const char *) { return 1; }
 int ExtractCover(Book *, const std::string &) { return -1; }
 } // namespace pdf_parser

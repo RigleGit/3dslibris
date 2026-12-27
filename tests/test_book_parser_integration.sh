@@ -270,6 +270,9 @@ stored[body] ^= 0x20
 (fb2_folder / 'corrupt.fbz').write_bytes(bytes(stored))
 PYFIXTURE
 
+python3 "$TEST_ROOT/tests/extract_test_function.py" "$TEST_ROOT/source/library/app_browser_jobs.cpp" \
+  "static bool SupportsBrowserCoverWarmup" > "$CBZ_TMP/cover_warmup_under_test.inc"
+
 # Count decode calls in the test executable while using the real implementation.
 "$CXX_BIN" -std=c++11 ${IMAGE_ALLOC_FLAGS[@]+"${IMAGE_ALLOC_FLAGS[@]}"} ${CXXFLAGS:-} \
   -I"$TEST_ROOT/include" -I"$TEST_ROOT/third_party/stb" \
@@ -290,9 +293,13 @@ PYFIXTURE
   "-I$ZLIB_DIR/contrib" \
   "-I$TEST_ROOT/third_party/stb" \
   "-I$TEST_ROOT/third_party/djvulibre" \
+  "-I$CBZ_TMP" \
   -DTEST_FIXTURES_DIR=\""$TEST_ROOT/tests/fixtures"\" \
   "$TEST_ROOT/tests/test_book_parser_integration.cpp" \
   "$TEST_ROOT/source/book/text_search.cpp" \
+  "$TEST_ROOT/source/library/cover_preparation.cpp" \
+  "$TEST_ROOT/source/library/cover_cache.cpp" \
+  "$TEST_ROOT/source/library/cover_override_utils.cpp" \
   "$TEST_ROOT/tests/stubs/book_fixed_layout_resume_stub.cpp" \
   "$TEST_ROOT/tests/stubs/book_fixed_layout_stubs.cpp" \
   "$TEST_ROOT/source/book/book_inline_image.cpp" \
@@ -300,6 +307,7 @@ PYFIXTURE
   "$TEST_ROOT/source/formats/common/raster_image_decode.cpp" \
   "$TEST_ROOT/tests/stubs/epub_cover_stub.cpp" \
   "$TEST_ROOT/tests/stubs/fixed_format_parser_stubs.cpp" \
+  "$TEST_ROOT/tests/stubs/heap_budget_stub.cpp" \
   "${MUPDF_BIDI_HOST[@]}" \
   "$TEST_ROOT/source/book/book.cpp" \
   "$TEST_ROOT/source/book/book_parser.cpp" \

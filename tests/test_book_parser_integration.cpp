@@ -5962,10 +5962,13 @@ void TestOpeningKeepsLibraryMetadata() {
   test::ExpectEq("working directory restored", chdir(previous), 0);
 }
 
+#include "format_list_cases.h"
+
 int main(int argc, char **argv) {
   if(argc==2) {
     if(std::string(argv[1])=="mobi-lookahead") TestMobiLookaheadEnd();
     else if(std::string(argv[1])=="reflow-preparation") TestSharedReflowPreparation();
+    else if(std::string(argv[1])=="format-lists") TestFormatListsAgree();
     else if(std::string(argv[1])=="inline-zip") TestInlineZipLifetime();
     else if(std::string(argv[1])=="fb2-storage") TestFb2ResourceStorageLimitsAndRecovery();
     else if(std::string(argv[1])=="docx") {
@@ -6126,5 +6129,6 @@ int main(int argc, char **argv) {
   TestApplyEmbeddedTitleFromMetadata();
   TestUnknownEncodingWithMalformedBytes();
   TestNullAndEmptyInputHandling();
+  TestFormatListsAgree();
   return 0;
 }
