@@ -459,20 +459,20 @@ void chardata(void *data, const XML_Char *txt, int txtlen) {
     p->doc_heading.append((const char *)txt, txtlen);
   }
 
-  if (p->strip_leading_list_marker) {
+  if (p->strip_source_list_marker) {
     bool all_whitespace_only = false;
     size_t strip = text_unicode_utils::StripLeadingListMarkerUtf8(
         txt, (size_t)txtlen, &all_whitespace_only);
     if (strip > 0) {
       txt += strip;
       txtlen -= (int)strip;
-      p->strip_leading_list_marker = false;
+      p->strip_source_list_marker = false;
       if (txtlen <= 0)
         return;
     } else if (all_whitespace_only) {
       return;
     } else {
-      p->strip_leading_list_marker = false;
+      p->strip_source_list_marker = false;
     }
   }
 

@@ -359,7 +359,7 @@ static bool StartListItem(parsedata_t *p, Text *ts, const char **attr) {
       }
       parse_append_page_byte(p, ' ');
       p->linebegan = true;
-      p->strip_leading_list_marker = true;
+      p->strip_source_list_marker = true;
     }
   }
   return true;
@@ -454,7 +454,8 @@ bool HandleBlockElementStart(
   } else if (!strcmp(el, "p")) {
     const bool after_standalone_band_image =
         p->last_block_was_standalone_band_image;
-    if (!p->strip_leading_list_marker && !after_standalone_band_image)
+    if (!p->strip_source_list_marker && !p->previous_line_ended &&
+        !after_standalone_band_image)
       book_xml_element_style::EnsureBlockBoundaryBeforeBlockStart(
           p, "p", "paragraph-block-boundary");
     parse_push(p, TAG_P);
@@ -780,7 +781,7 @@ bool HandleBlockElementEnd(parsedata_t *p, Text *ts, const char *el) {
   } else if (!strcmp(el, "li") || !strcmp(el, "ul") || !strcmp(el, "ol")) {
     book_xml_flow_emission::FlushInlineTailAndDeferredStyle(p, ts, fns);
     if (!strcmp(el, "li"))
-      p->strip_leading_list_marker = false;
+      p->strip_source_list_marker = false;
     if (p->linebegan)
       book_xml_screen_advance::QueueBlockSpacingLines(
           p, 1, el, "list-item-bottom", false);

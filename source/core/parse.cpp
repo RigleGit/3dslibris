@@ -188,7 +188,8 @@ void parse_init(parsedata_t *data) {
   data->pen.y = 0;
   data->linebegan = false;
   data->hyphen_streak = 0;
-  data->strip_leading_list_marker = false;
+  data->strip_source_list_marker = false;
+  data->previous_line_ended = false;
   data->in_paragraph = false;
   data->paragraph_has_content = false;
   data->paragraph_text_complete = false;

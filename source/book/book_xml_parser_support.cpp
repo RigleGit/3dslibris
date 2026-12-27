@@ -109,11 +109,12 @@ void OpenFlowParagraph(parsedata_t *p, const char *style) {
   // What came before already ended its line unless the pen is on one, so the
   // block boundary of <p> must not add another: a style or alignment token
   // after the last newline would make it do so.
-  p->strip_leading_list_marker = !p->linebegan;
+  p->strip_source_list_marker = false;
+  p->previous_line_ended = !p->linebegan;
   bool early_return = false;
   book_xml_block_handler::HandleBlockElementStart(p, p->ts, "p", attr, css,
                                                   NULL, &early_return);
-  p->strip_leading_list_marker = false;
+  p->previous_line_ended = false;
   book_xml_element_style::ConfigureBlockTextAlign(p, "p", attr, css);
   if (ElementState *element = parse_current_element(p))
     element->white_space =

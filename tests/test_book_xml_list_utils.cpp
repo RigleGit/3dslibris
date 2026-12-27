@@ -239,7 +239,7 @@ void TestNestedListIndentPersistsForAllSiblings() {
   int first_margin = parse_current_block_margin_left(&p);
 
   // </li> — simulates closing the first <li>
-  p.strip_leading_list_marker = false;
+  p.strip_source_list_marker = false;
   parse_pop(&p);
   test::ExpectEq("margin restored after first li", parse_current_block_margin_left(&p), 0);
 
@@ -272,7 +272,7 @@ void TestNestedListIndentPersistsForAllSiblings() {
   test::ExpectEq("section indent non-zero", indent > 0, true);
 
   // </li>
-  p.strip_leading_list_marker = false;
+  p.strip_source_list_marker = false;
   parse_pop(&p);
 
   // Nested <ol> (depth 3)
@@ -292,7 +292,7 @@ void TestNestedListIndentPersistsForAllSiblings() {
   test::ExpectEq("chapter 1 indent non-zero", indent > 0, true);
 
   // </li>
-  p.strip_leading_list_marker = false;
+  p.strip_source_list_marker = false;
   parse_pop(&p);
   int after_ch1_margin = parse_current_block_margin_left(&p);
 
@@ -312,7 +312,7 @@ void TestNestedListIndentPersistsForAllSiblings() {
   test::ExpectEq("chapter 2 margin equals chapter 1", ch2_margin, ch1_margin);
 
   // </li>
-  p.strip_leading_list_marker = false;
+  p.strip_source_list_marker = false;
   parse_pop(&p);
 
   // <li> "iii. Chapter 3"

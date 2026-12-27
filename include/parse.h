@@ -230,7 +230,12 @@ struct parsedata_t {
 	bool linebegan;
 	//! Consecutive lines that ended in a hyphenation break (limit: 2).
 	int hyphen_streak;
-	bool strip_leading_list_marker;
+	//! A list marker was just written: drop the one the source text starts with,
+	//! and let a <p> opened now stay on the marker's line.
+	bool strip_source_list_marker;
+	//! The <p> being opened needs no block boundary: the line before it has
+	//! already ended. Set only by OpenFlowParagraph.
+	bool previous_line_ended;
 	bool in_paragraph;
 	bool paragraph_has_content;
 	//! True while the coalesced text tail of a paragraph is flushed at its end
