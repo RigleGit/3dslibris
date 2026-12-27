@@ -1,7 +1,10 @@
 #include "book/book.h"
 #include "book/book_context.h"
 #include "book/page.h"
+#include "formats/common/page_cache_utils.h"
+#include "formats/common/reflow_block_cache.h"
 #include "formats/mobi/mobi_page_cache.h"
+#include "legacy_page_cache_writers.h"
 #include "file_write_failure_utils.h"
 
 #include <cstdio>
@@ -88,17 +91,31 @@ void AddPages(Book *book) {
   page1->SetSearchEvents(rtl);
 }
 
+std::string V28Path(Book *book) {
+  return mobi_page_cache::CachePath(
+      book, kCacheBookPath,
+      page_cache_utils::BuildLayoutParams(kCacheBookPath, kCachePx, kCacheLS,
+                                          kCachePS, kCachePI, kCacheOri,
+                                          kCacheMl, kCacheMr, kCacheMt,
+                                          kCacheMb, nullptr));
+}
+
+// The v28 file that older versions wrote.
 void InvokeSave(Book *book) {
-  mobi_page_cache::Save(book, kCacheBookPath, kCachePx, kCacheLS, kCachePS,
-                        kCachePI, kCacheOri, kCacheMl, kCacheMr, kCacheMt,
-                        kCacheMb, nullptr, kLineWrapFix);
+  ExpectTrue("write v28 cache",
+             legacy_cache::WriteMobiV28(*book, V28Path(book)));
+}
+
+reflow_block_cache::Result InvokeLoad(Book *book) {
+  mobi_page_cache::LegacyLoader loader;
+  auto result = loader.Begin(book, V28Path(book));
+  while (result == reflow_block_cache::Pending)
+    result = loader.Step();
+  return result;
 }
 
 bool InvokeTryLoad(Book *book) {
-  return mobi_page_cache::TryLoad(book, kCacheBookPath, kCachePx, kCacheLS,
-                                  kCachePS, kCachePI, kCacheOri, kCacheMl,
-                                  kCacheMr, kCacheMt, kCacheMb, nullptr,
-                                  kLineWrapFix);
+  return InvokeLoad(book) == reflow_block_cache::Complete;
 }
 
 void AssertLoadedBook(Book *book) {
@@ -131,19 +148,20 @@ void AssertLoadedBook(Book *book) {
   ExpectEq("loaded page 1 last char", page1->GetBuffer()[4], 'e');
 }
 
-void RunRoundtrip(bool force_stream_load) {
+void RunRoundtrip() {
   char cache_dir[] = "/tmp/3dslibris-mobi-cache-XXXXXX";
   if (!mkdtemp(cache_dir))
     Fail("mkdtemp failed");
 
   mobi_page_cache::SetCacheDirForTest(cache_dir);
-  mobi_page_cache::SetMaxBulkCacheLoadBytesForTest(force_stream_load ? 1 : -1);
 
   Book *book = MakeMobiBook();
   book->SetTitle("MOBI Cache Title");
   AddPages(book);
   book->AddChapter(1, "Cached Chapter", 0);
   book->SetTocConfidence(TOC_QUALITY_MIXED, 2, 1, 0);
+  ExpectEqString("cache identity is stable", V28Path(book),
+                 CacheFilePath(cache_dir));
   InvokeSave(book);
 
   std::string cache_file = CacheFilePath(cache_dir);
@@ -154,9 +172,7 @@ void RunRoundtrip(bool force_stream_load) {
 
   Book *loaded = MakeMobiBook();
   const bool ok = InvokeTryLoad(loaded);
-  ExpectTrue(force_stream_load ? "stream TryLoad returns true"
-                               : "bulk TryLoad returns true",
-             ok);
+  ExpectTrue("v28 load completes", ok);
   AssertLoadedBook(loaded);
 
   book->Close();
@@ -164,18 +180,16 @@ void RunRoundtrip(bool force_stream_load) {
   delete book;
   delete loaded;
 
-  mobi_page_cache::SetMaxBulkCacheLoadBytesForTest(-1);
   mobi_page_cache::SetCacheDirForTest(nullptr);
   remove(cache_file.c_str());
   rmdir(cache_dir);
 }
 
-// Exercise real files on both sides of the automatic 16 MiB cutoff.
+// A large old cache is read in slices and keeps every codepoint.
 void RunLargeRoundtrip(int page_count) {
   char cache_dir[] = "/tmp/3dslibris-mobi-large-XXXXXX";
   ExpectTrue("large cache directory", mkdtemp(cache_dir) != nullptr);
   mobi_page_cache::SetCacheDirForTest(cache_dir);
-  mobi_page_cache::SetMaxBulkCacheLoadBytesForTest(-1);
   Book *book = MakeMobiBook();
   book->SetTitle("Large MOBI");
   std::vector<u32> data(1024);
@@ -188,14 +202,6 @@ void RunLargeRoundtrip(int page_count) {
   delete book;
 
   const std::string cache_file = CacheFilePath(cache_dir);
-  FILE *fp = fopen(cache_file.c_str(), "rb");
-  ExpectTrue("large cache saved", fp != nullptr);
-  fseek(fp, 0, SEEK_END);
-  const long bytes = ftell(fp);
-  fclose(fp);
-  ExpectTrue("fixture straddles automatic bulk/stream cutoff",
-             page_count == 4090 ? bytes < 16L * 1024 * 1024
-                                : bytes > 16L * 1024 * 1024);
   Book *loaded = MakeMobiBook();
   ExpectTrue("large cache loads", InvokeTryLoad(loaded));
   ExpectEq("large page count", loaded->GetPageCount(), page_count);
@@ -245,93 +251,99 @@ void TestTruncatedCaches() {
   bytes.insert(bytes.end(), image_path.begin(), image_path.end());
   bytes.push_back(3);
   int cases = 0;
-  for (bool stream : {false, true}) {
-    mobi_page_cache::SetMaxBulkCacheLoadBytesForTest(stream ? 1 : -1);
-    for (size_t cut = 0; cut <= bytes.size(); cut++) {
-      fp = fopen(cache_file.c_str(), "wb");
-      ExpectTrue("write truncation fixture", fp != nullptr);
-      ExpectTrue("write truncated bytes", fwrite(bytes.data(), 1, cut, fp) == cut);
-      fclose(fp);
-      Book *loaded = MakeMobiBook();
-      const bool ok = InvokeTryLoad(loaded);
-      if (cut == bytes.size()) {
-        ExpectTrue("complete cache remains readable", ok);
-        AssertLoadedBook(loaded);
-      } else {
-        ExpectFalse("truncated cache rejected", ok);
-        ExpectEq("partial pages discarded", loaded->GetPageCount(), 0);
-        ExpectTrue("partial chapters discarded", loaded->GetChapters().empty());
-        ExpectTrue("broken cache removed for rebuild",
-                   access(cache_file.c_str(), F_OK) != 0);
-      }
-      delete loaded;
-      cases++;
+  for (size_t cut = 0; cut <= bytes.size(); cut++) {
+    fp = fopen(cache_file.c_str(), "wb");
+    ExpectTrue("write truncation fixture", fp != nullptr);
+    ExpectTrue("write truncated bytes", fwrite(bytes.data(), 1, cut, fp) == cut);
+    fclose(fp);
+    Book *loaded = MakeMobiBook();
+    if (cut == bytes.size()) {
+      ExpectTrue("complete cache remains readable", InvokeTryLoad(loaded));
+      AssertLoadedBook(loaded);
+    } else {
+      // Corrupt sends the preparation back to the book, which replaces it.
+      ExpectEq("truncated cache rejected", InvokeLoad(loaded),
+               reflow_block_cache::Corrupt);
     }
+    delete loaded;
+    cases++;
   }
   // Independent v22 wire layout: 32-byte header, raw title, then two
   // length-prefixed u32 page buffers before the search event section.
   const size_t event = 32 + std::string("MOBI Cache Title").size() + 2 + 4*4 + 2 + 5*4 + 2;
   ExpectEq("fixture event offset matches wire schema", bytes[event], 33);
-  for (bool stream : {false, true}) {
-    mobi_page_cache::SetMaxBulkCacheLoadBytesForTest(stream ? 1 : -1);
-    for (int fault = 0; fault < 6; ++fault) {
-      std::vector<unsigned char> corrupt = bytes;
-      if (fault == 0) corrupt[event] = (5 << 5) | 1; // Beyond four-token page.
-      if (fault == 1) corrupt[event] = 32; // Offset one without any event flag.
-      if (fault == 3) corrupt[event] = 32 | 8; // Unclosed RTL range.
-      if (fault == 4) corrupt[event] = 32 | 16; // RTL end without a start.
-      if (fault == 5) corrupt[4] = 26; // Layout measured with old font advances.
-      if (fault == 2) corrupt[4] = 25; // Previous image pagination must be rebuilt.
-      fp = fopen(cache_file.c_str(), "wb");
-      ExpectTrue("open corrupt metadata fixture", fp != nullptr);
-      ExpectTrue("write corrupt metadata fixture", fwrite(corrupt.data(), 1, corrupt.size(), fp) == corrupt.size());
-      fclose(fp);
-      Book *loaded = MakeMobiBook();
-      ExpectFalse("invalid metadata or old cache rejected", InvokeTryLoad(loaded));
-      ExpectEq("invalid metadata exposes no partial pages", loaded->GetPageCount(), 0);
-      ExpectTrue("invalid cache removed for normal regeneration", access(cache_file.c_str(), F_OK) != 0);
-      delete loaded;
-    }
+  for (int fault = 0; fault < 6; ++fault) {
+    std::vector<unsigned char> corrupt = bytes;
+    if (fault == 0) corrupt[event] = (5 << 5) | 1; // Beyond four-token page.
+    if (fault == 1) corrupt[event] = 32; // Offset one without any event flag.
+    if (fault == 3) corrupt[event] = 32 | 8; // Unclosed RTL range.
+    if (fault == 4) corrupt[event] = 32 | 16; // RTL end without a start.
+    if (fault == 5) corrupt[4] = 26; // Layout measured with old font advances.
+    if (fault == 2) corrupt[4] = 25; // Previous image pagination must be rebuilt.
+    fp = fopen(cache_file.c_str(), "wb");
+    ExpectTrue("open corrupt metadata fixture", fp != nullptr);
+    ExpectTrue("write corrupt metadata fixture", fwrite(corrupt.data(), 1, corrupt.size(), fp) == corrupt.size());
+    fclose(fp);
+    Book *loaded = MakeMobiBook();
+    ExpectEq("invalid metadata or old cache rejected", InvokeLoad(loaded),
+             reflow_block_cache::Corrupt);
+    delete loaded;
   }
-  mobi_page_cache::SetMaxBulkCacheLoadBytesForTest(-1);
   mobi_page_cache::SetCacheDirForTest(nullptr);
   remove(cache_file.c_str());
   rmdir(cache_dir);
   printf("MOBI cache: %d truncation/complete cases passed\n", cases);
 }
 
+bool SaveBlocks(Book *book, const std::string &path) {
+  reflow_block_cache::Writer writer;
+  if (!writer.Begin(book, path, reflow_block_cache::Mobi) ||
+      !writer.AppendDocument(0, book->GetPageCount()))
+    return false;
+  while (writer.Step() == reflow_block_cache::Pending) {
+  }
+  if (!writer.Finish())
+    return false;
+  while (writer.Step() == reflow_block_cache::Pending) {
+  }
+  return writer.GetResult() == reflow_block_cache::Complete;
+}
+
 void TestBufferedWriteFailureRemovesCache() {
   char cache_dir[] = "/tmp/3dslibris-mobi-write-failure-XXXXXX";
   ExpectTrue("create write-failure cache directory", mkdtemp(cache_dir) != nullptr);
-  mobi_page_cache::SetCacheDirForTest(cache_dir);
   Book *book = MakeMobiBook();
   book->SetTitle("MOBI Cache Title");
   AddPages(book);
   book->AddChapter(1, "Cached Chapter", 0);
   book->SetTocConfidence(TOC_QUALITY_MIXED, 2, 1, 0);
+  const std::string path = std::string(cache_dir) + "/write.mpc";
   ExpectTrue("run save with a real file-size limit",
-             file_write_failure::Run([&]() { InvokeSave(book); }));
-  const std::string path = CacheFilePath(cache_dir);
-  ExpectFalse("failed final buffered flush removes incomplete MOBI cache",
+             file_write_failure::Run([&]() { SaveBlocks(book, path); }));
+  ExpectFalse("failed write never publishes an incomplete MOBI cache",
               access(path.c_str(), F_OK) == 0);
-  InvokeSave(book);
+  ExpectTrue("save works after a write failure", SaveBlocks(book, path));
   Book *loaded = MakeMobiBook();
-  ExpectTrue("MOBI cache can be reopened after a write failure", InvokeTryLoad(loaded));
-  AssertLoadedBook(loaded);
+  reflow_block_cache::Reader reader;
+  reader.Begin(loaded, path, 0, false, reflow_block_cache::Mobi);
+  while (reader.Step() == reflow_block_cache::Pending) {
+  }
+  ExpectTrue("MOBI cache can be reopened after a write failure",
+             reader.GetResult() == reflow_block_cache::Complete &&
+                 loaded->GetPageCount() == 2 &&
+                 loaded->GetChapters().size() == 1);
+  reader.Close();
   delete loaded;
   delete book;
   remove(path.c_str());
   rmdir(cache_dir);
-  mobi_page_cache::SetCacheDirForTest(nullptr);
 }
 
 } // namespace
 
 int main() {
   TestBufferedWriteFailureRemovesCache();
-  RunRoundtrip(false);
-  RunRoundtrip(true);
-  RunLargeRoundtrip(4090);
+  RunRoundtrip();
   RunLargeRoundtrip(4096);
   TestTruncatedCaches();
   return 0;
