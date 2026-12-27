@@ -132,28 +132,6 @@ pdf_view_utils::NormalizedRect ComputeMuPdfViewportRect(
   return out;
 }
 
-static pdf_view_utils::NormalizedPoint RecenterMuPdfViewportFromPreview(
-    const pdf_view_utils::PreviewLayout &preview,
-    const pdf_view_utils::NormalizedRect &viewport,
-    const MuPdfNavigationBounds &nav, int touch_x, int touch_y) {
-  pdf_view_utils::NormalizedPoint out = {0.5f, 0.5f};
-  if (preview.width <= 0 || preview.height <= 0)
-    return out;
-
-  float px = (float)(touch_x - preview.x) / (float)preview.width;
-  float py = (float)(touch_y - preview.y) / (float)preview.height;
-  px = std::max(0.0f, std::min(1.0f, px));
-  py = std::max(0.0f, std::min(1.0f, py));
-
-  const float min_x = nav.left + viewport.width * 0.5f;
-  const float max_x = nav.left + nav.width - viewport.width * 0.5f;
-  const float min_y = nav.top + viewport.height * 0.5f;
-  const float max_y = nav.top + nav.height - viewport.height * 0.5f;
-  out.x = std::max(min_x, std::min(max_x, px));
-  out.y = std::max(min_y, std::min(max_y, py));
-  return out;
-}
-
 static void GetMuPdfPreviewContentBounds(const Book::MuPdfState *mupdf_state,
                                          float *left, float *top,
                                          float *width, float *height) {
@@ -210,13 +188,9 @@ pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport(
 bool Book::ChangeMuPdfZoom(int delta) {
   if (!IsPdf() || !mupdf_state || delta == 0)
     return false;
-  const int next = std::min(
-      mupdf_state->viewport.max_zoom_index,
-      pdf_view_utils::ClampInteractiveZoomIndexForDevice(
-          mupdf_state->viewport.zoom_index + delta, mupdf_state->is_new_3ds));
-  if (next == mupdf_state->viewport.zoom_index)
+  if (!fixed_layout_viewport_utils::StepZoom(&mupdf_state->viewport, delta,
+                                             mupdf_state->is_new_3ds))
     return false;
-  mupdf_state->viewport.zoom_index = next;
   UpdateMuPdfCachesForZoom(mupdf_state);
   return true;
 }
@@ -237,37 +211,16 @@ bool Book::MoveMuPdfViewportToPreview(int touch_x, int touch_y) {
           kPdfPreviewPadding, kPdfPreviewPadding,
           mupdf_state->target_bottom_width - 2 * kPdfPreviewPadding,
           mupdf_state->target_bottom_height - 2 * kPdfPreviewPadding);
-  const MuPdfNavigationBounds nav =
-      GetMuPdfNavigationBounds(mupdf_state->current_preview.left,
-                               mupdf_state->current_preview.top,
-                               mupdf_state->current_preview.width,
-                               mupdf_state->current_preview.height);
-  const pdf_view_utils::NormalizedRect viewport =
-      ComputeCurrentMuPdfViewport(mupdf_state);
-  const pdf_view_utils::NormalizedPoint center =
-      RecenterMuPdfViewportFromPreview(preview, viewport, nav, touch_x, touch_y);
-  const float dx = std::abs(center.x - mupdf_state->viewport.center_x);
-  const float dy = std::abs(center.y - mupdf_state->viewport.center_y);
-  if (dx < 0.0005f && dy < 0.0005f)
-    return false;
-  mupdf_state->viewport.center_x = center.x;
-  mupdf_state->viewport.center_y = center.y;
-  return true;
+  return fixed_layout_viewport_utils::MoveViewportToPreview(
+      &mupdf_state->viewport, preview,
+      ComputeCurrentMuPdfViewport(mupdf_state), touch_x, touch_y);
 }
 
 bool Book::TranslateMuPdfViewport(float dx, float dy) {
   if (!IsPdf() || !mupdf_state)
     return false;
-  const float new_x =
-      std::max(0.0f, std::min(1.0f, mupdf_state->viewport.center_x + dx));
-  const float new_y =
-      std::max(0.0f, std::min(1.0f, mupdf_state->viewport.center_y + dy));
-  if (std::abs(new_x - mupdf_state->viewport.center_x) < 0.0005f &&
-      std::abs(new_y - mupdf_state->viewport.center_y) < 0.0005f)
-    return false;
-  mupdf_state->viewport.center_x = new_x;
-  mupdf_state->viewport.center_y = new_y;
-  return true;
+  return fixed_layout_viewport_utils::PanViewport(&mupdf_state->viewport, dx,
+                                                  dy);
 }
 
 void Book::SetMuPdfViewportInteraction(bool active) {
@@ -279,15 +232,11 @@ void Book::SetMuPdfViewportInteraction(bool active) {
 void Book::ResetMuPdfViewport() {
   if (!IsPdf() || !mupdf_state)
     return;
-  const fixed_layout_viewport_utils::PageTurnDirection direction =
+  fixed_layout_viewport_utils::ResetViewport(
+      &mupdf_state->viewport,
       (GetPrefs() && GetPrefs()->fixed_layout_rtl)
           ? fixed_layout_viewport_utils::PAGE_TURN_RIGHT_TO_LEFT
-          : fixed_layout_viewport_utils::PAGE_TURN_LEFT_TO_RIGHT;
-  const fixed_layout_viewport_utils::ViewportCenter center =
-      fixed_layout_viewport_utils::DefaultPageTurnViewportCenter(direction);
-  mupdf_state->viewport.center_x = center.x;
-  mupdf_state->viewport.center_y = center.y;
-  mupdf_state->viewport.interaction_active = false;
+          : fixed_layout_viewport_utils::PAGE_TURN_LEFT_TO_RIGHT);
 }
 
 bool Book::JumpMuPdfChapter(int delta) {

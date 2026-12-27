@@ -169,7 +169,7 @@ void TestViewportStateFeedsGeometry() {
       pdf_view_utils::ZoomForIndex(state.zoom_index), 400, 240, state.center_x, state.center_y);
   ExpectNear("target reset shows complete portrait", rect.top, 0);
   ExpectNear("target reset keeps whole portrait width", rect.width, 1);
-  ExpectTrue("zoom advances", AdjustZoom(&state, 3));
+  ExpectTrue("zoom advances", StepZoom(&state, 3, false));
   ResetViewport(&state, PAGE_TURN_RIGHT_TO_LEFT);
   rect=pdf_view_utils::ComputeViewportRect(1000, 2000,
       pdf_view_utils::ZoomForIndex(state.zoom_index), 400, 240, state.center_x, state.center_y);

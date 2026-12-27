@@ -9,6 +9,7 @@
 #include "formats/common/fixed_layout_blit_utils.h"
 #include "formats/common/fixed_layout_preview_constants.h"
 #include "formats/common/fixed_layout_screen_constants.h"
+#include "formats/common/fixed_layout_overview.h"
 #include "formats/common/fixed_layout_viewport_utils.h"
 #include "formats/common/pdf_view_utils.h"
 #include "settings/prefs.h"
@@ -57,16 +58,6 @@ inline bool CbzSourceValid(const Book::CbzState::PageBitmap &page_bitmap,
   return !page_bitmap.bitmap.pixels.empty() &&
          CbzSourceRenderable(page_bitmap, page_index, zoom_index,
                              target_width, target_height);
-}
-
-inline int ClampCbzPageIndex(int page_index, u16 page_count) {
-  if (page_count == 0)
-    return 0;
-  if (page_index < 0)
-    return 0;
-  if (page_index >= (int)page_count)
-    return (int)page_count - 1;
-  return page_index;
 }
 
 void ResetCbzPageBitmap(Book::CbzState::PageBitmap *page_bitmap) {
@@ -329,16 +320,8 @@ void DrawCbzPreviewPanel(Book *book, Text *ts,
   if (!book || !ts || !cbz_state)
     return;
 
-  const int viewport_x =
-      preview_layout.x + (int)(viewport.left * preview_layout.width + 0.5f);
-  const int viewport_y =
-      preview_layout.y + (int)(viewport.top * preview_layout.height + 0.5f);
-  const int viewport_w =
-      std::max(1, (int)(viewport.width * preview_layout.width + 0.5f));
-  const int viewport_h =
-      std::max(1, (int)(viewport.height * preview_layout.height + 0.5f));
-  const fixed_layout_preview_panel::Rect viewport_rect = {
-      viewport_x, viewport_y, viewport_w, viewport_h};
+  const fixed_layout_preview_panel::Rect viewport_rect =
+      fixed_layout_viewport_utils::OverviewMarker(preview_layout, viewport);
   fixed_layout_preview_panel::Draw(
       book, ts, &cbz_state->preview_panel,
       cbz_state->current_preview.pixels.data(),
@@ -381,26 +364,19 @@ void Book::DrawCurrentCbzView(Text *ts) {
     cbz_state->wide_top_screen = wide;
   }
 
-  const fixed_layout_screen::TargetDimensions top_dims =
-      fixed_layout_screen::TargetDims((unsigned char)GetOrientation(), true);
-  const fixed_layout_screen::TargetDimensions bottom_dims =
-      fixed_layout_screen::TargetDims((unsigned char)GetOrientation(), false);
-  if (cbz_state->target_top_width != top_dims.width ||
-      cbz_state->target_top_height != top_dims.height ||
-      cbz_state->target_bottom_width != bottom_dims.width ||
-      cbz_state->target_bottom_height != bottom_dims.height) {
+  if (fixed_layout_viewport_utils::SyncTargetDims(
+          (unsigned char)GetOrientation(), &cbz_state->target_top_width,
+          &cbz_state->target_top_height, &cbz_state->target_bottom_width,
+          &cbz_state->target_bottom_height)) {
     fixed_layout_viewport_utils::ResetViewportForTargetChange(
         &cbz_state->viewport, pdf_view_utils::DefaultZoomIndex());
     ResetCbzPageBitmap(&cbz_state->current_source);
     ResetCbzBitmapCache(&cbz_state->current_preview);
     cbz_state->gpu_draw_failed = false;
-    cbz_state->target_top_width = top_dims.width;
-    cbz_state->target_top_height = top_dims.height;
-    cbz_state->target_bottom_width = bottom_dims.width;
-    cbz_state->target_bottom_height = bottom_dims.height;
   }
 
-  const int page_index = ClampCbzPageIndex(GetPosition(), cbz_state->page_count);
+  const int page_index = fixed_layout_viewport_utils::ClampPageIndex(
+      GetPosition(), cbz_state->page_count);
   SetPosition(page_index);
   fixed_perf::BeginView(&cbz_state->entries, "CBZ", GetFileName(), page_index,
                        cbz_state->viewport.zoom_index,
@@ -449,8 +425,8 @@ void Book::DrawCurrentCbzView(Text *ts) {
 
   const pdf_view_utils::NormalizedRect viewport =
       ComputeCurrentCbzViewport(cbz_state);
-  cbz_state->viewport.center_x = viewport.left + viewport.width * 0.5f;
-  cbz_state->viewport.center_y = viewport.top + viewport.height * 0.5f;
+  fixed_layout_viewport_utils::SyncViewportCenter(&cbz_state->viewport,
+                                                  viewport);
   const bool high_quality_viewport = !cbz_state->viewport.interaction_active;
   const pdf_view_utils::PreviewLayout preview_layout =
       pdf_view_utils::ComputePreviewLayoutInBounds(
@@ -525,30 +501,18 @@ void Book::SetCbzViewportInteraction(bool active) {
 void Book::ResetCbzViewport() {
   if (!IsCbz() || !cbz_state)
     return;
-  const fixed_layout_viewport_utils::PageTurnDirection direction =
+  fixed_layout_viewport_utils::ResetViewport(
+      &cbz_state->viewport,
       (GetPrefs() && GetPrefs()->fixed_layout_rtl)
           ? fixed_layout_viewport_utils::PAGE_TURN_RIGHT_TO_LEFT
-          : fixed_layout_viewport_utils::PAGE_TURN_LEFT_TO_RIGHT;
-  const fixed_layout_viewport_utils::ViewportCenter center =
-      fixed_layout_viewport_utils::DefaultPageTurnViewportCenter(direction);
-  cbz_state->viewport.center_x = center.x;
-  cbz_state->viewport.center_y = center.y;
-  cbz_state->viewport.interaction_active = false;
+          : fixed_layout_viewport_utils::PAGE_TURN_LEFT_TO_RIGHT);
 }
 
 bool Book::ChangeCbzZoom(int delta) {
-  if (!IsCbz() || !cbz_state || delta == 0)
+  if (!IsCbz() || !cbz_state)
     return false;
-
-  const int next = std::min(
-      cbz_state->viewport.max_zoom_index,
-      pdf_view_utils::ClampInteractiveZoomIndexForDevice(
-          cbz_state->viewport.zoom_index + delta, cbz_state->is_new_3ds));
-  if (next == cbz_state->viewport.zoom_index)
-    return false;
-
-  cbz_state->viewport.zoom_index = next;
-  return true;
+  return fixed_layout_viewport_utils::StepZoom(&cbz_state->viewport, delta,
+                                               cbz_state->is_new_3ds);
 }
 
 bool Book::MoveCbzViewportToPreview(int touch_x, int touch_y) {
@@ -563,34 +527,15 @@ bool Book::MoveCbzViewportToPreview(int touch_x, int touch_y) {
               2 * fixed_layout_preview::kPadding,
           cbz_state->target_bottom_height -
               2 * fixed_layout_preview::kPadding);
-  const pdf_view_utils::NormalizedRect viewport =
-      ComputeCurrentCbzViewport(cbz_state);
-  const pdf_view_utils::NormalizedPoint center =
-      pdf_view_utils::RecenterViewportFromPreview(preview, viewport, touch_x,
-                                                  touch_y);
-  const float dx = std::abs(center.x - cbz_state->viewport.center_x);
-  const float dy = std::abs(center.y - cbz_state->viewport.center_y);
-  if (dx < 0.0005f && dy < 0.0005f)
-    return false;
-
-  cbz_state->viewport.center_x = center.x;
-  cbz_state->viewport.center_y = center.y;
-  return true;
+  return fixed_layout_viewport_utils::MoveViewportToPreview(
+      &cbz_state->viewport, preview, ComputeCurrentCbzViewport(cbz_state),
+      touch_x, touch_y);
 }
 
 bool Book::TranslateCbzViewport(float dx, float dy) {
   if (!IsCbz() || !cbz_state)
     return false;
-  const float new_x =
-      std::max(0.0f, std::min(1.0f, cbz_state->viewport.center_x + dx));
-  const float new_y =
-      std::max(0.0f, std::min(1.0f, cbz_state->viewport.center_y + dy));
-  if (std::abs(new_x - cbz_state->viewport.center_x) < 0.0005f &&
-      std::abs(new_y - cbz_state->viewport.center_y) < 0.0005f)
-    return false;
-  cbz_state->viewport.center_x = new_x;
-  cbz_state->viewport.center_y = new_y;
-  return true;
+  return fixed_layout_viewport_utils::PanViewport(&cbz_state->viewport, dx, dy);
 }
 
 bool Book::JumpCbzChapter(int delta) {

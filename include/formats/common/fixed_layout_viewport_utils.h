@@ -1,5 +1,9 @@
 #pragma once
 
+// View rules shared by PDF/XPS, comics and the image viewer.
+#include "formats/common/fixed_layout_screen_constants.h"
+#include "formats/common/pdf_view_utils.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -60,24 +64,73 @@ inline int ClampZoomIndex(int zoom_index, int max_zoom) {
   return std::max(0, std::min(zoom_index, max_zoom));
 }
 
-inline bool PanViewport(ViewportState *state, float dx, float dy) {
+// True when the centre moved; differences too small to see are ignored.
+inline bool SetViewportCenter(ViewportState *state, float x, float y) {
   if (!state) return false;
-  const float new_x = ClampCenter(state->center_x + dx);
-  const float new_y = ClampCenter(state->center_y + dy);
-  if (std::abs(new_x - state->center_x) < 0.0005f &&
-      std::abs(new_y - state->center_y) < 0.0005f)
+  if (std::abs(x - state->center_x) < 0.0005f &&
+      std::abs(y - state->center_y) < 0.0005f)
     return false;
-  state->center_x = new_x;
-  state->center_y = new_y;
+  state->center_x = x;
+  state->center_y = y;
   return true;
 }
 
-inline bool AdjustZoom(ViewportState *state, int step) {
-  if (!state || step == 0) return false;
-  const int new_zoom = ClampZoomIndex(state->zoom_index + step, state->max_zoom_index);
-  if (new_zoom == state->zoom_index) return false;
-  state->zoom_index = new_zoom;
+inline bool PanViewport(ViewportState *state, float dx, float dy) {
+  if (!state) return false;
+  return SetViewportCenter(state, ClampCenter(state->center_x + dx),
+                           ClampCenter(state->center_y + dy));
+}
+
+// One zoom step. Books never go below page fit nor above the device limit.
+inline bool StepZoom(ViewportState *state, int delta, bool is_new_3ds) {
+  if (!state || delta == 0) return false;
+  const int next = std::min(
+      state->max_zoom_index,
+      pdf_view_utils::ClampInteractiveZoomIndexForDevice(
+          state->zoom_index + delta, is_new_3ds));
+  if (next == state->zoom_index) return false;
+  state->zoom_index = next;
   return true;
+}
+
+// Centres the view on the point touched in the overview.
+inline bool MoveViewportToPreview(ViewportState *state,
+                                  const pdf_view_utils::PreviewLayout &preview,
+                                  const pdf_view_utils::NormalizedRect &viewport,
+                                  int touch_x, int touch_y) {
+  const pdf_view_utils::NormalizedPoint center =
+      pdf_view_utils::RecenterViewportFromPreview(preview, viewport, touch_x,
+                                                  touch_y);
+  return SetViewportCenter(state, center.x, center.y);
+}
+
+// Keeps the centre on what is really shown, so panning starts from there.
+inline void SyncViewportCenter(ViewportState *state,
+                               const pdf_view_utils::NormalizedRect &shown) {
+  state->center_x = shown.left + shown.width * 0.5f;
+  state->center_y = shown.top + shown.height * 0.5f;
+}
+
+// True when the reading orientation changed the size of a screen.
+inline bool SyncTargetDims(unsigned char orientation, int *top_width,
+                           int *top_height, int *bottom_width,
+                           int *bottom_height) {
+  const fixed_layout_screen::TargetDimensions top =
+      fixed_layout_screen::TargetDims(orientation, true);
+  const fixed_layout_screen::TargetDimensions bottom =
+      fixed_layout_screen::TargetDims(orientation, false);
+  if (*top_width == top.width && *top_height == top.height &&
+      *bottom_width == bottom.width && *bottom_height == bottom.height)
+    return false;
+  *top_width = top.width;
+  *top_height = top.height;
+  *bottom_width = bottom.width;
+  *bottom_height = bottom.height;
+  return true;
+}
+
+inline int ClampPageIndex(int page_index, int page_count) {
+  return std::max(0, std::min(page_index, page_count - 1));
 }
 
 inline void ResetViewport(ViewportState *state,

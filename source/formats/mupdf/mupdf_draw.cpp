@@ -10,6 +10,7 @@
 #include "formats/common/fixed_layout_blit_utils.h"
 #include "formats/common/fixed_layout_mosaic_config.h"
 #include "formats/common/fixed_layout_screen_constants.h"
+#include "formats/common/fixed_layout_overview.h"
 #include "formats/common/fixed_layout_viewport_utils.h"
 #include "settings/prefs.h"
 #include "shared/debug_log.h"
@@ -107,16 +108,6 @@ static void DrawMuPdfLoadFailure(Book *book, Text *ts, int page_index,
 
 } // namespace
 
-int ClampMuPdfPageIndex(int page_index, u16 page_count) {
-  if (page_count == 0)
-    return 0;
-  if (page_index < 0)
-    return 0;
-  if (page_index >= (int)page_count)
-    return (int)page_count - 1;
-  return page_index;
-}
-
 static bool BlitBitmapCacheViewport(Text *ts, u16 *screen, int logical_height,
                                     int draw_width, int draw_height,
                                     const Book::MuPdfState::BitmapCache &cache,
@@ -180,24 +171,16 @@ static void SyncMuPdfTargets(Book::MuPdfState *mupdf_state,
     mupdf_state->wide_top_screen = wide;
   }
 
-  const fixed_layout_screen::TargetDimensions top_dims =
-      fixed_layout_screen::TargetDims(orientation, true);
-  const fixed_layout_screen::TargetDimensions bottom_dims =
-      fixed_layout_screen::TargetDims(orientation, false);
-  if (mupdf_state->target_top_width != top_dims.width ||
-      mupdf_state->target_top_height != top_dims.height ||
-      mupdf_state->target_bottom_width != bottom_dims.width ||
-      mupdf_state->target_bottom_height != bottom_dims.height) {
+  if (fixed_layout_viewport_utils::SyncTargetDims(
+          orientation, &mupdf_state->target_top_width,
+          &mupdf_state->target_top_height, &mupdf_state->target_bottom_width,
+          &mupdf_state->target_bottom_height)) {
     fixed_layout_viewport_utils::ResetViewportForTargetChange(
         &mupdf_state->viewport, pdf_view_utils::DefaultZoomIndex());
     ResetBitmapCache(&mupdf_state->current_preview);
     ResetBitmapCache(&mupdf_state->current_interactive_tile);
     mupdf_state->mosaic.Clear();
     ResetMuPdfRenderFailureState(mupdf_state);
-    mupdf_state->target_top_width = top_dims.width;
-    mupdf_state->target_top_height = top_dims.height;
-    mupdf_state->target_bottom_width = bottom_dims.width;
-    mupdf_state->target_bottom_height = bottom_dims.height;
   }
 }
 
@@ -319,16 +302,8 @@ static void DrawMuPdfOverview(Book *book, Book::MuPdfState *mupdf_state,
           kPdfPreviewPadding,
           mupdf_state->target_bottom_width - 2 * kPdfPreviewPadding,
           mupdf_state->target_bottom_height - 2 * kPdfPreviewPadding);
-  const int viewport_x = preview_layout.x +
-                         (int)(std::max(0.0f, viewport.left) * preview_layout.width + 0.5f);
-  const int viewport_y = preview_layout.y +
-                         (int)(std::max(0.0f, viewport.top) * preview_layout.height + 0.5f);
-  const int viewport_w = std::max(
-      1, (int)(std::min(1.0f, viewport.width) * preview_layout.width + 0.5f));
-  const int viewport_h = std::max(
-      1, (int)(std::min(1.0f, viewport.height) * preview_layout.height + 0.5f));
-  const fixed_layout_preview_panel::Rect viewport_rect = {
-      viewport_x, viewport_y, viewport_w, viewport_h};
+  const fixed_layout_preview_panel::Rect viewport_rect =
+      fixed_layout_viewport_utils::OverviewMarker(preview_layout, viewport);
   fixed_layout_preview_panel::Draw(
       book, ts, &mupdf_state->preview_panel,
       mupdf_state->current_preview.PixelData(),
@@ -348,7 +323,8 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
   const bool wide = ts->IsWideTopScreenActive();
   SyncMuPdfTargets(mupdf_state, (unsigned char)GetOrientation(), wide);
 
-  const int page_index = ClampMuPdfPageIndex(position, mupdf_state->page_count);
+  const int page_index = fixed_layout_viewport_utils::ClampPageIndex(
+      position, mupdf_state->page_count);
   position = page_index;
   fixed_perf::BeginView(mupdf_state->doc, "PDF", GetFileName(), page_index,
                        mupdf_state->viewport.zoom_index,
@@ -410,8 +386,8 @@ void Book::DrawCurrentMuPdfView(Text *ts) {
   fixed_perf::ViewStage("pdf.ensure_interactive", fixed_perf::Now() - perf_phase);
   perf_phase = fixed_perf::Now();
   pdf_view_utils::NormalizedRect viewport = ComputeCurrentMuPdfViewport(mupdf_state);
-  mupdf_state->viewport.center_x = viewport.left + viewport.width * 0.5f;
-  mupdf_state->viewport.center_y = viewport.top + viewport.height * 0.5f;
+  fixed_layout_viewport_utils::SyncViewportCenter(&mupdf_state->viewport,
+                                                  viewport);
   const pdf_view_utils::PreviewLayout top_layout =
       pdf_view_utils::ComputePreviewLayout(
           mupdf_state->page_width * viewport.width,
@@ -450,7 +426,8 @@ bool Book::PumpDeferredMuPdfWork() {
   // needed to rasterize straight to a texture.
   if (mupdf_state->draw.ReleaseSharp())
     return true;
-  const int page = ClampMuPdfPageIndex(position, mupdf_state->page_count);
+  const int page = fixed_layout_viewport_utils::ClampPageIndex(
+      position, mupdf_state->page_count);
   // Order: sharp visible tiles (the draw owns them) > overview > margin tiles.
   const bool mosaic_work = MuPdfMosaicWantsIdleWork(mupdf_state);
   if (mosaic_work && (mupdf_state->mosaic.visible_pending ||

@@ -1,5 +1,6 @@
 // The view operations of PDF/XPS and comics, extracted from production over a
 // minimal Book: the same input must leave both in the same place.
+#include "formats/common/fixed_layout_overview.h"
 #include "formats/common/fixed_layout_preview_constants.h"
 #include "formats/common/fixed_layout_screen_constants.h"
 #include "formats/common/fixed_layout_viewport_utils.h"
@@ -206,7 +207,35 @@ static void TestRandomSequences() {
   test::ExpectTrue("the sequences did move", moved > 5000);
 }
 
+static void TestSharedHelpers() {
+  using namespace fixed_layout_viewport_utils;
+  test::ExpectEq("no pages", ClampPageIndex(3, 0), 0);
+  test::ExpectEq("before the first", ClampPageIndex(-1, 5), 0);
+  test::ExpectEq("past the last", ClampPageIndex(9, 5), 4);
+  test::ExpectEq("inside", ClampPageIndex(2, 5), 2);
+
+  int tw = 240, th = 400, bw = 240, bh = 320;
+  test::ExpectTrue("same orientation",
+                   !SyncTargetDims(orientation_utils::ORIENT_TURNED_LEFT, &tw,
+                                   &th, &bw, &bh) &&
+                       !SyncTargetDims(orientation_utils::ORIENT_TURNED_RIGHT,
+                                       &tw, &th, &bw, &bh));
+  test::ExpectTrue("landscape",
+                   SyncTargetDims(orientation_utils::ORIENT_LANDSCAPE, &tw, &th,
+                                  &bw, &bh) &&
+                       tw == 400 && th == 240 && bw == 320 && bh == 240);
+
+  const pdf_view_utils::PreviewLayout overview = {10, 20, 200, 300};
+  const auto part = OverviewMarker(overview, {0.25f, 0.5f, 0.5f, 0.25f});
+  test::ExpectTrue("marker", part.x == 60 && part.y == 170 &&
+                                 part.width == 100 && part.height == 75);
+  const auto whole = OverviewMarker(overview, {0, 0, 1, 1});
+  test::ExpectTrue("whole page", whole.x == 10 && whole.y == 20 &&
+                                     whole.width == 200 && whole.height == 300);
+}
+
 int main() {
+  TestSharedHelpers();
   TestZoomSteps();
   TestPanResetAndTouch();
   TestRandomSequences();

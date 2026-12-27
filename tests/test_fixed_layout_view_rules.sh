@@ -12,7 +12,6 @@ extract() {
 }
 extract source/formats/mupdf/mupdf_viewport.cpp \
   'MuPdfNavigationBounds GetMuPdfNavigationBounds(' \
-  'static pdf_view_utils::NormalizedPoint RecenterMuPdfViewportFromPreview(' \
   'static void GetMuPdfPreviewContentBounds(' \
   'pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport(' \
   'bool Book::ChangeMuPdfZoom(' 'bool Book::MoveMuPdfViewportToPreview(' \

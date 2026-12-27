@@ -21,7 +21,6 @@ pdf_view_utils::NormalizedRect ComputeMuPdfViewportRect(
     app_flow_utils::MuPdfDocumentKind document_kind, int zoom_index,
     float center_x, float center_y, float content_left, float content_top,
     float content_width, float content_height);
-int ClampMuPdfPageIndex(int page_index, u16 page_count);
 pdf_view_utils::NormalizedRect ComputeCurrentMuPdfViewport(
     const Book::MuPdfState *mupdf_state);
 
