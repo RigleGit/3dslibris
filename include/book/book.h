@@ -254,7 +254,6 @@ public:
   int GetOrientation();
   bool DrawBottomGradientBackground();
   void DrawTopGradientBackground();
-  void NotifySpineProgress(unsigned done, unsigned total);
   inline const std::string &GetAuthor() const { return author; }
   inline const std::string &GetSeries() const { return series; }
   inline const std::string &GetLanguage() const { return language; }
