@@ -314,13 +314,13 @@ static void EmitPreformattedUtf8Segment(
       }
       if (cp == '\n') {
         if (!book_xml_screen_advance::OpensScreen(p)) {
-          parse_append_page_byte(p, '\n');
-          p->pen.x = ts->margin.left;
-          p->pen.y += (lineheight + linespacing);
-          p->linebegan = false;
+          book_xml_screen_advance::EndLine(p, ts->margin.left,
+                                           lineheight + linespacing);
           fns.advance_page_overflow(p, lineheight);
         }
         offset += step;
+        book_xml_screen_advance::EndParagraphLine(
+            p, txt + offset, LineLength(txt + offset, txtlen - offset));
         continue;
       }
 
@@ -363,17 +363,13 @@ static void EmitPreformattedUtf8Segment(
     }
     if (unit.text.codepoint == '\n') {
       if (!book_xml_screen_advance::OpensScreen(p)) {
-        parse_append_page_byte(p, '\n');
-        p->pen.x = ts->margin.left;
-        p->pen.y += (lineheight + linespacing);
-        p->linebegan = false;
+        book_xml_screen_advance::EndLine(p, ts->margin.left,
+                                         lineheight + linespacing);
         fns.advance_page_overflow(p, lineheight);
       }
-      // Every preformatted line is a paragraph of its own.
-      paragraph_direction::End(p);
       const size_t after = unit.text.byte_offset + unit.text.byte_length;
-      paragraph_direction::NoteText(p, txt + after,
-                                    LineLength(txt + after, txtlen - after));
+      book_xml_screen_advance::EndParagraphLine(
+          p, txt + after, LineLength(txt + after, txtlen - after));
       unit_index++;
       continue;
     }
@@ -414,10 +410,8 @@ static void EmitPreformattedUtf8Segment(
                               p->pen.x, advance, right_edge)) {
       const bool had_begun = p->linebegan;
       page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
-      parse_append_page_byte(p, '\n');
-      p->pen.x = ts->margin.left;
-      p->pen.y += (lineheight + linespacing);
-      p->linebegan = false;
+      book_xml_screen_advance::EndLine(p, ts->margin.left,
+                                       lineheight + linespacing);
       fns.advance_page_overflow(p, lineheight);
       // The new line may be on the narrower bottom screen: measure again.
       // Only once, so a glyph wider than the screen still goes out.
@@ -447,10 +441,8 @@ static void EmitPreformattedUtf8Segment(
     if (unit_index < pre_run.size() &&
         pre_run[unit_index].text.codepoint != '\n') {
       page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
-      parse_append_page_byte(p, '\n');
-      p->pen.x = ts->margin.left;
-      p->pen.y += (lineheight + linespacing);
-      p->linebegan = false;
+      book_xml_screen_advance::EndLine(p, ts->margin.left,
+                                       lineheight + linespacing);
       fns.advance_page_overflow(p, lineheight);
     }
   }
@@ -826,13 +818,10 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
       }
       if (nl == std::string::npos)
         break;
-      parse_append_page_byte(p, '\n');
-      p->pen.x = ts->margin.left;
-      p->pen.y += (lineheight + linespacing);
-      p->linebegan = false;
+      book_xml_screen_advance::EndLine(p, ts->margin.left,
+                                       lineheight + linespacing);
       fns.advance_page_overflow(p, lineheight);
-      paragraph_direction::End(p);
-      paragraph_direction::NoteText(
+      book_xml_screen_advance::EndParagraphLine(
           p, normalized.c_str() + nl + 1,
           LineLength(normalized.c_str() + nl + 1, normalized.size() - nl - 1));
       start = nl + 1;

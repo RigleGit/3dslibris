@@ -1,6 +1,7 @@
 #include "book/book_xml_text_emit.h"
 #include "book/book.h"
 #include "book/book_xml_inline_state.h"
+#include "book/book_xml_screen_advance.h"
 #include "book/book_xml_justify_plan.h"
 
 #include "shared/debug_log.h"
@@ -580,10 +581,8 @@ void EmitFlowedShapedText(
         u16 unit_advance = (u16)unit.advance;
         if ((p->pen.x + unit_advance) >= limits.right_edge) {
           AppendSoftWrapMarker(p);
-          parse_append_page_byte(p, '\n');
-          p->pen.x = metrics.margin_left;
-          p->pen.y += (metrics.lineheight + metrics.linespacing);
-          p->linebegan = false;
+          book_xml_screen_advance::EndLine(p, metrics.margin_left,
+                                           metrics.lineheight + metrics.linespacing);
         }
         AdvancePageIfNeeded(p, metrics.lineheight, advance_page_on_overflow,
                             advance_ctx);
@@ -671,10 +670,8 @@ void EmitFlowedShapedText(
         p->hyphen_streak++;
         AppendSoftWrapMarker(p);
         page_search::Annotate(p->search_events, p->buflen, page_search::Skip);
-        parse_append_page_byte(p, '\n');
-        p->pen.x = metrics.margin_left;
-        p->pen.y += (metrics.lineheight + metrics.linespacing);
-        p->linebegan = false;
+        book_xml_screen_advance::EndLine(p, metrics.margin_left,
+                                         metrics.lineheight + metrics.linespacing);
         unit_index = prefix_end;
         ForceWidowBreakIfDue(p, metrics, &lines_done);
         continue;
@@ -690,10 +687,8 @@ void EmitFlowedShapedText(
       TraceParserLineEvent(p, metrics, "wrap-width-before", p->pen.y,
                            p->pen.x, segment_text.c_str());
 #endif
-      parse_append_page_byte(p, '\n');
-      p->pen.x = metrics.margin_left;
-      p->pen.y += (metrics.lineheight + metrics.linespacing);
-      p->linebegan = false;
+      book_xml_screen_advance::EndLine(p, metrics.margin_left,
+                                       metrics.lineheight + metrics.linespacing);
       ForceWidowBreakIfDue(p, metrics, &lines_done);
 #if defined(DSLIBRIS_DEBUG) && EPUB_LINE_TRACE
       TraceParserLineEvent(p, metrics, "wrap-width-after", p->pen.y,

@@ -163,10 +163,12 @@ void Linefeed(parsedata_t *p) {
     return;
   if (OpensScreen(p))
     return;
-  parse_append_page_byte(p, '\n');
-  p->pen.x = p->ts->margin.left;
-  p->pen.y += LineStep(p->ts);
-  p->linebegan = false;
+  EndLine(p, p->ts->margin.left, LineStep(p->ts));
+}
+
+void EndParagraphLine(parsedata_t *p, const char *next, unsigned len) {
+  paragraph_direction::End(p);
+  paragraph_direction::NoteText(p, next, len);
 }
 
 int LineStep(Text *ts) { return ts->GetHeight() + ts->linespacing; }

@@ -172,17 +172,6 @@ static void ApplyPlainStyle(parsedata_t *p, bool bold, bool italic,
   book_xml_parser_support::ApplyDeferredStyleSync(p, p->ts);
 }
 
-static void PlainLinefeed(parsedata_t *p) {
-  if (!p || !p->ts)
-    return;
-  if (book_xml_screen_advance::OpensScreen(p))
-    return;
-  parse_append_page_byte(p, '\n');
-  p->pen.x = p->ts->margin.left;
-  p->pen.y += p->ts->GetHeight() + p->ts->linespacing;
-  p->linebegan = false;
-}
-
 static bool ApplyPlainHeadingKeepWithNext(parsedata_t *p, int heading_level,
                                           int blank_lines) {
   if (!p || !p->ts || !p->book)
@@ -250,7 +239,7 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
   if (image_plan.advance_before)
     book_xml_screen_advance::AdvanceParsedScreen(p, false);
   if (image_plan.line_break_before && p->linebegan)
-    PlainLinefeed(p);
+    book_xml_screen_advance::Linefeed(p);
 
   u32 words[INLINE_IMAGE_TOKEN_WORDS];
   EncodeInlineImageTokens(image_plan, 0, image_id, words);

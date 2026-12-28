@@ -9,7 +9,8 @@
 
 #pragma once
 
-struct parsedata_t;
+#include "parse.h"
+
 struct SpreadCarry;
 class Book;
 class Text;
@@ -43,7 +44,20 @@ int PictureTopGap(const parsedata_t *p);
 // Adds them to a plan that puts the picture on rows of its own on this screen.
 void SetPictureTopGap(InlineImageLayoutPlan *plan, int gap);
 
-// Emit a '\n' token and advance pen to the next line.
+// Writes the '\n' that ends a line and moves the pen to \a x on the next row.
+// The caller checks for overflow.
+inline void EndLine(parsedata_t *p, int x, int line_step) {
+  parse_append_page_byte(p, '\n');
+  p->pen.x = x;
+  p->pen.y += line_step;
+  p->linebegan = false;
+}
+
+// For a line break kept from the source (preformatted text), after its line has
+// ended: the paragraph ends with it, and \a next is the line that follows.
+void EndParagraphLine(parsedata_t *p, const char *next, unsigned len);
+
+// EndLine at the left margin, except at the top of an empty screen.
 void Linefeed(parsedata_t *p);
 
 // True after a blank line or a rule, and on a page that is barely started.

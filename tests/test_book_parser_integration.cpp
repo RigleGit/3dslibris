@@ -6118,6 +6118,47 @@ void TestPlainPagesKeepTheParagraphDirection() {
   test::ExpectTrue("Hebrew follows the picture", after_picture);
 }
 
+// Kept line breaks end the paragraph: each line has its own direction, whether
+// it may wrap or not.
+void TestPreformattedLinesHaveTheirOwnDirection() {
+  for (const char *space : {"pre", "pre-wrap", "pre-line"}) {
+    Text text;
+    BookContext ctx;
+    ctx.text = &text;
+    Book book(ctx);
+    parsedata_t parsed;
+    parse_init(&parsed);
+    parsed.ts = &text;
+    parsed.book = &book;
+    parsed.pen.x = text.margin.left;
+    parsed.pen.y = text.margin.top + text.GetHeight();
+    const std::string style = std::string("white-space: ") + space;
+    const char *attr[] = {"style", style.c_str(), nullptr};
+    const char *source = "abc\n\xd7\xa9\xd7\x9c\nxyz";
+    const char *none[] = {nullptr};
+    xml::book::start(&parsed, "body", none);
+    xml::book::start(&parsed, "p", attr);
+    xml::book::chardata(&parsed, source, (int)strlen(source));
+    xml::book::end(&parsed, "p");
+    bool rtl = false;
+    int checked = 0;
+    for (int i = 0; i < parsed.buflen;
+         i = text_token_utils::NextToken(parsed.buf, parsed.buflen, i)) {
+      const u32 c = parsed.buf[i];
+      if (c == TEXT_PARAGRAPH_RTL)
+        rtl = true;
+      else if (c == TEXT_PARAGRAPH_LTR)
+        rtl = false;
+      else if (c == 'a' || c == 'x' || c == 0x5e9) {
+        test::ExpectEq((std::string(space) + " direction of a line").c_str(),
+                       rtl, c == 0x5e9);
+        ++checked;
+      }
+    }
+    test::ExpectEq("all three lines written", checked, 3);
+  }
+}
+
 int main(int argc, char **argv) {
   if(argc==2) {
     if(std::string(argv[1])=="plain-direction") TestPlainPagesKeepTheParagraphDirection();
@@ -6291,5 +6332,6 @@ int main(int argc, char **argv) {
   TestOldPageCacheIsRefused();
   TestFormatListsAgree();
   TestPlainPagesKeepTheParagraphDirection();
+  TestPreformattedLinesHaveTheirOwnDirection();
   return 0;
 }
