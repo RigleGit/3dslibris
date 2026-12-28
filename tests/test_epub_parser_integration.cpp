@@ -1255,11 +1255,30 @@ static void ClearEpcFiles(const char *dir) {
   closedir(d);
   for (const auto &n : names) remove(n.c_str());
 }
+// The only entry of a cache directory.
+static std::string EpcPath(const char *dir) {
+  std::string out;
+  DIR *d = opendir(dir);
+  if (!d) return out;
+  while (dirent *entry = readdir(d)) {
+    const std::string name(entry->d_name);
+    if (name.size() >= 4 && name.substr(name.size() - 4) == ".epc")
+      out = std::string(dir) + "/" + name;
+  }
+  closedir(d);
+  return out;
+}
+// What the last OpenHyphenFixture did.
+static struct {
+  bool loaded, saved;
+  unsigned pages, chapters;
+} g_hyphen_open;
 // One stepwise open of the English fixture. `language` pre-loads the book
 // language (as a metadata cache hit would); pages are returned as tokens.
 static unsigned OpenHyphenFixture(const char *dir, bool hyphenation,
                                   const char *language,
-                                  std::vector<u32> *tokens) {
+                                  std::vector<u32> *tokens,
+                                  size_t residency = 0) {
   epub_page_cache::SetCacheDirForTest(dir);
   bool hyphenation_flag = hyphenation;
   int align = 2;
@@ -1274,12 +1293,18 @@ static unsigned OpenHyphenFixture(const char *dir, bool hyphenation,
   book.SetFileName(source.substr(slash + 1).c_str());
   if (language) book.SetLanguage(language);
   epub_parser::Preparation prep;
-  ExpectTrue("hyphen fixture begins", prep.Begin(&book, source));
-  while (prep.Step() == epub_parser::Preparation::Pending) {
-  }
+  ExpectTrue("hyphen fixture begins", prep.Begin(&book, source, residency));
+  g_hyphen_open.loaded = g_hyphen_open.saved = false;
+  do {
+    const std::string label = prep.Label();
+    g_hyphen_open.loaded |= label == "loading cache...";
+    g_hyphen_open.saved |= label == "saving cache... B: cancel";
+  } while (prep.Step() == epub_parser::Preparation::Pending);
   ExpectTrue("hyphen fixture prepared",
              prep.GetResult() == epub_parser::Preparation::Complete);
-  const unsigned dashes = HyphenTokens(book, tokens);
+  g_hyphen_open.pages = book.GetPageCount();
+  g_hyphen_open.chapters = (unsigned)book.GetChapters().size();
+  const unsigned dashes = residency ? 0 : HyphenTokens(book, tokens);
   book.Close();
   epub_page_cache::SetCacheDirForTest(nullptr);
   return dashes;
@@ -1331,6 +1356,43 @@ void TestHyphenationCacheKeyUsesManifestLanguage() {
   ExpectTrue("open does not reuse the hyphenation-off pages",
              OpenHyphenFixture(dir, true, nullptr, &after_off) == dash_a &&
                  after_off == a);
+
+  // A book whose language only the package knows loads what it saved, with and
+  // without a residency window, and paginates again over an unusable cache.
+  for (size_t residency : {(size_t)0, (size_t)(64 * 1024)}) {
+    ClearEpcFiles(dir);
+    std::vector<u32> first, second;
+    OpenHyphenFixture(dir, true, nullptr, &first, residency);
+    ExpectTrue("first open saves", g_hyphen_open.saved);
+    const unsigned pages = g_hyphen_open.pages;
+    const unsigned chapters = g_hyphen_open.chapters;
+    OpenHyphenFixture(dir, true, nullptr, &second, residency);
+    ExpectTrue("second open loads and does not save",
+               g_hyphen_open.loaded && !g_hyphen_open.saved);
+    ExpectTrue("loaded book is the saved one",
+               g_hyphen_open.pages == pages &&
+                   g_hyphen_open.chapters == chapters &&
+                   (residency || second == a));
+    const std::string path = EpcPath(dir);
+    struct stat info;
+    ExpectTrue("cache found", stat(path.c_str(), &info) == 0);
+    for (bool stale : {false, true}) {
+      if (stale) { // another layout version
+        FILE *fp = fopen(path.c_str(), "r+b");
+        fseek(fp, 4, SEEK_SET);
+        fputc(0, fp);
+        fputc(0, fp);
+        fclose(fp);
+      } else // cut short
+        ExpectTrue("cache cut", truncate(path.c_str(), info.st_size / 2) == 0);
+      std::vector<u32> again;
+      OpenHyphenFixture(dir, true, nullptr, &again, residency);
+      ExpectTrue("an unusable cache paginates again",
+                 g_hyphen_open.saved && g_hyphen_open.pages == pages &&
+                     g_hyphen_open.chapters == chapters &&
+                     (residency || again == a));
+    }
+  }
 
   ClearEpcFiles(dir);
   ClearEpcFiles(control_dir);

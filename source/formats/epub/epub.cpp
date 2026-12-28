@@ -651,6 +651,9 @@ struct Preparation::State {
   // Hyphenation is on but the language is still unknown, so the cache key
   // cannot be final until the package supplies it.
   bool key_pending = false;
+  // The package was read to complete the key: the cache phase must not send
+  // the parser back to read it again.
+  bool package_loaded = false;
   unsigned before;
   size_t residency_budget;
   bool resident;
@@ -802,6 +805,47 @@ struct Preparation::State {
         l.margin_top, l.margin_bottom, l.regular_font_path.c_str());
     path = epub_page_cache::CachePath(book, source.c_str(), params);
   }
+  // Reads the cache named by `path`. A missing or unusable file is reported by
+  // the Cache phase.
+  bool LookUpCache() {
+    phase = Cache;
+    FILE *fp = fopen(path.c_str(), "rb");
+    bool indexed = false;
+    if (fp) {
+      u32 magic = 0;
+      u16 version = 0;
+      fread(&magic, 1, 4, fp);
+      fread(&version, 1, 2, fp);
+      indexed = magic == 0x45504347U &&
+                version == reflow_block_cache::Version(reflow_block_cache::Epub);
+      fclose(fp);
+    }
+    if (indexed && residency_budget) {
+      if (!book->StartReflowPageCache(path, residency_budget))
+        return false;
+      resident = true;
+    } else
+      loader.Begin(book, path);
+    return true;
+  }
+  // The pages came from the cache and the package is loaded.
+  void FinishCached() {
+    if (book->GetChapters().empty()) {
+      BuildPageStartMapFromPackage(data, folder, book, &page_starts);
+      ResolveEpubTocFromPackageData(zip, book, data, folder, page_starts,
+                                    deps.reporter);
+    }
+    phase = Finished;
+    result = Complete;
+  }
+  void StartPagination() {
+    package_loaded = false;
+    hrefs = BuildEpubSpineDocumentList(data);
+    if (identity.Valid())
+      epub_relayout_memo::ActiveImages() = &images;
+    StartWriter();
+    phase = Spine;
+  }
   bool StartWriter() {
     writer_open = writer.Begin(book, path);
     if (!writer_open) {
@@ -860,25 +904,10 @@ bool Preparation::Begin(Book *book, const std::string &source,
     s.phase = State::Package;
     return true;
   }
-  FILE *fp = fopen(s.path.c_str(), "rb");
-  bool indexed = false;
-  if (fp) {
-    u32 magic = 0;
-    u16 version = 0;
-    fread(&magic, 1, 4, fp);
-    fread(&version, 1, 2, fp);
-    indexed = magic == 0x45504347U &&
-              version == reflow_block_cache::Version(reflow_block_cache::Epub);
-    fclose(fp);
+  if (!s.LookUpCache()) {
+    s.result = Failed;
+    return false;
   }
-  if (indexed && residency_budget) {
-    if (!book->StartReflowPageCache(s.path, residency_budget)) {
-      s.result = Failed;
-      return false;
-    }
-    s.resident = true;
-  } else
-    s.loader.Begin(book, s.path);
   return true;
 }
 Preparation::Result Preparation::GetResult() const {
@@ -1000,12 +1029,20 @@ Preparation::Result Preparation::Step() {
       return s.result = IoError;
     if (r == epub_page_cache::LoadSession::Corrupt)
       remove(s.path.c_str());
-    s.cached = r == epub_page_cache::LoadSession::Complete;
+    const bool hit = r == epub_page_cache::LoadSession::Complete;
+    // Hand back a relayout memo that a hit leaves unused.
+    if (hit && s.package_loaded && !s.book->GetChapters().empty())
+      s.StashMemo(true);
+    s.cached = hit;
     if (s.cached && s.metadata && !s.book->GetChapters().empty()) {
       s.phase = State::Finished;
       s.result = Complete;
-    } else
+    } else if (!s.package_loaded)
       s.phase = State::Package;
+    else if (s.cached)
+      s.FinishCached();
+    else
+      s.StartPagination();
   } else if (s.phase == State::Package) {
     if (OpenEpubArchive(s.source, &s.zip))
       return s.result = Failed;
@@ -1032,23 +1069,17 @@ Preparation::Result Preparation::Step() {
       return s.result = Failed;
     }
     ApplyEpubMetadataOnlyResult(s.book, s.data, s.folder);
-    if (s.cached) {
-      if (s.book->GetChapters().empty()) {
-        BuildPageStartMapFromPackage(s.data, s.folder, s.book, &s.page_starts);
-        ResolveEpubTocFromPackageData(s.zip, s.book, s.data, s.folder,
-                                      s.page_starts, s.deps.reporter);
-      }
-      s.phase = State::Finished;
-      s.result = Complete;
-    } else {
-      s.hrefs = BuildEpubSpineDocumentList(s.data);
-      if (s.identity.Valid())
-        epub_relayout_memo::ActiveImages() = &s.images;
-      if (s.key_pending)
-        s.ComputePath(); // the manifest language is known now
-      s.StartWriter();
-      s.phase = State::Spine;
-    }
+    if (s.cached)
+      s.FinishCached();
+    else if (s.key_pending) {
+      // The manifest language is known now: the final entry may exist.
+      s.key_pending = false;
+      s.metadata = s.package_loaded = true;
+      s.ComputePath();
+      if (!s.LookUpCache())
+        return s.result = Failed;
+    } else
+      s.StartPagination();
   } else if (s.phase == State::Spine) {
     s.before = s.book->GetPageCount();
     const u64 begin = osGetTime();
