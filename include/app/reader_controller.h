@@ -66,9 +66,11 @@ private:
   void MarkProgressDirty(Book *book);
   void TryPersistProgress(Book *book, bool force);
   void ResetProgressAutosave(Book *book);
+  bool HasUnsavedPosition(Book *book) const;
 
   App &app_;
   Book *progress_autosave_book_;
   bool progress_autosave_dirty_;
+  int progress_saved_position_ = 0;
   uint64_t last_progress_persist_ms_;
 };

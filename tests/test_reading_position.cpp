@@ -40,7 +40,8 @@ typedef uint64_t u64;
 #include "shared/text_token_constants.h"
 #define DBG_LOG(...) ((void)0)
 #define DBG_LOGF(...) ((void)0)
-uint64_t osGetTime() { return 1000; }
+static uint64_t now_ms=1000;
+uint64_t osGetTime() { return now_ms; }
 namespace paths {
 static std::string prefs_path;
 std::string GetPrefsFile() { return prefs_path; }
@@ -170,7 +171,8 @@ struct App {
     return nullptr;
   }
   static App *GetInstance() { return nullptr; }
-  void PersistPrefs() { assert(prefs->Write() == 0); }
+  int writes=0;
+  void PersistPrefs() { ++writes; assert(prefs->Write() == 0); }
   bool ShouldAbortWork() const { return abort_work; }
   bool BookNeedsRelayout(Book *book) const {
     return book->UsesTextLayoutSettings() && book->pages > 0 &&
@@ -280,12 +282,14 @@ struct ReaderController {
   std::string cache_label_;
   u64 cache_draw_ms_=0, cache_top_ms_=0, last_progress_persist_ms_=0;
   bool progress_autosave_dirty_=false;
+  int progress_saved_position_=0;
   explicit ReaderController(App &app) : app_(app) {}
   u8 OpenBook();
   u8 FailOpen(Book *, unsigned, u8, const char *);
   bool AdvanceCachePreparation(const FrameInput &);
   void TryPersistProgress(Book *, bool);
   void ResetProgressAutosave(Book *);
+  bool HasUnsavedPosition(Book *) const;
   void InvalidateImageViewer() {}
   void InvalidateSearch(bool) {}
 };
@@ -453,6 +457,46 @@ static void TestOpenBookRelayout() {
   assert(s.Open(s.a) == 0);
   Expect("a.txt", "106/120:16,91,");
 }
+// A jump from a menu marks nothing: the reader has to see that the page moved.
+static void TestUnmarkedJump(const char *name) {
+  Start(Entry(name, "page=\"41\" pages=\"80\"", MARKS));
+  Session s;
+  Book &book=std::string(name) == "a.txt" ? s.a : s.e;
+  assert(s.Open(book) == 0);
+  int writes=s.app.writes;
+  book.SetPosition(70);
+  // One write once the autosave interval has passed, not one per frame.
+  for (int frame=0; frame<3; ++frame) s.reader.TryPersistProgress(&book, false);
+  assert(s.app.writes == writes);
+  now_ms+=kProgressAutosaveIntervalMs;
+  for (int frame=0; frame<3; ++frame) s.reader.TryPersistProgress(&book, false);
+  assert(s.app.writes == writes + 1);
+  Expect(name, "71/80:11,61,");
+  now_ms+=kProgressAutosaveIntervalMs;
+  s.reader.TryPersistProgress(&book, false);
+  assert(s.app.writes == writes + 1);
+  // Saved before a relayout drops the pages, inside the interval too.
+  book.SetPosition(50);
+  const bool epub=book.format == FORMAT_EPUB;
+  s.SetLetterSize(epub ? 16 : 10); // size 10: the parse fails
+  s.app.selected=&book;
+  s.app.mode=AppMode::Browser;
+  s.reader.OpenBook();
+  if (epub) {
+    FrameInput cancel;
+    cancel.keys_down=s.app.key.b;
+    s.reader.AdvanceCachePreparation(cancel);
+  }
+  // A closed book is never saved from its position.
+  writes=s.app.writes;
+  book.SetPosition(3);
+  now_ms+=kProgressAutosaveIntervalMs;
+  s.reader.TryPersistProgress(&book, false);
+  assert(s.app.writes == writes);
+  book.SetPosition(50);
+  s.Exit();
+  Expect(name, "51/80:11,61,");
+}
 // The MOBI line wrap fix lays the book out again at the same layout revision.
 static void TestBackHistoryAcrossWrapFix(const char *name) {
   Start(Entry(name, "page=\"41\" pages=\"80\""));
@@ -552,6 +596,7 @@ int main() {
     TestAcrossRestart(name);
     TestFailedAndCancelledOpenings(name);
     TestBackHistoryAcrossWrapFix(name);
+    TestUnmarkedJump(name);
     TestSettingsRowsAfterRelayout(name);
     TestSettingsRowForgotten(name);
   }

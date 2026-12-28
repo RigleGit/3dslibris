@@ -49,6 +49,7 @@ for signature in 'u8 ReaderController::FailOpen(' 'u8 ReaderController::OpenBook
   extract reader/app_book_open.cpp "$signature" reader
 done
 for signature in 'void ReaderController::TryPersistProgress(' 'void ReaderController::ResetProgressAutosave(' \
+    'bool ReaderController::HasUnsavedPosition(' \
     'bool ReaderController::AdvanceCachePreparation('; do
   extract reader/app_book.cpp "$signature" reader
 done

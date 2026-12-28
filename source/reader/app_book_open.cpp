@@ -139,7 +139,7 @@ u8 ReaderController::OpenBook()
   // what was last saved.
   if (progress_autosave_dirty_ && progress_autosave_book_)
     TryPersistProgress(progress_autosave_book_, true);
-  if (switching_books) {
+  if (switching_books || HasUnsavedPosition(bookcurrent_)) {
     TryPersistProgress(bookcurrent_, true);
   }
 

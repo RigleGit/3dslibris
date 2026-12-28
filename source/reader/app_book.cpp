@@ -110,11 +110,7 @@ void ReaderController::MarkProgressDirty(Book *book)
   if (!book)
     return;
   if (progress_autosave_book_ != book)
-  {
-    progress_autosave_book_ = book;
-    progress_autosave_dirty_ = false;
-    last_progress_persist_ms_ = osGetTime();
-  }
+    ResetProgressAutosave(book);
   progress_autosave_dirty_ = true;
 }
 
@@ -124,13 +120,9 @@ void ReaderController::TryPersistProgress(Book *book, bool force)
     return;
 
   if (progress_autosave_book_ != book)
-  {
-    progress_autosave_book_ = book;
-    progress_autosave_dirty_ = false;
-    last_progress_persist_ms_ = osGetTime();
-  }
+    ResetProgressAutosave(book);
 
-  if (!force && !progress_autosave_dirty_)
+  if (!force && !progress_autosave_dirty_ && !HasUnsavedPosition(book))
     return;
 
   const u64 now_ms = osGetTime();
@@ -142,13 +134,23 @@ void ReaderController::TryPersistProgress(Book *book, bool force)
 
   app_.PersistPrefs();
   progress_autosave_dirty_ = false;
+  progress_saved_position_ = book->GetPosition();
   last_progress_persist_ms_ = now_ms;
+}
+
+// Whoever moved the page, menus included. A book with no pages has no
+// position to save.
+bool ReaderController::HasUnsavedPosition(Book *book) const
+{
+  return book && book == progress_autosave_book_ && book->GetPageCount() > 0 &&
+         book->GetPosition() != progress_saved_position_;
 }
 
 void ReaderController::ResetProgressAutosave(Book *book)
 {
   progress_autosave_book_ = book;
   progress_autosave_dirty_ = false;
+  progress_saved_position_ = book ? book->GetPosition() : 0;
   last_progress_persist_ms_ = osGetTime();
 }
 
