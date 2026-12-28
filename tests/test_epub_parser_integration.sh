@@ -328,6 +328,27 @@ with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as gene
         generated.writestr(name, contents)
 PYCSS
 
+# A part and its first chapter in one document, and a line written twice.
+export TEST_EPUB_SHARED_PAGE_PATH="$TEST_OUTDIR/shared-page.epub"
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_SHARED_PAGE_PATH" <<'PYSHARED'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as original:
+    files = {name: original.read(name) for name in original.namelist()}
+def point(title, src, children=''):
+    return ('<navPoint><navLabel><text>%s</text></navLabel><content src="%s"/>%s</navPoint>'
+            % (title, src, children))
+del files['OEBPS/nav.xhtml']
+files['OEBPS/toc.ncx'] = ('<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>' +
+    point('Part', 'chapter1.xhtml', point('One', 'chapter1.xhtml')) +
+    point('Two', 'chapter2.xhtml') + point('Two', 'chapter2.xhtml') +
+    '</navMap></ncx>').encode()
+with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
+    for name, contents in files.items():
+        generated.writestr(name, contents)
+PYSHARED
+
 # English paragraph for hyphenation-cache-key checks, plus a cwd where the
 # project's en-us dictionary resolves through the SD-relative hyph path.
 export TEST_EPUB_HYPHEN_PATH="$TEST_OUTDIR/hyphen-key.epub"

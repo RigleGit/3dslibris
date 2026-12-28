@@ -39,6 +39,7 @@ struct ncx_navpoint_state_t {
   int level;
   bool in_text;
   int text_depth;
+  size_t position; // where its entry goes: before the ones it contains
 };
 
 struct ncx_parse_data_t {
@@ -71,6 +72,7 @@ static void ncx_start(void *userdata, const char *el, const char **attr) {
     node.level = (int)d->stack.size();
     node.in_text = false;
     node.text_depth = 0;
+    node.position = d->entries->size();
     d->stack.push_back(node);
     return;
   }
@@ -117,13 +119,16 @@ static void ncx_end(void *userdata, const char *el) {
 
     std::string title = Trim(node.title);
     if (!node.src.empty() && !title.empty() &&
-        d->entries->size() < epub_limits::kTocMaxEntries) {
+        node.position < epub_limits::kTocMaxEntries) {
       toc_entry_t entry;
       entry.href = ResolveRelativePath(d->base_path, node.src);
       entry.title = title;
       entry.level = (unsigned char)std::min(15, std::max(0, node.level));
-      if (!entry.href.empty() && !entry.title.empty())
-        d->entries->push_back(entry);
+      if (!entry.href.empty() && !entry.title.empty()) {
+        d->entries->insert(d->entries->begin() + node.position, entry);
+        if (d->entries->size() > epub_limits::kTocMaxEntries)
+          d->entries->pop_back();
+      }
     }
   }
 
@@ -269,6 +274,8 @@ static bool ParseIndex(ReadIndexFn read, const std::string &xml,
     entries->clear();
     ok = read(RepairAmpersands(xml), base_path, entries);
   }
+  if (!ok)
+    entries->clear(); // the fallback reader starts from nothing
   return ok && !entries->empty();
 }
 
@@ -296,8 +303,10 @@ bool ParseNcxLightweight(const std::string &xml, const std::string &base_path,
   std::string pending_src;
   std::string pending_title;
   bool any = false;
+  int depth = 0; // open navPoints
   size_t pos = 0;
 
+  // A link and a title make an entry, whichever comes first.
   auto try_flush = [&]() {
     if (pending_src.empty() || pending_title.empty())
       return;
@@ -306,7 +315,7 @@ bool ParseNcxLightweight(const std::string &xml, const std::string &base_path,
     toc_entry_t entry;
     entry.href = ResolveRelativePath(base_path, pending_src);
     entry.title = Trim(pending_title);
-    entry.level = 0;
+    entry.level = (unsigned char)std::min(15, std::max(0, depth - 1));
     if (!entry.href.empty() && !entry.title.empty()) {
       entries->push_back(entry);
       any = true;
@@ -315,18 +324,19 @@ bool ParseNcxLightweight(const std::string &xml, const std::string &base_path,
     pending_title.clear();
   };
 
-  while (pos < lower.size() && entries->size() < epub_limits::kTocMaxEntries) {
-    size_t content_pos = lower.find("<content", pos);
-    size_t text_pos = lower.find("<text", pos);
-    if (content_pos == std::string::npos && text_pos == std::string::npos)
+  while (entries->size() < epub_limits::kTocMaxEntries &&
+         (pos = lower.find('<', pos)) != std::string::npos) {
+    const size_t tag_end = lower.find('>', pos);
+    if (tag_end == std::string::npos)
       break;
-
-    if (content_pos != std::string::npos &&
-        (text_pos == std::string::npos || content_pos < text_pos)) {
-      size_t tag_end = lower.find('>', content_pos);
-      if (tag_end == std::string::npos)
-        break;
-      std::string tag = lower.substr(content_pos, tag_end - content_pos + 1);
+    const bool opens = lower.compare(pos, 9, "<navpoint") == 0;
+    if (opens || lower.compare(pos, 10, "</navpoint") == 0) {
+      // Neither half carries over to another navPoint.
+      pending_src.clear();
+      pending_title.clear();
+      depth += opens ? 1 : -1;
+    } else if (lower.compare(pos, 8, "<content") == 0) {
+      std::string tag = lower.substr(pos, tag_end - pos + 1);
       size_t src_pos = tag.find("src=");
       if (src_pos != std::string::npos) {
         size_t q0 = tag.find('"', src_pos);
@@ -334,29 +344,24 @@ bool ParseNcxLightweight(const std::string &xml, const std::string &base_path,
           q0 = tag.find('\'', src_pos);
         if (q0 != std::string::npos) {
           size_t q1 = tag.find(tag[q0], q0 + 1);
-          if (q1 != std::string::npos)
-            pending_src = xml.substr(content_pos + q0 + 1, q1 - q0 - 1);
+          if (q1 != std::string::npos) {
+            pending_src = xml.substr(pos + q0 + 1, q1 - q0 - 1);
+            try_flush();
+          }
         }
       }
-      pos = tag_end + 1;
-    } else {
-      size_t tag_end = lower.find('>', text_pos);
-      if (tag_end == std::string::npos)
-        break;
+    } else if (lower.compare(pos, 5, "<text") == 0) {
       size_t close_pos = lower.find("</text", tag_end);
       if (close_pos == std::string::npos)
         break;
       pending_title = xml.substr(tag_end + 1, close_pos - tag_end - 1);
       try_flush();
       pos = close_pos;
-      size_t gt = lower.find('>', pos);
-      if (gt == std::string::npos)
-        break;
-      pos = gt + 1;
+      continue;
     }
+    pos = tag_end + 1;
   }
 
-  try_flush();
   return any;
 }
 

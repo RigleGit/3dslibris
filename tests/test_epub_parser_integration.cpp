@@ -659,6 +659,27 @@ void TestMissingNavFallsBackToNcxAcrossCache() {
   ExpectTrue("remove NCX fallback directory", rmdir(dir) == 0);
 }
 
+// Entries of one page are different entries unless they also read the same.
+void TestEntriesSharingAPageAreKept() {
+  const char *fixture = getenv("TEST_EPUB_SHARED_PAGE_PATH");
+  ExpectTrue("shared page fixture supplied", fixture != nullptr);
+  const std::string path(fixture);
+  const size_t slash = path.find_last_of('/');
+  Book *book = MakeEpubBook(path.substr(0, slash).c_str(), path.substr(slash + 1).c_str());
+  ExpectTrue("shared page EPUB opens", EpubOpen(book) == 0);
+  const std::vector<ChapterEntry> &chapters = book->GetChapters();
+  ExpectTrue("part, chapter and second document", chapters.size() == 3);
+  ExpectTrue("the part comes first",
+             chapters[0].title == "Part" && chapters[0].level == 0);
+  ExpectTrue("its chapter follows",
+             chapters[1].title == "One" && chapters[1].level == 1);
+  ExpectTrue("both on one page", chapters[0].page == chapters[1].page);
+  ExpectTrue("a repeated line is listed once",
+             chapters[2].title == "Two" && chapters[2].page > chapters[1].page);
+  book->Close();
+  delete book;
+}
+
 void TestDeferredTocProxyTargets() {
   const char *fixture = getenv("TEST_EPUB_PROXY_PATH");
   ExpectTrue("proxy fixture supplied", fixture != nullptr);
@@ -1414,6 +1435,7 @@ int main() {
   TestMissingNavFallsBackToNcxAcrossCache();
   TestUnclosedTagsKeepTocAndTrailingContent();
   TestDeferredTocProxyTargets();
+  TestEntriesSharingAPageAreKept();
   TestRealEpubOpenFromEnv();
   TestRedundantForcedBreaksLeaveNoBlankPage();
   TestCoverPageIsNotFollowedByBlankPage();

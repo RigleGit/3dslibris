@@ -141,7 +141,8 @@ void ResolveEpubTocFromPackageData(
     LogTocEntrySamples(reporter, "TOC package load", toc_entries, 5);
   if (!toc_entries.empty()) {
     std::vector<ChapterEntry> resolved;
-    std::map<u16, bool> used_pages;
+    // A part and its first chapter often start on the same page: both stay.
+    std::set<std::pair<u16, std::string>> listed;
     size_t empty_title_count = 0;
     for (size_t i = 0; i < toc_entries.size(); i++) {
       std::string key = NormalizePath(toc_entries[i].href);
@@ -177,13 +178,6 @@ void ResolveEpubTocFromPackageData(
         page = hit->second;
       }
 
-      // Distinct fragment targets can share a page, including after XHTML
-      // recovery. Keep their entries as in the deferred TOC resolver.
-      if (!has_fragment && used_pages[page])
-        continue;
-      if (!has_fragment)
-        used_pages[page] = true;
-
       ChapterEntry entry;
       entry.page = page;
       entry.title = Trim(toc_entries[i].title);
@@ -197,6 +191,10 @@ void ResolveEpubTocFromPackageData(
         }
         continue;
       }
+      // Two whole documents on one page under one name are one entry twice.
+      if (!has_fragment &&
+          !listed.insert(std::make_pair(page, entry.title)).second)
+        continue;
       resolved.push_back(entry);
     }
 

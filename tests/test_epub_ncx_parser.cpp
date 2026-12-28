@@ -1,4 +1,5 @@
 #include "formats/epub/epub_ncx_parser.h"
+#include "formats/epub/epub_limits.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -97,8 +98,71 @@ void TestParseNcxNestedLevels() {
   bool ok = epub_ncx_parser::ParseNcxWithExpat(xml, "", &entries);
   ExpectTrue("ncx nested: ok", ok);
   ExpectEq("ncx nested: count", entries.size(), 2);
-  ExpectStrEq("ncx nested: title[0]", entries[0].title, "Section 1.1");
-  ExpectStrEq("ncx nested: title[1]", entries[1].title, "Part I");
+  ExpectStrEq("ncx nested: title[0]", entries[0].title, "Part I");
+  ExpectStrEq("ncx nested: title[1]", entries[1].title, "Section 1.1");
+  ExpectEq("ncx nested: level[0]", entries[0].level, 0);
+  ExpectEq("ncx nested: level[1]", entries[1].level, 1);
+}
+
+static std::string Point(const char *title, const char *src,
+                         const std::string &children = "") {
+  std::string out = "<navPoint><navLabel><text>";
+  out += title;
+  out += "</text></navLabel><content src='";
+  out += src;
+  return out + "'/>" + children + "</navPoint>";
+}
+
+static void ExpectList(const char *label, const std::vector<toc_entry_t> &e,
+                       const char *expected) {
+  std::string got;
+  for (const toc_entry_t &x : e)
+    got += std::to_string((int)x.level) + " " + x.title + "=" + x.href + ";";
+  ExpectStrEq(label, got, expected);
+}
+
+// The index reads as written: every entry before the ones it contains. A
+// parent that cannot be an entry leaves its children where they were.
+void TestNcxParentsComeFirst() {
+  const std::string xml =
+      "<ncx><navMap>" +
+      Point("P1", "p1", Point("A", "a", Point("A1", "a1")) + Point("B", "b")) +
+      Point("", "untitled", Point("C", "c")) +
+      Point("NoHref", "", Point("D", "d")) + Point("P2", "p2") +
+      "</navMap></ncx>";
+  const char *expected = "0 P1=p1;1 A=a;2 A1=a1;1 B=b;1 C=c;1 D=d;0 P2=p2;";
+  std::vector<toc_entry_t> entries;
+  ExpectTrue("ncx order: ok",
+             epub_ncx_parser::ParseNcxWithExpat(xml, "", &entries));
+  ExpectList("ncx order", entries, expected);
+
+  // A file cut short is read by the fallback, which must list it the same way.
+  const std::string broken =
+      "<ncx><docTitle><text>Book</text></docTitle>" +
+      xml.substr(5, xml.size() - 5 - strlen("</navMap></ncx>"));
+  entries.clear();
+  ExpectFalse("ncx broken: expat rejects",
+              epub_ncx_parser::ParseNcxWithExpat(broken, "", &entries));
+  ExpectEq("ncx broken: nothing kept", entries.size(), 0);
+  ExpectTrue("ncx broken: fallback ok",
+             epub_ncx_parser::ParseNcxLightweight(broken, "", &entries));
+  ExpectList("ncx fallback order", entries, expected);
+}
+
+// The limit keeps the first entries of the index, parents included.
+void TestNcxLimitKeepsFirstEntries() {
+  std::string children;
+  for (size_t i = 0; i < epub_limits::kTocMaxEntries; ++i)
+    children += Point("c", "c.html");
+  std::vector<toc_entry_t> entries;
+  ExpectTrue("ncx limit: ok",
+             epub_ncx_parser::ParseNcxWithExpat(
+                 "<ncx><navMap>" + Point("Part", "p.html", children) +
+                     Point("Last", "last.html") + "</navMap></ncx>",
+                 "", &entries));
+  ExpectEq("ncx limit: count", entries.size(), epub_limits::kTocMaxEntries);
+  ExpectStrEq("ncx limit: parent kept", entries[0].title, "Part");
+  ExpectStrEq("ncx limit: tail dropped", entries.back().title, "c");
 }
 
 void TestParseNcxEmptyInput() {
@@ -324,10 +388,9 @@ void TestIndexSurvivesBadAmpersands() {
                : epub_ncx_parser::ParseNcxWithExpat(ncx, "", &e);
     ExpectTrue(is_nav ? "amp nav: ok" : "amp ncx: ok", ok);
     ExpectEq("amp: count", e.size(), 2);
-    const size_t parent = is_nav ? 0 : 1; // NCX closes the child first
-    ExpectStrEq("amp: title", e[parent].title, title);
-    ExpectStrEq("amp: href", e[parent].href, "a.xhtml?x=1&y=2");
-    ExpectEq("amp: child level", e[1 - parent].level, 1);
+    ExpectStrEq("amp: title", e[0].title, title);
+    ExpectStrEq("amp: href", e[0].href, "a.xhtml?x=1&y=2");
+    ExpectEq("amp: child level", e[1].level, 1);
   }
 }
 
@@ -339,6 +402,8 @@ int main() {
   TestParseNcxBasic();
   TestParseNcxWithBasePath();
   TestParseNcxNestedLevels();
+  TestNcxParentsComeFirst();
+  TestNcxLimitKeepsFirstEntries();
   TestParseNcxEmptyInput();
   TestParseNcxMalformed();
   TestParseNcxNullEntries();
