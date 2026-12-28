@@ -81,7 +81,8 @@ public:
   bool RequestReflowPage(int) { return true; }
   int AdvanceReflowPageCache() { return 0; }
   void CancelReflowPageRequest() {}
-  void ResetReadingPaceEstimate() {}
+  int pace_resets = 0;
+  void ResetReadingPaceEstimate() { ++pace_resets; }
   void ResetCbzFailureState() {}
   reader::BackStack &GetNavBackStack() { return back; }
   bool FindChapterAnchorPage(const std::string &, u16 *page) {
@@ -302,7 +303,20 @@ static void SettingsFromViewerLeaveLinkSelection() {
   assert(r.book.position == 6);
 }
 
+// A jump is not reading, even to the next page; a page turn is.
+static void OnlyTurnsCountForTheReadingPace() {
+  Reader r;
+  r.Press(PAGE_NEXT);
+  assert(r.book.position == 3 && r.book.pace_resets == 0);
+  assert(book_nav::Jump(&r.book, 4, false));
+  assert(r.book.pace_resets == 1);
+  // The page already shown is not a move.
+  assert(book_nav::Jump(&r.book, 4, false));
+  assert(r.book.pace_resets == 1);
+}
+
 int main() {
+  OnlyTurnsCountForTheReadingPace();
   BackFromViewerKeepsThePicture();
   SettingsFromViewerLeaveLinkSelection();
   FollowLinkAndReturn();

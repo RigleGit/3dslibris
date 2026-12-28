@@ -29,7 +29,7 @@ void DrawPage(Book *book, Text *ts) {
   page_prerender::AfterNormalDraw(book, ts);
 }
 
-bool Jump(Book *book, uint16_t page, bool can_return) {
+bool Jump(Book *book, uint16_t page, bool can_return, bool turn) {
   if (!book || book->GetPageCount() == 0)
     return false;
   if (page >= book->GetPageCount())
@@ -40,6 +40,9 @@ bool Jump(Book *book, uint16_t page, bool can_return) {
   if (book->IsCbz())
     book->ResetCbzFailureState();
   book->SetPosition(page);
+  // After SetPosition, which would time a jump to the next page as reading.
+  if (moved && !turn)
+    book->ResetReadingPaceEstimate();
   book->ClearFocusedInlineLink();
   if (moved && book->IsFixedLayout())
     book_renderer::ResetFixedLayoutViewportForNavigation(book);
@@ -65,7 +68,7 @@ bool TurnPage(Book *book, Text *ts, uint16_t *pagecurrent, uint16_t pagecount,
     return false;
   }
   *pagecurrent = (uint16_t)((int)*pagecurrent + delta);
-  if (!Jump(book, *pagecurrent, false))
+  if (!Jump(book, *pagecurrent, false, true))
     return false;
   if (draw)
     DrawArrival(book, ts);

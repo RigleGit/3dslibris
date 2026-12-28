@@ -26,6 +26,7 @@ struct Book {
   bool IsCbz() const { return false; }
   void ResetCbzFailureState() {}
   void ClearFocusedInlineLink() {}
+  void ResetReadingPaceEstimate() {}
 };
 namespace book_renderer {
 void ResetFixedLayoutViewportForNavigation(Book *book) {

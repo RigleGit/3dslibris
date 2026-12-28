@@ -77,7 +77,7 @@ void ResetFixedLayoutViewportForNavigation(Book*) {}
 }
 namespace book_nav {
 void DrawPage(Book*,Text*) {}
-bool Jump(Book*,uint16_t,bool);
+bool Jump(Book*,uint16_t,bool,bool=false);
 void DrawArrival(Book*,Text*);
 bool TurnPage(Book*,Text*,uint16_t*,uint16_t,int,bool);
 }

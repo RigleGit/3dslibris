@@ -17,6 +17,7 @@ struct Book {
   bool IsCbz() const { return false; }
   void ResetCbzFailureState() {}
   void ClearFocusedInlineLink() {}
+  void ResetReadingPaceEstimate() {}
   int GetPageCount() const { return 80; }
   int GetPosition() const { return position; }
   bool IsFixedLayout() const { return fixed; }

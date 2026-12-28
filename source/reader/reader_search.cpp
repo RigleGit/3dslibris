@@ -311,7 +311,7 @@ void ReaderController::RunSearchFrame(const FrameInput &input) {
         if (s.engine.GetStatus() == text_search::Found) {
           s.match = s.engine.GetMatch(); s.has_match = true;
           book_nav::Jump(book, (u16)s.match.start.page, false);
-          book->ResetReadingPaceEstimate(); MarkProgressDirty(book);
+          MarkProgressDirty(book);
           s.message = s.engine.Wrapped() ? "Match (wrapped)" : "Match";
         } else s.message = s.engine.GetStatus() == text_search::Failed ?
             s.engine.GetError() : "No other matches";
