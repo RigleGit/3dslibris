@@ -39,6 +39,10 @@ void RememberSavedBookState(SavedBookStateMap *states, const char *folder,
                             const SavedBookState &state);
 SavedBookState *FindSavedBookState(SavedBookStateMap *states,
                                   const char *folder, const char *filename);
+// Like Find. Without an entry for this folder, one saved without a folder
+// (v2.6.4 and older) moves to it, so only one book gets it.
+SavedBookState *TakeSavedBookState(SavedBookStateMap *states,
+                                  const char *folder, const char *filename);
 const SavedBookState *FindSavedBookState(const SavedBookStateMap &states,
                                         const char *folder,
                                         const char *filename);

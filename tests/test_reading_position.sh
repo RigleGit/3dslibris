@@ -14,7 +14,7 @@ extract settings/prefs.cpp 'static void ApplySavedOverrides(' prefs_read
 extract app/app_accessors.cpp 'void App::SetColorMode(' prefs_read
 extract settings/prefs.cpp 'static SavedBookState CaptureSavedState(' prefs_read
 printf '%s\n' 'namespace xml { namespace prefs {' >> "$TASK_TMP/prefs_read.inc"
-for signature in 'static bool MatchesBookFilename(' 'void start(' 'void end('; do
+for signature in 'void start(' 'void end('; do
   extract settings/prefs.cpp "$signature" prefs_read
 done
 printf '%s\n' '} }' >> "$TASK_TMP/prefs_read.inc"

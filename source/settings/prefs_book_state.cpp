@@ -32,6 +32,22 @@ SavedBookState *FindSavedBookState(SavedBookStateMap *states,
   return it == states->end() ? NULL : &it->second;
 }
 
+SavedBookState *TakeSavedBookState(SavedBookStateMap *states,
+                                  const char *folder, const char *filename) {
+  SavedBookState *exact = FindSavedBookState(states, folder, filename);
+  if (exact || !states)
+    return exact;
+  SavedBookStateMap::iterator old =
+      states->find(MakeSavedBookKey("", filename));
+  if (old == states->end())
+    return NULL;
+  const SavedBookState state = old->second;
+  states->erase(old);
+  SavedBookState &moved = (*states)[MakeSavedBookKey(folder, filename)];
+  moved = state;
+  return &moved;
+}
+
 const SavedBookState *FindSavedBookState(const SavedBookStateMap &states,
                                         const char *folder,
                                         const char *filename) {

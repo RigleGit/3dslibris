@@ -46,7 +46,7 @@ public:
   void BeginSavedBookBookmarks(const char *folder, const char *filename);
   void RememberSavedBookBookmark(uint16_t page);
   void EndSavedBookBookmarks();
-  void ApplySavedBookState(Book *book) const;
+  void ApplySavedBookState(Book *book);
   App *GetApp() const { return app; }
   long modtime;
   bool time24h;

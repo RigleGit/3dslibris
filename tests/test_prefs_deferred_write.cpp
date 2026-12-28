@@ -231,8 +231,9 @@ static void TestReadContracts() {
   for (size_t i=0; i<sizeof(inputs)/sizeof(inputs[0]); ++i) {
     const std::string size=std::to_string(inputs[i]);
     WriteXml("<dslibris><font size=\"" + size + "\"/><book file=\"size.epub\" fontSize=\"" + size + "\"/></dslibris>");
-    App app; app.ts.reset(new Text()); Book book; book.filename="size.epub"; app.books={&book}; Prefs prefs(&app);
+    App app; app.ts.reset(new Text()); Book book; book.filename="size.epub"; Prefs prefs(&app);
     assert(prefs.Read() == 0);
+    prefs.ApplySavedBookState(&book); app.books={&book};
     assert(app.reader_layout.font_size == expected[i] && app.ts->GetPixelSize() == expected[i]);
     assert(book.FontSize == expected[i]);
   }
@@ -247,8 +248,10 @@ static void TestReadContracts() {
   };
   for (const auto &row : cases) {
     WriteXml(std::string("<dslibris><paragraph ") + row.attrs + "/><book file=\"legacy.epub\" " + row.attrs + "/></dslibris>");
-    App app; app.ts.reset(new Text()); Book book; book.filename="legacy.epub"; app.books={&book}; Prefs prefs(&app);
-    assert(prefs.Read() == 0 && book.PublisherHorizontalMargins == row.book_sides);
+    App app; app.ts.reset(new Text()); Book book; book.filename="legacy.epub"; Prefs prefs(&app);
+    assert(prefs.Read() == 0);
+    prefs.ApplySavedBookState(&book); app.books={&book};
+    assert(book.PublisherHorizontalMargins == row.book_sides);
     assert(app.reader_layout.publisher_horizontal_margins == row.global_sides);
   }
   // Deferred restoration owns bookmarks even when the library is not loaded.
@@ -286,11 +289,12 @@ static void TestSavedBookStateBytes() {
   Book read, now, later;
   read.folder=now.folder=later.folder="f";
   read.filename="read.epub"; now.filename="now.epub"; later.filename="later.epub";
-  app.books={&read}; app.restore_result=&now;
+  app.restore_result=&now;
   Prefs prefs(&app);
   assert(prefs.Read() == 0);
   // The library applies the saved state on discovery, then restores the
   // current book on top of it.
+  prefs.ApplySavedBookState(&read);
   prefs.ApplySavedBookState(&now);
   prefs.ApplySavedBookState(&later);
   assert(prefs.ApplyPendingCurrentBookRestore());
@@ -496,11 +500,12 @@ static void TestCorruptMainRecovery() {
   WriteXml(truncated);
 
   App app; app.ts.reset(new Text()); Book book; book.folder="books"; book.filename="novel.epub";
-  app.books={&book}; Prefs prefs(&app);
+  Prefs prefs(&app);
   assert(prefs.Read() == 0);
   assert(prefs.time24h);  // partial main must not leak
   assert(app.reader_layout.font_size == 12);
   prefs.ApplySavedBookState(&book);
+  app.books={&book};
   assert(book.position == 82);
   assert(prefs.Write() == 0);
   assert(ReadFile(paths::GetPrefsBackupFile()) == good);  // .bak survives the write
@@ -607,6 +612,45 @@ static void TestLastOpenedSurvivesReentry() {
   CleanPrefsFiles();
   puts("PASS: last-opened date survives re-entering a folder");
 }
+static size_t Count(const std::string &text, const std::string &part) {
+  size_t n=0;
+  for (size_t at=text.find(part); at != std::string::npos; at=text.find(part, at + 1)) ++n;
+  return n;
+}
+// v2.6.4 and older saved no folder. The first book listed with that file name
+// takes the entry; an entry with the folder always wins.
+static void TestEntriesWithoutFolder() {
+  CleanPrefsFiles();
+  WriteXml("<dslibris><books>"
+           "<book file=\"old.epub\" page=\"12\" fontSize=\"14\"><bookmark page=\"3\"/></book>"
+           "<book file=\"kept.epub\" page=\"40\"/>"
+           "<book file=\"kept.epub\" folder=\"b\" page=\"7\"/>"
+           "<book file=\"last.epub\" page=\"9\" current=\"1\"><bookmark page=\"5\"/></book>"
+           "</books></dslibris>");
+  App app; app.ts.reset(new Text()); Prefs prefs(&app);
+  assert(prefs.Read() == 0);
+  Book first, second, exact, last;
+  first.folder=last.folder="a"; second.folder=exact.folder="b";
+  first.filename=second.filename="old.epub"; exact.filename="kept.epub"; last.filename="last.epub";
+  app.books={&first, &second, &exact, &last};
+  for (Book *book : app.books) prefs.ApplySavedBookState(book);
+  app.restore_result=&last;
+  assert(prefs.ApplyPendingCurrentBookRestore());
+  assert(first.position == 11 && first.FontSize == 14 && first.bookmarks == std::list<u16>{2});
+  assert(second.position == 0 && second.FontSize == -1 && second.bookmarks.empty());
+  assert(exact.position == 6);
+  assert(last.position == 8 && last.bookmarks == std::list<u16>{4} && app.current == &last);
+  assert(prefs.Write() == 0);
+  const std::string out=ReadCurrent();
+  assert(Count(out, "file=\"old.epub\" folder=\"\"") == 0);
+  assert(Count(out, "file=\"old.epub\" folder=\"a\" page=\"12\"") == 1);
+  assert(Count(out, "file=\"last.epub\"") == 1);
+  assert(Count(out, "fontSize=\"14\"") == 1 && Count(out, "<bookmark page=\"3\"") == 1);
+  // Not asked for, so still there for later.
+  assert(Count(out, "file=\"kept.epub\" folder=\"\" page=\"40\"") == 1);
+  CleanPrefsFiles();
+  puts("PASS: saved state without a folder moves to the first book with that name");
+}
 static std::string SavedBooks(const std::string &xml) {
   return xml.substr(xml.find("<books"));
 }
@@ -646,10 +690,10 @@ static void TestEveryPerBookFieldRoundTrips() {
 
     App again; again.ts.reset(new Text()); Prefs fresh(&again);
     Book found; Named(&found);
-    if (!current) again.books={&found}; // applied while the file is read
     assert(fresh.Read() == 0);
-    if (current) {
-      fresh.ApplySavedBookState(&found);
+    fresh.ApplySavedBookState(&found); // listed after the read
+    if (!current) again.books={&found};
+    else {
       again.restore_result=&found;
       assert(fresh.ApplyPendingCurrentBookRestore() && again.current == &found);
     }
@@ -840,9 +884,11 @@ int main() {
   App restarted; restarted.ts.reset(new Text());
   Book loaded_nested; loaded_nested.folder=nested.folder; loaded_nested.filename=nested.filename;
   Book loaded_root; loaded_root.folder=root_book.folder; loaded_root.filename=root_book.filename;
-  restarted.books={&loaded_nested}; restarted.restore_result=&loaded_root;
+  restarted.restore_result=&loaded_root;
   Prefs restored(&restarted);
   assert(restored.Read() == 0 && restarted.current == nullptr);
+  restored.ApplySavedBookState(&loaded_nested);
+  restarted.books={&loaded_nested};
   assert(!restored.time24h && restored.browser_view_mode == BROWSER_VIEW_LIST);
   assert(restored.fixed_layout_rtl && !restored.circle_pad_page_turn);
   assert(restored.last_seen_version == "4.1.0");
@@ -881,6 +927,7 @@ int main() {
   TestParagraphPreferenceContracts();
   TestCorruptMainRecovery();
   TestConfiguredPaths();
+  TestEntriesWithoutFolder();
   TestLastOpenedSurvivesReentry();
   TestEveryPerBookFieldRoundTrips();
   TestFolderChangeKeepsLastBook();

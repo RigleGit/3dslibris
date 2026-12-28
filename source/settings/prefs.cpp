@@ -29,7 +29,6 @@
 #include "reader/reader_control_scheme.h"
 #include "shared/path_constants.h"
 #include "shared/orientation_utils.h"
-#include "shared/utf8_utils.h"
 #include "settings/font_config_utils.h"
 #include "settings/prefs_style_value_utils.h"
 #include "settings/screen_idle_prefs_utils.h"
@@ -110,22 +109,6 @@ static SavedBookState CaptureSavedState(Book *book) {
 }
 
 namespace xml::prefs {
-
-static bool MatchesBookFilename(const char *book_filename,
-                                const char *prefs_filename) {
-  if (!book_filename || !prefs_filename)
-    return false;
-  if (strcasecmp(book_filename, prefs_filename) == 0)
-    return true;
-
-  const std::string book_norm =
-      utf8_utils::NormalizeFsFilenameForIo(book_filename);
-  const std::string prefs_norm =
-      utf8_utils::NormalizeFsFilenameForIo(prefs_filename);
-  if (book_norm.empty() || prefs_norm.empty())
-    return false;
-  return strcasecmp(book_norm.c_str(), prefs_norm.c_str()) == 0;
-}
 
 void start(void *data, const XML_Char *name, const XML_Char **attr) {
   // Central XML dispatcher for preference tags.
@@ -231,7 +214,6 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
   } else if (!strcmp(name, "book")) {
     strcpy(filename, "");
     strcpy(folder, "");
-    p->book = NULL;
     current = false;
     SavedBookState state;
     for (i = 0; attr[i]; i += 2) {
@@ -283,57 +265,17 @@ void start(void *data, const XML_Char *name, const XML_Char **attr) {
       p->prefs->BeginSavedBookBookmarks(folder, filename);
     }
 
-    // Find the book index for this library entry and set parsing context.
-    // Subsequent <bookmark> tags attach to p->book until </book>.
-    Book *matched = NULL;
-    if (current) {
+    // No book is listed yet: each one takes its state in ApplySavedBookState.
+    if (current)
       p->prefs->SetPendingCurrentBookRestore(folder, filename, state);
-    } else {
-      std::vector<Book *>::iterator it;
-      for (it = app->books.begin(); it < app->books.end(); it++) {
-        const char *bookname = (*it)->GetFileName();
-        if (MatchesBookFilename(bookname, filename) &&
-            (!folder[0] || !strcmp((*it)->GetFolderName(), folder))) {
-          matched = *it;
-          break;
-        }
-      }
-    }
-
-    if (matched) {
-      // bookmark tags will refer to this.
-      p->book = matched;
-      // Per-book render fixes live alongside progress/bookmarks in prefs.
-      ApplySavedOverrides(matched, state);
-      if (state.last_opened > 0)
-        matched->SetLastOpenedTime(state.last_opened);
-#if RECENT_BOOKS_TRACE
-      DBG_LOGF(app, "recently-opened: read lastOpened=%lu matched=%s file=\"%s\"",
-               (unsigned long)state.last_opened,
-               matched ? "yes" : "no",
-               filename);
-#endif
-
-      if (current) {
-        // Set this book as current.
-        app->SetCurrentBook(matched);
-        app->SetSelectedBook(matched);
-      }
-      if (state.position)
-        // Set current page in this book.
-        matched->SetPosition(state.position - 1);
-    }
   } else if (!strcmp(name, "bookmark")) {
     for (i = 0; attr[i]; i += 2) {
       if (!strcmp(attr[i], "page"))
         position = atoi(attr[i + 1]);
     }
 
-    if (p->book) {
-      p->book->GetBookmarks().push_back(position - 1);
-    } else if (p->prefs) {
+    if (p->prefs)
       p->prefs->AddPendingCurrentBookBookmark(position - 1);
-    }
     if (p->prefs && position > 0)
       p->prefs->RememberSavedBookBookmark(position - 1);
   } else if (!strcmp(name, "margin")) {
@@ -398,7 +340,6 @@ void end(void *data, const char *name) {
   if (!strcmp(name, "book")) {
     if (p->prefs)
       p->prefs->EndSavedBookBookmarks();
-    p->book = NULL;
     if (p->prefs)
       p->prefs->EndPendingCurrentBookRestoreEntry();
   }
@@ -616,11 +557,11 @@ void Prefs::RememberSavedBookBookmark(uint16_t page) {
 
 void Prefs::EndSavedBookBookmarks() { saved_bookmarks_key.clear(); }
 
-void Prefs::ApplySavedBookState(Book *book) const {
+void Prefs::ApplySavedBookState(Book *book) {
   if (!book)
     return;
-  const SavedBookState *state = FindSavedBookState(
-      saved_state_by_book_key, book->GetFolderName(), book->GetFileName());
+  const SavedBookState *state = TakeSavedBookState(
+      &saved_state_by_book_key, book->GetFolderName(), book->GetFileName());
   if (!state)
     return;
   ApplySavedOverrides(book, *state);

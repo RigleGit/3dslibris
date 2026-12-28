@@ -9,7 +9,7 @@ python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp"
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/app/app_accessors.cpp" 'void App::SetColorMode(' >> "$TASK_TMP/prefs_read_callbacks.inc"
 python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp" 'static SavedBookState CaptureSavedState(' >> "$TASK_TMP/prefs_read_callbacks.inc"
 printf '%s\n' 'namespace xml { namespace prefs {' >> "$TASK_TMP/prefs_read_callbacks.inc"
-for signature in 'static bool MatchesBookFilename(' 'void start(' 'void end('; do
+for signature in 'void start(' 'void end('; do
   python3 "$ROOT/tests/extract_test_function.py" "$ROOT/source/settings/prefs.cpp" "$signature" >> "$TASK_TMP/prefs_read_callbacks.inc"
 done
 printf '%s\n' '} }' >> "$TASK_TMP/prefs_read_callbacks.inc"
