@@ -349,6 +349,24 @@ with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as gene
         generated.writestr(name, contents)
 PYSHARED
 
+# NAV lines out of spine order, two of them with the same link.
+export TEST_EPUB_SAME_LINK_PATH="$TEST_OUTDIR/same-link.epub"
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_SAME_LINK_PATH" <<'PYSAME'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as original:
+    files = {name: original.read(name) for name in original.namelist()}
+links = [('chapter2.xhtml', 'Two'), ('chapter1.xhtml#a', 'Part'), ('chapter1.xhtml#a', 'Start')]
+files['OEBPS/nav.xhtml'] = ('<html xmlns="http://www.w3.org/1999/xhtml" '
+    'xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>' +
+    ''.join('<li><a href="%s">%s</a></li>' % link for link in links) +
+    '</ol></nav></body></html>').encode()
+with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
+    for name, contents in files.items():
+        generated.writestr(name, contents)
+PYSAME
+
 # English paragraph for hyphenation-cache-key checks, plus a cwd where the
 # project's en-us dictionary resolves through the SD-relative hyph path.
 export TEST_EPUB_HYPHEN_PATH="$TEST_OUTDIR/hyphen-key.epub"

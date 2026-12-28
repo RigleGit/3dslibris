@@ -80,37 +80,16 @@ static void ReorderNavEntriesBySpine(const epub_data_t &parsedata,
   if (doc_order.empty())
     return;
 
-  // Strip fragment/query from each entry's href to match document path.
-  std::vector<std::pair<size_t, std::string>> order_keys;
-  order_keys.reserve(nav_entries->size());
-  for (const auto &entry : *nav_entries) {
-    std::string key = NormalizePath(StripFragmentAndQuery(entry.href));
-    auto it = doc_order.find(key);
-    size_t order = (it != doc_order.end()) ? it->second : SIZE_MAX;
-    order_keys.push_back(std::make_pair(order, entry.href));
-  }
-
-  // Stable-sort by spine order; entries whose doc is not in spine keep original
-  // relative order (they get SIZE_MAX and stable_sort preserves that).
-  std::stable_sort(order_keys.begin(), order_keys.end(),
-                   [](const std::pair<size_t, std::string> &a,
-                      const std::pair<size_t, std::string> &b) {
-                     return a.first < b.first;
+  // Entries whose document is not in the spine go last, in their own order.
+  auto order_of = [&doc_order](const toc_entry_t &entry) {
+    const auto it =
+        doc_order.find(NormalizePath(StripFragmentAndQuery(entry.href)));
+    return it != doc_order.end() ? it->second : SIZE_MAX;
+  };
+  std::stable_sort(nav_entries->begin(), nav_entries->end(),
+                   [&order_of](const toc_entry_t &a, const toc_entry_t &b) {
+                     return order_of(a) < order_of(b);
                    });
-
-  // Reconstruct entries in sorted order.
-  std::vector<toc_entry_t> sorted;
-  sorted.reserve(nav_entries->size());
-  for (const auto &ok : order_keys) {
-    for (const auto &entry : *nav_entries) {
-      if (entry.href == ok.second) {
-        sorted.push_back(entry);
-        break;
-      }
-    }
-  }
-  if (!sorted.empty())
-    *nav_entries = std::move(sorted);
 }
 
 } // namespace

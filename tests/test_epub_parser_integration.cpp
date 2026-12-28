@@ -680,6 +680,23 @@ void TestEntriesSharingAPageAreKept() {
   delete book;
 }
 
+// Sorting NAV lines by spine order moves them; it never copies one over another.
+void TestNavLinesWithOneLinkStayApart() {
+  const char *fixture = getenv("TEST_EPUB_SAME_LINK_PATH");
+  ExpectTrue("same link fixture supplied", fixture != nullptr);
+  const std::string path(fixture);
+  const size_t slash = path.find_last_of('/');
+  Book *book = MakeEpubBook(path.substr(0, slash).c_str(), path.substr(slash + 1).c_str());
+  ExpectTrue("same link EPUB opens", EpubOpen(book) == 0);
+  std::string listed;
+  for (const ChapterEntry &chapter : book->GetChapters())
+    listed += chapter.title + ";";
+  if (listed != "Part;Start;Two;")
+    Fail("same link: both lines, in spine order", listed.c_str());
+  book->Close();
+  delete book;
+}
+
 void TestDeferredTocProxyTargets() {
   const char *fixture = getenv("TEST_EPUB_PROXY_PATH");
   ExpectTrue("proxy fixture supplied", fixture != nullptr);
@@ -1436,6 +1453,7 @@ int main() {
   TestUnclosedTagsKeepTocAndTrailingContent();
   TestDeferredTocProxyTargets();
   TestEntriesSharingAPageAreKept();
+  TestNavLinesWithOneLinkStayApart();
   TestRealEpubOpenFromEnv();
   TestRedundantForcedBreaksLeaveNoBlankPage();
   TestCoverPageIsNotFollowedByBlankPage();
