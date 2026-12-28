@@ -177,17 +177,11 @@ void App::ShowChaptersView()
   ApplyRenderOrientation(portrait_orientation);
   DBG_LOG(this, "INDEX show begin");
   Book *book = reader_state_.bookcurrent;
-  format_t format = FORMAT_UNDEF;
-  bool toc_quality_known = false;
   if (book)
   {
-    format = book->format;
-    toc_quality_known = book->GetTocQuality() != TOC_QUALITY_UNKNOWN;
-    DBG_LOGF(this,
-             "INDEX request mode=%d book=%p fmt=%d chapters=%u tocq=%d tried=%d",
-             (int)nav_.mode, (void *)book, (int)format,
-             (unsigned)book->GetChapters().size(), (int)book->GetTocQuality(),
-             book->tocResolveTried ? 1 : 0);
+    DBG_LOGF(this, "INDEX request mode=%d book=%p fmt=%d chapters=%u tocq=%d",
+             (int)nav_.mode, (void *)book, (int)book->format,
+             (unsigned)book->GetChapters().size(), (int)book->GetTocQuality());
   }
   else
   {
@@ -195,17 +189,9 @@ void App::ShowChaptersView()
   }
   app_flow_utils::ChaptersViewDecision decision =
       app_flow_utils::DecideChaptersView(
-          book != nullptr, format, toc_quality_known,
-          book ? book->tocResolveTried : false,
-          book ? book->GetChapters().size() : 0);
-  DBG_LOGF(this, "INDEX decision open=%d queue=%d reason=%d",
-           decision.open_chapters ? 1 : 0, decision.queue_toc_resolve ? 1 : 0,
-           (int)decision.reason);
-  // Opening index must stay responsive. If chapters already exist, skip
-  // deferred TOC resolve here and use the available chapter list.
-  if (decision.queue_toc_resolve && book &&
-      book->GetChapters().empty())
-    QueueTocResolve(book);
+          book != nullptr, book ? book->GetChapters().size() : 0);
+  DBG_LOGF(this, "INDEX decision open=%d reason=%d",
+           decision.open_chapters ? 1 : 0, (int)decision.reason);
   if (!decision.open_chapters)
   {
     if (decision.reason == app_flow_utils::ChaptersViewReason::NoCurrentBook)

@@ -360,7 +360,6 @@ python3 "$TEST_ROOT/tests/extract_test_function.py" "$TEST_ROOT/source/library/a
   "$TEST_ROOT/source/formats/epub/epub_package_toc_utils.cpp" \
   "$TEST_ROOT/source/formats/epub/epub_toc_diag_utils.cpp" \
   "$TEST_ROOT/source/formats/epub/epub_toc_package_loader_utils.cpp" \
-  "$TEST_ROOT/source/formats/epub/epub_toc_title_match_utils.cpp" \
   "$TEST_ROOT/source/formats/epub/epub_page_cache.cpp" \
   "$TEST_ROOT/source/formats/common/reflow_block_cache.cpp" \
   "$TEST_ROOT/source/formats/common/reflow_preparation.cpp" \

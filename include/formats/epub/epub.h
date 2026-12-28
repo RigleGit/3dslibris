@@ -61,4 +61,3 @@ typedef struct {
 } epub_data_t;
 
 int epub_extract_cover(Book *book, const std::string &epubpath);
-int epub_resolve_toc(Book *book, std::string filepath);

@@ -59,7 +59,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "formats/epub/epub_package_toc_utils.h"
 #include "formats/epub/epub_toc_diag_utils.h"
 #include "formats/epub/epub_toc_package_loader_utils.h"
-#include "formats/epub/epub_toc_title_match_utils.h"
 #include "formats/epub/epub_zip_utils.h"
 #include "shared/path_utils.h"
 #include "book/page.h"
@@ -103,22 +102,12 @@ static bool ShouldAbortEpubOpen(Book *book) {
 using epub_toc_diag_utils::ClipForDiag;
 using epub_toc_diag_utils::LogResolvedChapterSamples;
 using epub_toc_diag_utils::LogTocEntrySamples;
-using epub_toc_diag_utils::LogTocResolveDecision;
-using epub_toc_diag_utils::NormalizeAsciiSearchText;
-using epub_toc_diag_utils::NormalizeTocTitle;
 using epub_package_toc_utils::BuildDocPath;
-using epub_package_toc_utils::ExtractHrefFragment;
 using epub_package_toc_utils::FindManifestItemPath;
 using epub_package_toc_utils::LocateZipEntrySafe;
-using epub_package_toc_utils::LookupTocProxyHref;
-using epub_package_toc_utils::NormalizeFragmentId;
 using epub_package_toc_utils::ReadZipEntryText;
 using epub_toc_package_loader_utils::BuildPageStartMapFromPackage;
 using epub_toc_package_loader_utils::LoadTocEntriesFromPackage;
-using epub_toc_title_match_utils::FindChapterPageFromParsedHeadings;
-using epub_toc_title_match_utils::FindTocTitlePageGlobal;
-using epub_toc_title_match_utils::FindTocTitlePageInDocRange;
-using epub_toc_title_match_utils::PathLooksLikeTocDocForFallback;
 
 static std::string BuildChapterLabel(const std::string &path, int chapter_num) {
   std::string base = path;

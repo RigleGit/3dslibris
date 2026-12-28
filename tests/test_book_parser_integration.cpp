@@ -29,7 +29,6 @@
 #include "formats/mobi/mobi_parser.h"
 #include "formats/common/page_cache_utils.h"
 #include "formats/epub/epub_page_cache.h"
-#include "formats/epub/epub_toc_title_match_utils.h"
 #include <unistd.h>
 #include "minizip/unzip.h"
 #include "shared/app_flow_utils.h"
@@ -5803,36 +5802,6 @@ void TestMobiInlineLinks() {
   printf("PASS: MOBI7 and AZW3 inline links, both tiers, cold and warm\n");
 }
 
-// Link numbers, image widths and alignment marks inside a heading are not
-// letters: they must not hide it from the table-of-contents title search.
-void TestTocTitleSearchSkipsLayoutTokens() {
-  Text text;
-  BookContext ctx;
-  ctx.text = &text;
-  Book book(ctx);
-  const auto add = [&book](std::vector<u32> tokens) {
-    book.AppendPage()->SetBuffer(tokens.data(), (int)tokens.size());
-  };
-  const auto words = [](std::vector<u32> *out, const char *text) {
-    for (; *text; ++text) out->push_back((u8)*text);
-  };
-  std::vector<u32> filler, heading;
-  words(&filler, "Nothing to see here\n");
-  words(&heading, "The Lo");
-  heading.insert(heading.end(), {TEXT_IMAGE_PLAN, 'q', 'q', 'q'});
-  heading.insert(heading.end(), {TEXT_LINK_START, 'x'});
-  words(&heading, "ng Ret");
-  heading.push_back(TEXT_LINK_END);
-  heading.push_back(TEXT_PARAGRAPH_CENTER);
-  words(&heading, "urn\n");
-  add(filler); add(filler); add(heading); add(filler);
-  u16 page = 0;
-  test::ExpectTrue("heading with a link is found",
-             epub_toc_title_match_utils::FindTocTitlePageInDocRange(
-                 &book, 0, std::vector<u16>(1, 0), "The Long Return", &page));
-  test::ExpectEq("heading with a link is on its page", (int)page, 2);
-}
-
 // Opening a book, also from its page cache, shows what the library shows.
 struct BibliographicCase {
   const char *file;
@@ -6144,7 +6113,6 @@ int main(int argc, char **argv) {
   TestMobiInlineLinks();
   TestEpubInterruptedSpineAndRecovery();
   TestEpubXmlRecoveryAndZipFailure();
-  TestTocTitleSearchSkipsLayoutTokens();
   TestEpubDispatchUsesPreparation();
   TestWarmEpubTocRepair();
   TestDecodeCp1252();

@@ -123,7 +123,6 @@ EOF
   "$TEST_ROOT/source/formats/epub/epub_package_toc_utils.cpp" \
   "$TEST_ROOT/source/formats/epub/epub_toc_diag_utils.cpp" \
   "$TEST_ROOT/source/formats/epub/epub_toc_package_loader_utils.cpp" \
-  "$TEST_ROOT/source/formats/epub/epub_toc_title_match_utils.cpp" \
   "$TEST_ROOT/source/formats/epub/epub_page_cache.cpp" \
   "$TEST_ROOT/source/formats/common/reflow_block_cache.cpp" \
   "$TEST_ROOT/source/formats/common/page_cache_codec.cpp" \
@@ -169,9 +168,8 @@ EOF
   -o "$TEST_OUTDIR/test_epub_parser_integration"
 
 export TEST_EPUB_NAV_PATH="$TEST_OUTDIR/nav-spine-anchors.epub"
-export TEST_EPUB_PROXY_PATH="$TEST_OUTDIR/toc-proxy-targets.epub"
 export TEST_EPUB_NCX_FALLBACK_PATH="$TEST_OUTDIR/ncx-fallback.epub"
-python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_NAV_PATH" "$TEST_EPUB_PROXY_PATH" "$TEST_EPUB_NCX_FALLBACK_PATH" <<'PYFIXTURE'
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_NAV_PATH" "$TEST_EPUB_NCX_FALLBACK_PATH" <<'PYFIXTURE'
 import sys
 import zipfile
 
@@ -207,37 +205,11 @@ fallback['OEBPS/toc.ncx'] = b'''<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/
 </navMap></ncx>'''
 import xml.parsers.expat
 xml.parsers.expat.ParserCreate().Parse(fallback['OEBPS/toc.ncx'], True)
-with zipfile.ZipFile(sys.argv[4], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
+with zipfile.ZipFile(sys.argv[3], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
     for name, contents in fallback.items():
         generated.writestr(name, contents)
-with zipfile.ZipFile(sys.argv[4]) as generated:
-    assert generated.testzip() is None and 'OEBPS/nav.xhtml' not in generated.namelist()
-# Reuse the same real content but route NAV through an index document.
-proxy_opf = files['OEBPS/content.opf'].decode().replace('</manifest>',
-    '<item id="proxy" href="index.xhtml" media-type="application/xhtml+xml"/></manifest>')
-assert '<spine toc="ncx">' in proxy_opf
-proxy_opf = proxy_opf.replace('<spine toc="ncx">', '<spine toc="ncx"><itemref idref="proxy"/>')
-files['OEBPS/content.opf'] = proxy_opf.encode()
-links = [('proxy-anchor', 'chapter1.xhtml#later', 'Proxy anchor label'),
-         ('proxy-document', 'chapter2.xhtml', 'Proxy document label'),
-         ('proxy-fragment', 'chapter1.xhtml#zz-absent-fragment', 'Proxy fragment label'),
-         ('proxy-unmatched', 'missing.xhtml#never-seen', 'Proxy unmatched label')]
-files['OEBPS/nav.xhtml'] = ('<html xmlns="http://www.w3.org/1999/xhtml" '
-    'xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>' +
-    ''.join('<li><a href="index.xhtml#%s">%s</a></li>' % (key, label)
-            for key, target, label in links) + '</ol></nav></body></html>').encode()
-files['OEBPS/index.xhtml'] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>' +
-    ''.join('<p><a id="%s" href="%s">%s</a></p>' % (key, target, label)
-            for key, target, label in links) + '</body></html>').encode()
-import xml.parsers.expat
-for name, content in files.items():
-    if name.endswith(('.xhtml', '.opf')):
-        xml.parsers.expat.ParserCreate().Parse(content, True)
-with zipfile.ZipFile(sys.argv[3], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
-    for name, contents in files.items():
-        generated.writestr(name, contents)
 with zipfile.ZipFile(sys.argv[3]) as generated:
-    assert generated.testzip() is None
+    assert generated.testzip() is None and 'OEBPS/nav.xhtml' not in generated.namelist()
 PYFIXTURE
 
 export TEST_EPUB_EMPTY_LAST_PATH="$TEST_OUTDIR/empty-last-document.epub"

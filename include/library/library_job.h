@@ -5,8 +5,7 @@ class Book;
 enum app_job_type_t
 {
   APP_JOB_INDEX_METADATA,
-  APP_JOB_EXTRACT_COVER,
-  APP_JOB_RESOLVE_TOC
+  APP_JOB_EXTRACT_COVER
 };
 
 struct app_job_t

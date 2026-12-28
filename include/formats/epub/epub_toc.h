@@ -14,4 +14,3 @@ void ResolveEpubTocFromPackageData(
     const std::map<std::string, u16> &page_start_by_href,
     IStatusReporter *reporter,
     epub_relayout_memo::TocMemo *toc_memo = NULL);
-// epub_resolve_toc is already declared in epub.h

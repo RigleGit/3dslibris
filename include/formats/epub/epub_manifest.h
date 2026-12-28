@@ -18,8 +18,6 @@ void epub_rootfile_char(void *data, const XML_Char *txt, int len);
 int epub_parse_currentfile(unzFile uf, epub_data_t *epd, const EpubDeps &deps,
                            unzFile css_scan_uf = NULL,
                            epub_zip_utils::ZipEntryIndex *zip_index = NULL);
-int LoadEpubPackageData(unzFile uf, Book *book, epub_data_t *parsedata,
-                        std::string *opf_folder, const EpubDeps &deps);
 int LoadEpubPackageForParse(unzFile uf, Book *book, epub_data_t *parsedata,
                             std::string *folder, const EpubDeps &deps
 #ifdef DSLIBRIS_DEBUG

@@ -297,13 +297,6 @@ void LibraryController::TickBrowserWarmup() {
   }
 }
 
-void LibraryController::QueueTocResolve(Book *book) {
-  if (!book || book->IsBrowserFolder() || book->format != FORMAT_EPUB ||
-      book->tocResolveTried)
-    return;
-  EnqueueJob(APP_JOB_RESOLVE_TOC, book);
-}
-
 void LibraryController::ProcessJobs(u32 budget_ms) {
   if (debug_runtime::BrowserWarmupDisabled())
     return;
@@ -319,8 +312,6 @@ void LibraryController::ProcessJobs(u32 budget_ms) {
       return "index";
     case APP_JOB_EXTRACT_COVER:
       return "cover";
-    case APP_JOB_RESOLVE_TOC:
-      return "toc";
     default:
       return "unknown";
     }
@@ -504,21 +495,6 @@ void LibraryController::ProcessJobs(u32 budget_ms) {
                  rc, book->GetFileName() ? book->GetFileName() : "(null)",
                  book->coverPixels ? 1u : 0u, (unsigned)book->coverAttempts);
 #endif
-        }
-      }
-    } else if (job.type == APP_JOB_RESOLVE_TOC) {
-      if (book->format == FORMAT_EPUB && !book->tocResolveTried) {
-        std::string path = BuildBookPath(book);
-        if (path.empty())
-          continue;
-        HomeButtonGuard home_guard;
-        rc = epub_parser::ResolveToc(book, path);
-        book->tocResolveTried = true;
-        book->tocResolved = (rc == 0);
-        if (rc == 0 && app_.GetMode() == AppMode::Chapters &&
-            book == app_.GetCurrentBook() && app_.chaptermenu) {
-          app_.chaptermenu->Init();
-          app_.chaptermenu->SetDirty(true);
         }
       }
     }

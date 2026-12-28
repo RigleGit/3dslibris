@@ -134,7 +134,7 @@ void LibraryController::ResetBrowserMarquee() {
 }
 
 // NOTE: job-queue and warmup methods (HasQueuedJob, PrioritizeSelectedBookJobs,
-// EnqueueJob, QueueBookWarmup, TickBrowserWarmup, QueueTocResolve, ProcessJobs,
+// EnqueueJob, QueueBookWarmup, TickBrowserWarmup, ProcessJobs,
 // PauseBrowserJobs) moved to app_browser_jobs.cpp.
 
 void LibraryController::browser_handleevent(const FrameInput &input) {

@@ -105,8 +105,6 @@ Book::Book(const BookContext &c) : ctx(c) {
   coverRetryAfterMs = 0;
   metadataIndexTried = false;
   metadataIndexed = false;
-  tocResolveTried = false;
-  tocResolved = false;
 
   // Cache state / rendering heuristics
   mobi_line_wrap_fix = false;
@@ -989,8 +987,6 @@ void Book::PrepareForOpen() {
   ResetReadingPaceEstimate();
   ClearOpenAbortRequest();
   open_cancel_poll::Reset();
-  tocResolveTried = false;
-  tocResolved = false;
   ClearTocConfidence();
   ClearChapterAnchors();
 }

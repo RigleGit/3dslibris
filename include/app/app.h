@@ -417,7 +417,6 @@ private:
   bool HasQueuedJob(app_job_type_t type, Book *book) const;
   void EnqueueJob(app_job_type_t type, Book *book);
   void QueueBookWarmup(Book *book);
-  void QueueTocResolve(Book *book);
 
   // app_prefs.cpp
   void PrefsHandlePress();

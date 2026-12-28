@@ -147,22 +147,12 @@ BookmarkJumpResult FindBookmarkJumpTarget(
 }
 
 ChaptersViewDecision DecideChaptersView(bool has_current_book,
-                                        format_t format,
-                                        bool toc_quality_known,
-                                        bool toc_resolve_tried,
                                         size_t chapter_count) {
-  if (!has_current_book) {
-    return {false, false, ChaptersViewReason::NoCurrentBook};
-  }
-  if (chapter_count > 0) {
-    const bool queue_toc_resolve =
-        format == FORMAT_EPUB && !toc_quality_known &&
-        !toc_resolve_tried;
-    return {true, queue_toc_resolve, ChaptersViewReason::OpenChapters};
-  }
-  return {false, format == FORMAT_EPUB && !toc_quality_known &&
-                      !toc_resolve_tried,
-          ChaptersViewReason::NoChapters};
+  if (!has_current_book)
+    return {false, ChaptersViewReason::NoCurrentBook};
+  if (chapter_count > 0)
+    return {true, ChaptersViewReason::OpenChapters};
+  return {false, ChaptersViewReason::NoChapters};
 }
 
 StatusSnapshot ComputeStatusSnapshot(const StatusSnapshotInput &input) {

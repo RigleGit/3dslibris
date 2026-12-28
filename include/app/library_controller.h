@@ -54,7 +54,6 @@ public:
   void browser_tick_marquee();
   void ResetBrowserMarquee();
   void QueueBookWarmup(Book *book);
-  void QueueTocResolve(Book *book);
   void ProcessJobs(u32 budget_ms);
   size_t PauseBrowserJobs();
   bool IsInsideFolder() const;

@@ -492,8 +492,6 @@ Book::Book(const BookContext &ctx) : ctx(ctx) {
   coverAttempts = 0;
   metadataIndexTried = false;
   metadataIndexed = false;
-  tocResolveTried = false;
-  tocResolved = false;
   mobi_line_wrap_fix = false;
   parsed_with_mobi_line_wrap_fix = false;
   ClearTocConfidence();

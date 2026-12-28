@@ -661,54 +661,6 @@ int epub_parse_currentfile(unzFile uf, epub_data_t *epd, const EpubDeps &deps,
   return (rc);
 }
 
-int LoadEpubPackageData(unzFile uf, Book *book, epub_data_t *parsedata,
-                        std::string *opf_folder, const EpubDeps &deps) {
-  if (!uf || !parsedata || !opf_folder)
-    return 1;
-
-  int rc = unzLocateFile(uf, "META-INF/container.xml", 2); // case-insensitive
-  if (rc != UNZ_OK)
-    return rc;
-
-  rc = unzOpenCurrentFile(uf);
-  if (rc != UNZ_OK)
-    return rc;
-
-  epub_data_init(parsedata);
-  parsedata->book = book;
-  parsedata->type = PARSE_CONTAINER;
-  rc = epub_parse_currentfile(uf, parsedata, deps);
-  int close_rc = unzCloseCurrentFile(uf);
-  if (rc == 0 && close_rc != UNZ_OK)
-    rc = close_rc;
-  if (rc != 0)
-    return rc;
-  if (parsedata->rootfile.empty())
-    return 1;
-
-  *opf_folder = "";
-  size_t pos =
-      parsedata->rootfile.find_last_of("/", parsedata->rootfile.length());
-  if (pos < parsedata->rootfile.length())
-    *opf_folder = parsedata->rootfile.substr(0, pos);
-
-  rc = unzLocateFile(uf, parsedata->rootfile.c_str(), 0);
-  if (rc != UNZ_OK)
-    return rc;
-  rc = unzOpenCurrentFile(uf);
-  if (rc != UNZ_OK)
-    return rc;
-
-  epub_data_init(parsedata);
-  parsedata->book = book;
-  parsedata->type = PARSE_ROOTFILE;
-  rc = epub_parse_currentfile(uf, parsedata, deps);
-  close_rc = unzCloseCurrentFile(uf);
-  if (rc == 0 && close_rc != UNZ_OK)
-    rc = close_rc;
-  return rc;
-}
-
 int LoadEpubPackageForParse(
     unzFile uf, Book *book, epub_data_t *parsedata, std::string *folder,
     const EpubDeps &deps

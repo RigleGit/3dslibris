@@ -43,10 +43,11 @@ void TestPrunesWarmupJobsForOtherBooks() {
   jobs.push_back(app_job_t{APP_JOB_INDEX_METADATA, a});
   jobs.push_back(app_job_t{APP_JOB_EXTRACT_COVER, a});
   jobs.push_back(app_job_t{APP_JOB_INDEX_METADATA, b});
-  jobs.push_back(app_job_t{APP_JOB_RESOLVE_TOC, b});
+  jobs.push_back(app_job_t{APP_JOB_EXTRACT_COVER, b});
 
+  // Covers stand for a job type that is not warmup.
   const size_t removed = browser_job_queue_utils::PruneWarmupJobsForOtherBooks(
-      &jobs, a, APP_JOB_INDEX_METADATA, APP_JOB_EXTRACT_COVER);
+      &jobs, a, APP_JOB_INDEX_METADATA, APP_JOB_INDEX_METADATA);
   ExpectEq("removed other warmup jobs", removed, (size_t)1);
   ExpectEq("remaining jobs", jobs.size(), (size_t)3);
   ExpectTrue("keeps selected warmup",
@@ -54,7 +55,7 @@ void TestPrunesWarmupJobsForOtherBooks() {
   ExpectTrue("keeps selected cover",
              jobs[1].book == a && jobs[1].type == APP_JOB_EXTRACT_COVER);
   ExpectTrue("keeps non-warmup for others",
-             jobs[2].book == b && jobs[2].type == APP_JOB_RESOLVE_TOC);
+             jobs[2].book == b && jobs[2].type == APP_JOB_EXTRACT_COVER);
 }
 
 void TestNullSelectedPrunesAllWarmupJobs() {
@@ -62,14 +63,14 @@ void TestNullSelectedPrunesAllWarmupJobs() {
   Book *a = reinterpret_cast<Book *>(&a_storage);
   std::deque<app_job_t> jobs;
   jobs.push_back(app_job_t{APP_JOB_INDEX_METADATA, a});
+  jobs.push_back(app_job_t{APP_JOB_INDEX_METADATA, a});
   jobs.push_back(app_job_t{APP_JOB_EXTRACT_COVER, a});
-  jobs.push_back(app_job_t{APP_JOB_RESOLVE_TOC, a});
 
   const size_t removed = browser_job_queue_utils::PruneWarmupJobsForOtherBooks(
-      &jobs, NULL, APP_JOB_INDEX_METADATA, APP_JOB_EXTRACT_COVER);
+      &jobs, NULL, APP_JOB_INDEX_METADATA, APP_JOB_INDEX_METADATA);
   ExpectEq("removed all warmup jobs", removed, (size_t)2);
   ExpectEq("remaining non-warmup jobs", jobs.size(), (size_t)1);
-  ExpectTrue("keeps non-warmup", jobs[0].type == APP_JOB_RESOLVE_TOC);
+  ExpectTrue("keeps non-warmup", jobs[0].type == APP_JOB_EXTRACT_COVER);
 }
 
 void TestHeavyBrowserJobClassification() {
@@ -82,8 +83,9 @@ void TestHeavyBrowserJobClassification() {
                  APP_JOB_EXTRACT_COVER, APP_JOB_INDEX_METADATA,
                  APP_JOB_EXTRACT_COVER));
   if (browser_job_queue_utils::IsHeavyBrowserJobType(
-          APP_JOB_RESOLVE_TOC, APP_JOB_INDEX_METADATA, APP_JOB_EXTRACT_COVER))
-    Fail("toc should not be treated as heavy browser job");
+          APP_JOB_EXTRACT_COVER, APP_JOB_INDEX_METADATA,
+          APP_JOB_INDEX_METADATA))
+    Fail("a type that was not named is not heavy");
 }
 
 void TestTakeFirstAllowedJobPreservesOrderOfOthers() {
@@ -92,7 +94,7 @@ void TestTakeFirstAllowedJobPreservesOrderOfOthers() {
   std::deque<app_job_t> jobs;
   jobs.push_back(app_job_t{APP_JOB_INDEX_METADATA, a});
   jobs.push_back(app_job_t{APP_JOB_EXTRACT_COVER, a});
-  jobs.push_back(app_job_t{APP_JOB_RESOLVE_TOC, a});
+  jobs.push_back(app_job_t{APP_JOB_INDEX_METADATA, a});
 
   app_job_t out = {};
   const bool found = browser_job_queue_utils::TakeFirstAllowedJob(
@@ -104,7 +106,7 @@ void TestTakeFirstAllowedJobPreservesOrderOfOthers() {
   ExpectTrue("preserves first remaining order",
              jobs[0].type == APP_JOB_INDEX_METADATA);
   ExpectTrue("preserves second remaining order",
-             jobs[1].type == APP_JOB_RESOLVE_TOC);
+             jobs[1].type == APP_JOB_INDEX_METADATA);
 }
 
 } // namespace

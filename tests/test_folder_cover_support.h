@@ -115,7 +115,7 @@ public:
   void UnloadNonVisibleBrowserCoverCaches(); void LoadVisibleBrowserCoverCaches();
   void PrioritizeSelectedBookJobs(Book *); bool HasQueuedJob(app_job_type_t,Book *) const;
   void EnqueueJob(app_job_type_t,Book *); void QueueBookWarmup(Book *); void TickBrowserWarmup();
-  void QueueTocResolve(Book *); void ProcessJobs(u32); size_t PauseBrowserJobs();
+  void ProcessJobs(u32); size_t PauseBrowserJobs();
   void ResetBrowserMarquee() {}
 };
 struct HomeButtonGuard {};

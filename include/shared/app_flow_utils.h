@@ -43,7 +43,6 @@ enum class ChaptersViewReason {
 
 struct ChaptersViewDecision {
   bool open_chapters;
-  bool queue_toc_resolve;
   ChaptersViewReason reason;
 };
 
@@ -80,9 +79,6 @@ BookmarkJumpResult FindBookmarkJumpTarget(
     const std::list<unsigned short> &bookmarks, unsigned short current_page,
     BookmarkJumpDirection direction);
 ChaptersViewDecision DecideChaptersView(bool has_current_book,
-                                        format_t format,
-                                        bool toc_quality_known,
-                                        bool toc_resolve_tried,
                                         size_t chapter_count);
 StatusSnapshot ComputeStatusSnapshot(const StatusSnapshotInput &input);
 

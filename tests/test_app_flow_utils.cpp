@@ -240,55 +240,20 @@ void TestDecideChaptersView() {
   using app_flow_utils::ChaptersViewReason;
 
   app_flow_utils::ChaptersViewDecision no_book =
-      app_flow_utils::DecideChaptersView(false, FORMAT_UNDEF,
-                                         false, false, 0);
+      app_flow_utils::DecideChaptersView(false, 0);
   ExpectFalse("no book does not open chapters", no_book.open_chapters);
-  ExpectFalse("no book does not queue toc", no_book.queue_toc_resolve);
   ExpectEq("no book reason", no_book.reason,
            ChaptersViewReason::NoCurrentBook);
 
-  app_flow_utils::ChaptersViewDecision epub_needs_toc =
-      app_flow_utils::DecideChaptersView(true, FORMAT_EPUB, false,
-                                         false, 0);
-  ExpectFalse("epub without toc does not open chapters yet",
-              epub_needs_toc.open_chapters);
-  ExpectTrue("epub without toc queues resolve", epub_needs_toc.queue_toc_resolve);
-  ExpectEq("epub without toc reason", epub_needs_toc.reason,
-           ChaptersViewReason::NoChapters);
-
-  app_flow_utils::ChaptersViewDecision epub_fallback_chapters =
-      app_flow_utils::DecideChaptersView(true, FORMAT_EPUB, false,
-                                         false, 12);
-  ExpectTrue("epub fallback chapters open", epub_fallback_chapters.open_chapters);
-  ExpectTrue("epub fallback chapters queue resolve",
-             epub_fallback_chapters.queue_toc_resolve);
-  ExpectEq("epub fallback chapters reason", epub_fallback_chapters.reason,
-           ChaptersViewReason::OpenChapters);
-
-  app_flow_utils::ChaptersViewDecision epub_known_toc =
-      app_flow_utils::DecideChaptersView(true, FORMAT_EPUB, true,
-                                         false, 12);
-  ExpectTrue("epub known toc opens", epub_known_toc.open_chapters);
-  ExpectFalse("epub known toc does not queue resolve",
-              epub_known_toc.queue_toc_resolve);
-  ExpectEq("epub known toc reason", epub_known_toc.reason,
-           ChaptersViewReason::OpenChapters);
-
-  app_flow_utils::ChaptersViewDecision empty_after_try =
-      app_flow_utils::DecideChaptersView(true, FORMAT_EPUB, false,
-                                         true, 0);
-  ExpectFalse("no chapters after toc attempt stays out",
-              empty_after_try.open_chapters);
-  ExpectFalse("no chapters after toc attempt does not queue again",
-              empty_after_try.queue_toc_resolve);
-  ExpectEq("no chapters after toc attempt reason", empty_after_try.reason,
+  app_flow_utils::ChaptersViewDecision empty =
+      app_flow_utils::DecideChaptersView(true, 0);
+  ExpectFalse("book without chapters stays out", empty.open_chapters);
+  ExpectEq("book without chapters reason", empty.reason,
            ChaptersViewReason::NoChapters);
 
   app_flow_utils::ChaptersViewDecision has_chapters =
-      app_flow_utils::DecideChaptersView(true, FORMAT_XHTML, false,
-                                         true, 3);
+      app_flow_utils::DecideChaptersView(true, 3);
   ExpectTrue("chapters open", has_chapters.open_chapters);
-  ExpectFalse("chapters do not queue toc", has_chapters.queue_toc_resolve);
   ExpectEq("chapters reason", has_chapters.reason,
            ChaptersViewReason::OpenChapters);
 }

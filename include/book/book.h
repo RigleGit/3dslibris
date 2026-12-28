@@ -192,8 +192,6 @@ public:
   uint64_t coverRetryAfterMs;
   bool metadataIndexTried;
   bool metadataIndexed;
-  bool tocResolveTried;
-  bool tocResolved;
   //! Per-book opt-in for collapsing visually hard-wrapped MOBI prose.
   bool mobi_line_wrap_fix;
   //! Remembers which wrap-fix state produced the currently cached pages.
