@@ -41,17 +41,14 @@ static void LinefeedRLocal(parsedata_t *p, const char *tag,
   book_xml_screen_advance::Linefeed(p);
 }
 
-// Height of the first row of the screen just opened. Page::Draw places the pen
-// of a page before it reads the page's first token, so with the size of the
-// book, even when the page opens inside smaller or larger letters. The second
-// screen starts with the letters in use.
-static int FirstRowHeight(const parsedata_t *p, int lineheight) {
-  if (p->screen != 0)
-    return lineheight;
+// Height of the first row of a screen: always that of the book's letters,
+// whatever is in force, so that Page::Draw places it without looking ahead. No
+// size a book can set is tall enough to be cut there (FontManager stops at 20).
+static int FirstRowHeight(const parsedata_t *p) {
   const u8 size = p->ts->GetPixelSize();
   const u8 book_size = book_xml_screen_advance::BookPixelSize(p);
   if (book_size == size)
-    return lineheight;
+    return p->ts->GetHeight();
   p->ts->SetPixelSize(book_size);
   const int height = p->ts->GetHeight();
   p->ts->SetPixelSize(size);
@@ -61,7 +58,7 @@ static int FirstRowHeight(const parsedata_t *p, int lineheight) {
 // The pen goes to the top of the screen just opened.
 static void MoveToScreenTop(parsedata_t *p) {
   p->pen.x = p->ts->margin.left;
-  p->pen.y = p->ts->margin.top + FirstRowHeight(p, p->ts->GetHeight());
+  p->pen.y = p->ts->margin.top + FirstRowHeight(p);
   p->linebegan = false;
   p->current_screen_has_drawable_content = false;
   // Spacing queued before belongs to the screen just left.
@@ -384,7 +381,7 @@ bool MergeSpreadCarryOntoSecondScreen(parsedata_t *p) {
   p->screen = 1;
   ClearPendingBlockSpacing(p);
   p->pen.x = p->ts->margin.left;
-  p->pen.y = p->ts->margin.top + p->ts->GetHeight();
+  p->pen.y = p->ts->margin.top + FirstRowHeight(p);
   p->linebegan = false;
   p->current_screen_has_drawable_content = false;
   return true;

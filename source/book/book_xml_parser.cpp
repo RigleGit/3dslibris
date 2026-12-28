@@ -591,22 +591,14 @@ void end(void *data, const char *el) {
     chardata(p, ")", 1);
 
   parse_pop(p);
+  // Before a break of this element: the new screen is measured without it.
+  if (restore_font_size_px)
+    ts->SetPixelSize(restore_font_size_px);
   if (restore_block_text_align)
     RestoreActiveBlockTextAlignMarker(p);
   if (had_page_break_after)
     ForcePageBreak(p);
   if (restore_font_size_px) {
-    const int old_lh = (int)ts->GetHeight();
-    ts->SetPixelSize(restore_font_size_px);
-    const int new_lh = (int)ts->GetHeight();
-    // If pen.y was placed at the start of a fresh screen using the inflated
-    // font's lineheight (e.g. by advance_page_overflow during a BAND image),
-    // and the element is not mid-line, correct pen.y to the restored font's
-    // lineheight so subsequent spacing decisions use the right baseline.
-    if (!p->linebegan && new_lh < old_lh &&
-        p->pen.y == (int)ts->margin.top + old_lh) {
-      p->pen.y = (int)ts->margin.top + new_lh;
-    }
     AppendParsedByte(p, TEXT_FONT_SIZE);
     AppendParsedByte(p, restore_font_size_px);
     // Block-spacing suppress state from inside a font-size scope (e.g. a
@@ -616,8 +608,8 @@ void end(void *data, const char *el) {
 #if defined(DSLIBRIS_DEBUG)
     DBG_LOGF_CAT(p->book->GetStatusReporter(), DBG_LEVEL_TRACE,
       DBG_CAT_LAYOUT,
-      "FontScope EXIT[%s] restore_px=%d old_lh=%d new_lh=%d suppress_only=%d->0 pbl=%d pbb=%d",
-      el, (int)restore_font_size_px, old_lh, new_lh,
+      "FontScope EXIT[%s] restore_px=%d suppress_only=%d->0 pbl=%d pbb=%d",
+      el, (int)restore_font_size_px,
       p->pending.suppress_only ? 1 : 0,
       p->pending.blank_lines,
       p->pending.line_break ? 1 : 0);

@@ -469,12 +469,9 @@ void TestFontSizeRestoreClearsSuppressOnlyFlag() {
 }
 
 void TestFontSizeRestoreAdjustsPenYAfterBlockImageOverflow() {
-  // Rule: when a font-size element is closed (e.g. </div> with font-size:200%)
-  // while pen.y sits at the top of a freshly advanced screen — meaning
-  // advance_page_overflow fired during a block image inside the element — the
-  // parser must correct pen.y from (margin.top + inflated_lh) down to
-  // (margin.top + restored_lh).  Without the fix pen.y stays too high,
-  // causing subsequent spacing decisions to underestimate available space.
+  // Rule: a screen opened inside a font-size element (e.g. by a block image)
+  // starts at the book's letter height, and closing the element leaves the pen
+  // there, so later spacing is measured from the right row.
   TestCtx tc;
   Book book(tc.ctx);
   parsedata_t p = MakeParseData(tc, book);
@@ -483,27 +480,21 @@ void TestFontSizeRestoreAdjustsPenYAfterBlockImageOverflow() {
   const u8 inflated_px = 28; // 200% of 14
   const int top = tc.text.margin.top; // 10 (from Text stub)
 
-  // Simulate the state left by advance_page_overflow during a BAND image
-  // inside a font-size:200% container: font is inflated, pen.y lands at
-  // margin.top + inflated lineheight, and the line has not started yet.
-  tc.text.SetPixelSize(inflated_px);
-  p.pen.y = top + (int)tc.text.GetHeight(); // 10 + 28 = 38
-  p.linebegan = false;
-  p.current_screen_has_drawable_content = false;
-
-  // Push a stack entry representing the open <div style="font-size:200%">.
-  // Record the pre-change pixel size so endElement knows what to restore.
   parse_push(&p, TAG_DIV);
   p.elements[(u8)(p.stacksize - 1)].font_size_restore = base_px;
+  tc.text.SetPixelSize(inflated_px);
 
-  // Fire the end element for </div>.  This triggers font-size restore and,
-  // with the fix, the pen.y correction.
+  book_xml_screen_advance::AdvanceParsedScreen(&p);
+  const int opened_pen_y = p.pen.y;
+
   xml::book::end(&p, "div");
 
   const int expected_pen_y = top + (int)tc.text.GetHeight(); // 10 + 14 = 24
   ExpectTrue("font-restore-pen-y: font restored to base_px",
              (int)tc.text.GetPixelSize() == (int)base_px);
-  ExpectTrue("font-restore-pen-y: pen.y corrected to restored lineheight",
+  ExpectTrue("font-restore-pen-y: screen opened at the book's line height",
+             opened_pen_y == expected_pen_y);
+  ExpectTrue("font-restore-pen-y: closing leaves the pen there",
              p.pen.y == expected_pen_y);
 }
 

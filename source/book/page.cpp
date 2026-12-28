@@ -534,8 +534,12 @@ void Page::DrawState::AdvanceToNextScreen() {
       ts->ClearScreen();
     }
 #endif
-    // BeginDrawing already cleared both physical page buffers.
+    // BeginDrawing already cleared both physical page buffers. The first row
+    // has the height of the book's letters, as the paginator counts it.
+    const u8 size = ts->GetPixelSize();
+    ts->SetPixelSize(saved_pixel_size);
     ts->InitPen();
+    ts->SetPixelSize(size);
     ts->linebegan = false;
 #if defined(DSLIBRIS_DEBUG) && PAGE_RENDER_TRACE
     DBG_LOGF_CAT(
@@ -795,21 +799,6 @@ void Page::DrawState::DrawScreenBreak() {
   // separate the following content instead of letting block text run on.
   if (on_first_screen) {
     AdvanceToNextScreen();
-    // Lookahead: if a TEXT_FONT_SIZE token immediately follows this break,
-    // the enclosing font-size element is about to restore a smaller font.
-    // InitPen() used the inflated lineheight; correct pen.y to the restore
-    // font's proportional lineheight to avoid an artificial top gap.
-    if (i + 1 < length && buf[i] == TEXT_FONT_SIZE) {
-      const u8 restore_px = (u8)buf[i + 1];
-      const int cur_lh = (int)ts->GetHeight();
-      const int cur_px = (int)ts->GetPixelSize();
-      if (cur_px > 0 && restore_px > 0 && (int)restore_px < cur_px) {
-        const int restore_lh =
-            ((int)restore_px * cur_lh + cur_px / 2) / cur_px;
-        ts->SetPen(ts->margin.left,
-                   (u16)(ts->margin.top + restore_lh));
-      }
-    }
   } else if (ts->linebegan)
     MovePenToNextRow();
 }

@@ -6208,6 +6208,104 @@ void TestOneScreenLimit() {
                  0);
 }
 
+// The first row of every screen has the height of the book's letters, whatever
+// opened the screen and whatever it starts with, and Page::Draw puts it where
+// the paginator counted it.
+void TestFirstRowOfAScreenIsDrawnWherePaginated() {
+  // The app draws no letters over 20 px; the stand-in would.
+  const char *big[] = {"style", "font-size:140%;margin:0", nullptr};
+  const char *small[] = {"style", "font-size:60%;margin:0", nullptr};
+  const char *plain[] = {"style", "margin:0", nullptr};
+  const char *none[] = {nullptr};
+  for (int screen = 0; screen < 2; ++screen)
+    for (const char **outer : {big, small})
+      for (const char *how : {"inside", "after", "starts", "heading", "mixed"}) {
+        const std::string kind = how;
+        Text text;
+        text.capture_rendered_text = true;
+        text.SetPixelSize(14);
+        std::vector<u16> top(400 * 400), bottom(400 * 400);
+        text.screentop = top.data();
+        text.screenbottom = bottom.data();
+        BookContext ctx;
+        ctx.text = &text;
+        Book book(ctx);
+        parsedata_t parsed;
+        parse_init(&parsed);
+        parsed.ts = &text;
+        parsed.book = &book;
+        parsed.base_font_size_px = 14;
+        parsed.pen.x = text.margin.left;
+        parsed.pen.y = text.margin.top + text.GetHeight();
+        const auto start = [&](const char *name, const char **attr) {
+          xml::book::start(&parsed, name, attr);
+        };
+        const auto end = [&](const char *name) {
+          xml::book::end(&parsed, name);
+        };
+        const auto next_screen = [&]() {
+          do
+            book_xml_screen_advance::ForcePageBreak(&parsed);
+          while (parsed.screen != screen);
+        };
+        start("body", none);
+        start("p", plain);
+        xml::book::chardata(&parsed, "A", 1);
+        end("p");
+        const char *word = kind == "mixed" ? "\xd7\xa9 Z" : "Z";
+        if (kind == "inside") {
+          // The screen opens inside the element.
+          start("div", outer);
+          xml::book::chardata(&parsed, "B", 1);
+          next_screen();
+          xml::book::chardata(&parsed, "Z", 1);
+        } else if (kind == "after") {
+          // The element ends just as the screen opens.
+          start("div", outer);
+          xml::book::chardata(&parsed, "B", 1);
+          next_screen();
+          end("div");
+          start("p", plain);
+          xml::book::chardata(&parsed, "Z", 1);
+          end("p");
+        } else {
+          next_screen();
+          if (kind == "heading")
+            start("h1", outer);
+          else
+            start("div", outer);
+          xml::book::chardata(&parsed, word, (int)strlen(word));
+          if (kind == "mixed") {
+            // Right to left, the size at the end of the line is drawn first.
+            end("div");
+            xml::book::chardata(&parsed, " Y", 2);
+          }
+        }
+        if (parsed.stacksize > 1 && kind != "after")
+          end("div");
+        const int paginated = parsed.pen.y;
+        while (parsed.stacksize)
+          end("div");
+        book_xml_screen_advance::ClosePage(&parsed);
+        text.SetPixelSize(14);
+        Page *page = book.GetPage(book.GetPageCount() - 1);
+        page->Draw(&text);
+        const std::string label = kind + (outer == big ? " big" : " small") +
+                                  " screen " + std::to_string(screen);
+        int y = -1;
+        for (const Text::RenderedGlyph &g : text.rendered_glyphs)
+          if (g.codepoint == 'Z') {
+            y = g.y;
+            test::ExpectTrue((label + " is not cut at the top").c_str(),
+                             g.y - g.height >= 0);
+          }
+        test::ExpectEq((label + " first row has the book's height").c_str(), y,
+                       text.margin.top + 14);
+        test::ExpectEq((label + " drawn where paginated").c_str(), y,
+                       paginated);
+      }
+}
+
 int main(int argc, char **argv) {
   if(argc==2) {
     if(std::string(argv[1])=="plain-direction") TestPlainPagesKeepTheParagraphDirection();
@@ -6383,5 +6481,6 @@ int main(int argc, char **argv) {
   TestPlainPagesKeepTheParagraphDirection();
   TestPreformattedLinesHaveTheirOwnDirection();
   TestOneScreenLimit();
+  TestFirstRowOfAScreenIsDrawnWherePaginated();
   return 0;
 }
