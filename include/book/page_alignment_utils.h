@@ -5,6 +5,18 @@
 
 namespace page_alignment_utils {
 
+// Pixel size of superscript and subscript letters over a base size.
+unsigned char ScriptPixelSize(unsigned char base);
+
+// The sizes in force where a line starts. Without a base size, script letters
+// cannot be told apart and are measured like the rest.
+struct LineSize {
+  unsigned char base; // text size outside any script; 0 if unknown
+  bool script;        // inside a superscript or subscript
+  LineSize(unsigned char base_size = 0, bool in_script = false)
+      : base(base_size), script(in_script) {}
+};
+
 // Advance of a glyph at `pixel_size`, or at the size in force at the start of
 // the line when it is 0.
 typedef int (*MeasureGlyphFn)(uint32_t codepoint, unsigned char style,
@@ -12,12 +24,14 @@ typedef int (*MeasureGlyphFn)(uint32_t codepoint, unsigned char style,
 
 int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
                             bool bold, bool italic, bool mono,
-                            MeasureGlyphFn measure, void *ctx);
+                            MeasureGlyphFn measure, void *ctx,
+                            LineSize size = LineSize());
 
 int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start,
                                 bool bold, bool italic, bool mono,
                                 int available_width,
-                                MeasureGlyphFn measure, void *ctx);
+                                MeasureGlyphFn measure, void *ctx,
+                                LineSize size = LineSize());
 
 // Result of scanning one wrapped line for justification.
 struct JustifyLineScan {
@@ -32,7 +46,8 @@ struct JustifyLineScan {
 // <br> end in a hard '\n' and are never stretched.
 JustifyLineScan ScanJustifyLine(const uint32_t *buf, size_t length,
                                 size_t start, bool bold, bool italic,
-                                bool mono, MeasureGlyphFn measure, void *ctx);
+                                bool mono, MeasureGlyphFn measure, void *ctx,
+                                LineSize size = LineSize());
 
 // Splits `available - line_width` over `gaps`: each gap grows by `base`, and
 // the first `remainder` gaps by one more pixel. Returns false (no change) when

@@ -54,7 +54,12 @@ namespace {
 // What the next glyph of the line is measured with.
 struct LineFace {
   bool bold, italic, mono;
-  unsigned char size; // 0 until a token sets one: the size already in force
+  unsigned char base; // 0 until known: the size already in force
+  bool script;
+
+  unsigned char Size() const {
+    return script && base ? ScriptPixelSize(base) : base;
+  }
 };
 
 // Takes the token if it changes the face or the size.
@@ -67,9 +72,13 @@ bool ApplyFaceToken(const uint32_t *buf, size_t length, size_t at,
   case TEXT_ITALIC_OFF: face->italic = false; return true;
   case TEXT_MONO_ON: face->mono = true; return true;
   case TEXT_MONO_OFF: face->mono = false; return true;
+  case TEXT_SUPERSCRIPT_ON:
+  case TEXT_SUBSCRIPT_ON: face->script = true; return true;
+  case TEXT_SUPERSCRIPT_OFF:
+  case TEXT_SUBSCRIPT_OFF: face->script = false; return true;
   case TEXT_FONT_SIZE:
     if (at + 1 < length)
-      face->size = (unsigned char)buf[at + 1];
+      face->base = (unsigned char)buf[at + 1];
     return true;
   default: return false;
   }
@@ -81,9 +90,9 @@ bool ApplyFaceToken(const uint32_t *buf, size_t length, size_t at,
 // stop. Returns true if the walk ended at a '\n'.
 template <class Visitor>
 bool WalkLine(const uint32_t *buf, size_t length, size_t start, bool bold,
-              bool italic, bool mono, MeasureGlyphFn measure, void *ctx,
-              Visitor &visitor) {
-  LineFace face = {bold, italic, mono, 0};
+              bool italic, bool mono, LineSize size, MeasureGlyphFn measure,
+              void *ctx, Visitor &visitor) {
+  LineFace face = {bold, italic, mono, size.base, size.script};
   for (size_t scan = start; scan < length;
        scan = text_token_utils::NextToken(buf, length, scan)) {
     const uint32_t c = buf[scan];
@@ -93,7 +102,7 @@ bool WalkLine(const uint32_t *buf, size_t length, size_t start, bool bold,
       continue;
     const auto advance = [&](uint32_t cp) {
       return measure(cp, ResolveTextStyle(face.bold, face.italic, face.mono),
-                     face.size, ctx);
+                     face.Size(), ctx);
     };
     const bool glyph =
         c >= 32 && !text_token_utils::IsLayoutToken(c) &&
@@ -138,10 +147,6 @@ struct WidthVisitor {
     case TEXT_UNDERLINE_OFF:
     case TEXT_STRIKETHROUGH_ON:
     case TEXT_STRIKETHROUGH_OFF:
-    case TEXT_SUPERSCRIPT_ON:
-    case TEXT_SUPERSCRIPT_OFF:
-    case TEXT_SUBSCRIPT_ON:
-    case TEXT_SUBSCRIPT_OFF:
     case TEXT_OVERLINE_ON:
     case TEXT_OVERLINE_OFF:
     case TEXT_PRE_ON:
@@ -255,10 +260,6 @@ struct JustifyVisitor {
     case TEXT_UNDERLINE_STYLE:
     case TEXT_STRIKETHROUGH_ON:
     case TEXT_STRIKETHROUGH_OFF:
-    case TEXT_SUPERSCRIPT_ON:
-    case TEXT_SUPERSCRIPT_OFF:
-    case TEXT_SUBSCRIPT_ON:
-    case TEXT_SUBSCRIPT_OFF:
     case TEXT_OVERLINE_ON:
     case TEXT_OVERLINE_OFF:
     case TEXT_COLOR:
@@ -281,35 +282,41 @@ struct JustifyVisitor {
 
 } // namespace
 
+unsigned char ScriptPixelSize(unsigned char base) {
+  const int size = (int)(base * 0.70f);
+  return (unsigned char)(size > 6 ? size : 6);
+}
+
 int MeasureAlignedLineWidth(const uint32_t *buf, size_t length, size_t start,
                             bool bold, bool italic, bool mono,
-                            MeasureGlyphFn measure, void *ctx) {
+                            MeasureGlyphFn measure, void *ctx, LineSize size) {
   if (!buf || !measure || start >= length)
     return 0;
   WidthVisitor line(buf, length);
-  WalkLine(buf, length, start, bold, italic, mono, measure, ctx, line);
+  WalkLine(buf, length, start, bold, italic, mono, size, measure, ctx, line);
   return line.line_width;
 }
 
 int MeasureFirstVisualLineWidth(const uint32_t *buf, size_t length, size_t start,
                                 bool bold, bool italic, bool mono,
                                 int available_width,
-                                MeasureGlyphFn measure, void *ctx) {
+                                MeasureGlyphFn measure, void *ctx, LineSize size) {
   if (!buf || !measure || start >= length || available_width <= 0)
     return 0;
   VisualWidthVisitor line(buf, length, available_width);
-  WalkLine(buf, length, start, bold, italic, mono, measure, ctx, line);
+  WalkLine(buf, length, start, bold, italic, mono, size, measure, ctx, line);
   return line.line_width;
 }
 
 JustifyLineScan ScanJustifyLine(const uint32_t *buf, size_t length,
                                 size_t start, bool bold, bool italic,
-                                bool mono, MeasureGlyphFn measure, void *ctx) {
+                                bool mono, MeasureGlyphFn measure, void *ctx,
+                                LineSize size) {
   JustifyVisitor line = {{0, 0, false}, false, false, false, 0, 0};
   if (!buf || !measure || start >= length)
     return line.scan;
   const bool closed =
-      WalkLine(buf, length, start, bold, italic, mono, measure, ctx, line);
+      WalkLine(buf, length, start, bold, italic, mono, size, measure, ctx, line);
   line.scan.justifiable = closed && !line.unsafe && line.soft_wrap &&
                           line.seen_glyph && line.scan.gaps > 0;
   return line.scan;

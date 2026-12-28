@@ -181,11 +181,6 @@ bool ApplyFontFaceToken(Text *ts, u32 token, bool *mono) {
   return true;
 }
 
-// Pixel size used for superscript/subscript text drawn over a base size.
-u8 ScriptPixelSize(u8 base) {
-  return (u8)std::max(6, (int)(base * 0.70f));
-}
-
 u8 ResolveGlyphStyle(const Text *ts, bool mono) {
   // Index by mono/bold/italic without relying on numeric spacing of style IDs.
   static const u8 styles[2][2][2] = {
@@ -395,6 +390,7 @@ struct Page::DrawState {
   void AlignGlyph();
   void PrepareJustifiedLine();
   int MeasureAlignedWidth(size_t offset);
+  page_alignment_utils::LineSize CurrentLineSize() const;
   void DrawGlyph(u32 c);
   void ResolvePublisherColors();
   void DrawHighlights();
@@ -630,7 +626,8 @@ void Page::DrawState::DrawTokens() {
       else
         DrawScreenBreak();
       if (in_script)
-        ts->SetPixelSize(ScriptPixelSize(script_saved_pixelsize));
+        ts->SetPixelSize(
+            page_alignment_utils::ScriptPixelSize(script_saved_pixelsize));
     } else if (c == TEXT_LINE_RIGHT_MARGIN) {
       if (i + 1 < length)
         line_right_margin = (int)buf[i + 1];
@@ -668,7 +665,7 @@ void Page::DrawState::DrawTokens() {
           script_saved_pixelsize = size;
           ts->SetPixelSize(size);
           script_normal_height = ts->GetHeight();
-          ts->SetPixelSize(ScriptPixelSize(size));
+          ts->SetPixelSize(page_alignment_utils::ScriptPixelSize(size));
         } else {
           ts->SetPixelSize(size);
         }
@@ -695,7 +692,8 @@ void Page::DrawState::DrawTokens() {
         script_normal_height = ts->GetHeight();
         script_saved_pixelsize = ts->GetPixelSize();
       }
-      ts->SetPixelSize(ScriptPixelSize(script_saved_pixelsize));
+      ts->SetPixelSize(
+          page_alignment_utils::ScriptPixelSize(script_saved_pixelsize));
     } else if (c == TEXT_SUPERSCRIPT_OFF) {
       i++;
       superscript = false;
@@ -712,7 +710,8 @@ void Page::DrawState::DrawTokens() {
         script_normal_height = ts->GetHeight();
         script_saved_pixelsize = ts->GetPixelSize();
       }
-      ts->SetPixelSize(ScriptPixelSize(script_saved_pixelsize));
+      ts->SetPixelSize(
+          page_alignment_utils::ScriptPixelSize(script_saved_pixelsize));
     } else if (c == TEXT_SUBSCRIPT_OFF) {
       i++;
       subscript = false;
@@ -931,12 +930,19 @@ void Page::DrawState::DrawInlineImage() {
   }
 }
 
+page_alignment_utils::LineSize Page::DrawState::CurrentLineSize() const {
+  const bool script =
+      (superscript || subscript) && script_saved_pixelsize != 0;
+  return page_alignment_utils::LineSize(
+      script ? script_saved_pixelsize : ts->GetPixelSize(), script);
+}
+
 // Width of the line from `offset`, its first glyph or picture, to its end.
 int Page::DrawState::MeasureAlignedWidth(size_t offset) {
   AlignedLineWidthCache &cache = aligned_line_width_cache;
   const unsigned int revision = book ? book->GetLayoutRevision() : 0;
   cache.Prepare(page_owner, ts, revision);
-  const u8 pixel_size = ts->GetPixelSize();
+  const u8 pixel_size = CurrentLineSize().base;
   const u8 style = (ts->bold ? 1 : 0) | (ts->italic ? 2 : 0) | (mono ? 4 : 0);
   for (size_t entry = 0; entry < cache.count; ++entry) {
     const AlignedLineWidthCache::Entry &cached = cache.entries[entry];
@@ -948,7 +954,8 @@ int Page::DrawState::MeasureAlignedWidth(size_t offset) {
   {
     ScopedTextState restore_size(ts); // measuring follows the line's sizes
     width = page_alignment_utils::MeasureAlignedLineWidth(
-        buf, length, offset, ts->bold, ts->italic, mono, MeasureLineGlyph, ts);
+        buf, length, offset, ts->bold, ts->italic, mono, MeasureLineGlyph, ts,
+        CurrentLineSize());
   }
   // Measuring can lazily load a face and change the font revision.
   cache.Prepare(page_owner, ts, revision);
@@ -965,7 +972,7 @@ void Page::DrawState::PrepareJustifiedLine() {
     ScopedTextState restore_size(ts);
     scan = page_alignment_utils::ScanJustifyLine(
         buf, length, (size_t)(i - 1), ts->bold, ts->italic, mono,
-        MeasureLineGlyph, ts);
+        MeasureLineGlyph, ts, CurrentLineSize());
   }
   if (!scan.justifiable)
     return;
@@ -1261,7 +1268,7 @@ Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
         const u8 size = (u8)arg;
         if (cur->superscript || cur->subscript) {
           cur->script_saved_pixel_size = size;
-          ts->SetPixelSize(ScriptPixelSize(size));
+          ts->SetPixelSize(page_alignment_utils::ScriptPixelSize(size));
         } else {
           ts->SetPixelSize(size);
         }
@@ -1273,7 +1280,8 @@ Page::GlyphWarmStatus Page::WarmGlyphs(Text *ts, GlyphWarmCursor *cur,
       cur->subscript = !cur->superscript;
       if (cur->script_saved_pixel_size == 0)
         cur->script_saved_pixel_size = ts->GetPixelSize();
-      ts->SetPixelSize(ScriptPixelSize(cur->script_saved_pixel_size));
+      ts->SetPixelSize(
+          page_alignment_utils::ScriptPixelSize(cur->script_saved_pixel_size));
     } else if (c == TEXT_SUPERSCRIPT_OFF || c == TEXT_SUBSCRIPT_OFF) {
       cur->superscript = cur->subscript = false;
       if (cur->script_saved_pixel_size != 0)

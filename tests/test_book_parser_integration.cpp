@@ -585,6 +585,71 @@ void TestJustifiedLineStartingInSuperscriptStaysOnScreen() {
                    widest <= text.LogicalWidth() - text.margin.right);
 }
 
+// Aligned lines are placed from their measured width, which must be the width
+// Page::Draw advances: script letters are smaller.
+void TestAlignedLinesWithScriptsEndAtTheMargin() {
+  struct Case { const char *name; std::vector<u32> line; };
+  const Case cases[] = {
+      {"superscript mid line",
+       {'a', 'b', TEXT_SUPERSCRIPT_ON, '1', '2', TEXT_SUPERSCRIPT_OFF, 'c'}},
+      {"superscript opens the line",
+       {TEXT_SUPERSCRIPT_ON, '1', '2', TEXT_SUPERSCRIPT_OFF, 'a', 'b'}},
+      {"line starts inside a subscript",
+       {TEXT_SUBSCRIPT_ON, '1', '\n', '2', '3', TEXT_SUBSCRIPT_OFF, 'a'}},
+      {"size change inside a superscript",
+       {'a', TEXT_SUPERSCRIPT_ON, '1', TEXT_FONT_SIZE, 28, '2',
+        TEXT_SUPERSCRIPT_OFF, 'c'}},
+      {"script carried over a screen break",
+       {TEXT_SUPERSCRIPT_ON, '1', '\n', TEXT_SCREEN_BREAK, '2', '3',
+        TEXT_SUPERSCRIPT_OFF, 'a'}}};
+  const u32 aligns[] = {TEXT_PARAGRAPH_RIGHT, TEXT_PARAGRAPH_CENTER,
+                        TEXT_PARAGRAPH_JUSTIFY};
+  for (const Case &c : cases) {
+    for (const u32 align : aligns) {
+      Text text;
+      text.capture_rendered_text = true;
+      text.SetPixelSize(14);
+      std::vector<u16> top(400 * 400), bottom(400 * 400);
+      text.screentop = top.data();
+      text.screenbottom = bottom.data();
+      BookContext ctx;
+      ctx.text = &text;
+      Book book(ctx);
+      std::vector<u32> buf(1, align);
+      buf.insert(buf.end(), c.line.begin(), c.line.end());
+      if (align == TEXT_PARAGRAPH_JUSTIFY) {
+        // Only a wrapped line with a gap is stretched.
+        buf.insert(buf.end(), {' ', 'z', TEXT_SOFT_WRAP, '\n', 'x'});
+      }
+      Page *page = book.AppendPage();
+      page->SetBuffer(buf.data(), (int)buf.size());
+      page->Draw(&text);
+      // The last line, or the stretched one before the closing 'x'.
+      size_t n = text.rendered_glyphs.size();
+      if (align == TEXT_PARAGRAPH_JUSTIFY) {
+        test::ExpectTrue("justified line drawn", n > 1);
+        --n;
+      }
+      const Text::RenderedGlyph last = text.rendered_glyphs[n - 1];
+      int start = last.x;
+      for (size_t i = n; i-- > 0 && text.rendered_glyphs[i].y >= last.y - 12 &&
+                         text.rendered_glyphs[i].screen == last.screen;)
+        start = std::min(start, text.rendered_glyphs[i].x);
+      const int right = text.LogicalWidth() - text.margin.right;
+      const std::string label =
+          std::string(c.name) + " align " + std::to_string(align);
+      if (align == TEXT_PARAGRAPH_RIGHT)
+        test::ExpectEq(label.c_str(), last.x + last.width, right);
+      else if (align == TEXT_PARAGRAPH_JUSTIFY)
+        test::ExpectEq(label.c_str(), last.x + last.width, right - 2);
+      else
+        test::ExpectTrue(label.c_str(),
+                         std::abs((start - text.margin.left) -
+                                  (right - last.x - last.width)) <= 1);
+    }
+  }
+}
+
 // A block's right margin is kept when its lines are aligned, not only when
 // they are wrapped.
 void TestAlignedTextKeepsTheBlockRightMargin() {
@@ -6076,6 +6141,7 @@ int main(int argc, char **argv) {
   TestPictureWordsAreNeverCutByThePageLimit();
   TestAlignedTextKeepsTheBlockRightMargin();
   TestJustifiedLineStartingInSuperscriptStaysOnScreen();
+  TestAlignedLinesWithScriptsEndAtTheMargin();
   TestDrawnPenFollowsThePaginator();
   TestPreformattedTextDoesNotOpenAScreenWithBlankLines();
   TestAlignedLineCountsItsPictures();

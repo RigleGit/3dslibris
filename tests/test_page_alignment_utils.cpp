@@ -78,6 +78,32 @@ void TestWalksShareTheLetterSize() {
                  true);
 }
 
+// Script letters are measured at the size they are drawn with.
+void TestScriptsAreMeasuredSmaller() {
+  const page_alignment_utils::LineSize text(20);
+  const int small = page_alignment_utils::ScriptPixelSize(20);
+  const uint32_t mid[] = {'a', TEXT_SUPERSCRIPT_ON, '1', TEXT_SUPERSCRIPT_OFF,
+                          'b', '\n'};
+  test::ExpectEq("superscript in the middle",
+                 page_alignment_utils::MeasureAlignedLineWidth(
+                     mid, 6, 0, false, false, false, MeasureSized, NULL, text),
+                 20 + small + 20);
+  const uint32_t opens[] = {TEXT_SUBSCRIPT_ON, '1', TEXT_SUBSCRIPT_OFF, 'b',
+                            '\n'};
+  test::ExpectEq("subscript opening the line",
+                 page_alignment_utils::MeasureAlignedLineWidth(
+                     opens, 5, 0, false, false, false, MeasureSized, NULL,
+                     text),
+                 small + 20);
+  const uint32_t inside[] = {'1', TEXT_FONT_SIZE, 30, '2',
+                             TEXT_SUPERSCRIPT_OFF, 'b', '\n'};
+  test::ExpectEq("line starting inside, size changed in the script",
+                 page_alignment_utils::MeasureAlignedLineWidth(
+                     inside, 7, 0, false, false, false, MeasureSized, NULL,
+                     page_alignment_utils::LineSize(20, true)),
+                 small + page_alignment_utils::ScriptPixelSize(30) + 30);
+}
+
 // The end of a script or of a link does not end the line it is on.
 void TestClosingTokensDoNotEndTheLine() {
   const uint32_t closers[] = {TEXT_SUPERSCRIPT_OFF, TEXT_SUBSCRIPT_OFF,
@@ -424,6 +450,7 @@ int main() {
   TestStopsAtBlockTokens();
   TestFontSizeTokenIsNotAGlyph();
   TestWalksShareTheLetterSize();
+  TestScriptsAreMeasuredSmaller();
   TestClosingTokensDoNotEndTheLine();
   TestIgnoresLineStartXTokenAndPayload();
   TestVisualLineWidthFitsCompletely();
