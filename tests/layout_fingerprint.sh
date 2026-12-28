@@ -30,6 +30,8 @@ swap('source "$(dirname "$0")/test_build.sh"', 'source "$TREE/tests/test_build.s
 swap('"$TEST_ROOT/tests/test_book_parser_integration.cpp"', '"$LAYOUT_TOOL"')
 swap('"-I$TEST_ROOT/tests/stubs"', '"-I$LAYOUT_WORK/stubs"')
 swap('"$TEST_ROOT/tests/stubs/', '"$LAYOUT_WORK/stubs/')
+# On Linux that test counts allocations through a malloc it defines itself.
+text = text.replace('-DIMAGE_TEST_WRAP_MALLOC -Wl,--wrap=malloc', '')
 ui = ''.join('  "$TEST_ROOT/source/ui/%s.cpp" \\\n' % n for n in (
     'text', 'text_renderer', 'text_screen_surface', 'text_wide_surface',
     'font_manager', 'font_chunk_stream', 'gradient_utils'))
