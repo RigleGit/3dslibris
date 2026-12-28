@@ -45,10 +45,10 @@ unsigned Version(Format f) {
   // MOBI 37, FB2 9, EPUB 35: pages carry the plan of each picture and the
   // right margin of a block, and no screen opens with blank lines. EPUB 35
   // also resolves escaped picture and index paths.
-  // MOBI 38, FB2 10, EPUB 36: right-to-left lines are stored in drawing order,
-  // full pages end before their buffer does, pictures clear the letters above
-  // them, and elements nested too deep no longer restyle their parents.
-  return f == Mobi ? 38 : f == Fb2 ? 10 : 36;
+  // MOBI 39, FB2 11, EPUB 37: every screen starts at the height of the book's
+  // letters, rows end at one limit, a later CSS rule undoes an earlier one, and
+  // chapters keep the order and pages decided when the book is prepared.
+  return f == Mobi ? 39 : f == Fb2 ? 11 : 37;
 }
 namespace {
 struct Resource {
