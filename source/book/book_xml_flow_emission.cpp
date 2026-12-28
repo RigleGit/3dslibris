@@ -578,14 +578,9 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
                     parse_orientation, s).width
               : ts->display.width;
       const text_render_layout_utils::ReadingScreenMetrics sm =
-          text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-              parse_orientation, s, ts->margin.bottom,
-              text_render_layout_utils::ResolveCompactReadingBottomMargin(
-                  ts->margin.bottom));
+          book_xml_screen_advance::ScreenLimits(p, s, lineheight);
       emit_metrics.screen_max_height_by_screen[s] = sm.max_height;
-      emit_metrics.screen_bottom_margin_by_screen[s] =
-          text_render_layout_utils::ApplyLineHeightPaginationGuard(
-              sm.bottom_margin, lineheight);
+      emit_metrics.screen_bottom_margin_by_screen[s] = sm.bottom_margin;
     }
     emit_metrics.display_width =
         emit_metrics.screen_width_by_screen[(p->screen >= 0 && p->screen < 2)
@@ -682,12 +677,8 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
         const int step = lh + (ls > 0 ? ls : 0);
         if (step > 0) {
           const text_render_layout_utils::ReadingScreenMetrics sm =
-              text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-                  p->book->GetOrientation(), p->screen, ts->margin.bottom,
-                  text_render_layout_utils::ResolveCompactReadingBottomMargin(ts->margin.bottom));
-          const int bottom_margin =
-              text_render_layout_utils::ApplyLineHeightPaginationGuard(
-                  sm.bottom_margin, lh);
+              book_xml_screen_advance::ScreenLimits(p, p->screen, lh);
+          const int bottom_margin = sm.bottom_margin;
           const bool slot1 =
               text_render_layout_utils::CurrentLineFitsScreen(
                   p->pen.y, lh, ls, sm.max_height, bottom_margin);
@@ -773,13 +764,9 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
 
   {
     const text_render_layout_utils::ReadingScreenMetrics sm =
-        text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-            p->book->GetOrientation(), p->screen, ts->margin.bottom,
-            text_render_layout_utils::ResolveCompactReadingBottomMargin(ts->margin.bottom));
+        book_xml_screen_advance::ScreenLimits(p, p->screen, lineheight);
     emit_metrics.screen_max_height = sm.max_height;
-    emit_metrics.screen_bottom_margin =
-        text_render_layout_utils::ApplyLineHeightPaginationGuard(
-            sm.bottom_margin, lineheight);
+    emit_metrics.screen_bottom_margin = sm.bottom_margin;
     emit_metrics.overflow_threshold =
         sm.max_height - emit_metrics.screen_bottom_margin;
   }

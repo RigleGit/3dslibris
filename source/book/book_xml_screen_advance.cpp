@@ -173,6 +173,18 @@ void EndParagraphLine(parsedata_t *p, const char *next, unsigned len) {
 
 int LineStep(Text *ts) { return ts->GetHeight() + ts->linespacing; }
 
+text_render_layout_utils::ReadingScreenMetrics
+ScreenLimits(const parsedata_t *p, int screen, int line_height) {
+  const int bottom = p->ts->margin.bottom;
+  text_render_layout_utils::ReadingScreenMetrics m =
+      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
+          p->book->GetOrientation(), screen, bottom,
+          text_render_layout_utils::ResolveCompactReadingBottomMargin(bottom));
+  m.bottom_margin = text_render_layout_utils::ApplyLineHeightPaginationGuard(
+      m.bottom_margin, line_height);
+  return m;
+}
+
 bool IsMidLine(const parsedata_t *p) {
   return p->linebegan && p->buflen > 0 && parse_buffer_tail(p).last != '\n';
 }
@@ -228,19 +240,10 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
     while (p->screen != 0);
     return;
   }
-  const int leftBottomMargin = ts->margin.bottom;
-  const int rightBottomMargin =
-      text_render_layout_utils::ResolveCompactReadingBottomMargin(ts->margin.bottom);
-  const text_render_layout_utils::ReadingScreenMetrics metrics =
-      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-          p->book->GetOrientation(), p->screen, leftBottomMargin,
-          rightBottomMargin);
-  int maxHeight = metrics.max_height;
-  int bottomMargin =
-      text_render_layout_utils::ApplyLineHeightPaginationGuard(
-          metrics.bottom_margin, lineheight);
+  const text_render_layout_utils::ReadingScreenMetrics limits =
+      ScreenLimits(p, p->screen, lineheight);
   if (!text_render_layout_utils::CurrentLineBeyondReadingScreen(
-          p->pen.y, maxHeight, bottomMargin))
+          p->pen.y, limits.max_height, limits.bottom_margin))
     return;
 
   p->perf_page_overflows++;
@@ -585,23 +588,18 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
   }
 
   const text_render_layout_utils::ReadingScreenMetrics metrics =
-      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-          p->book->GetOrientation(), p->screen, ts->margin.bottom,
-          text_render_layout_utils::ResolveCompactReadingBottomMargin(ts->margin.bottom));
+      ScreenLimits(p, p->screen, lh);
   int available = 0;
   int floor_available = 0;
   int screen_limit = 0;
   int usable = 0;
   {
-    const int effective_bottom_margin =
-        text_render_layout_utils::ApplyLineHeightPaginationGuard(
-            metrics.bottom_margin, lh);
-    screen_limit = metrics.max_height - effective_bottom_margin;
+    screen_limit = metrics.max_height - metrics.bottom_margin;
     usable = screen_limit - p->pen.y;
     floor_available = CountFloorLineSlots(p->pen.y, metrics.max_height,
-                                          effective_bottom_margin, line_step);
+                                          metrics.bottom_margin, line_step);
     available = CountRenderableLineSlots(p->pen.y, metrics.max_height,
-                                         effective_bottom_margin, line_step);
+                                         metrics.bottom_margin, line_step);
 #if defined(DSLIBRIS_DEBUG) && FLUSHPENDING_TRACE
     DBG_LOGF(p->book->GetStatusReporter(),
       "FlushPending METRICS lh=%d ls=%d step=%d maxH=%d botM=%d limit=%d usable=%d floor_avail=%d slots=%d lb=%d reason=%s",
@@ -635,27 +633,14 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
         AdvanceParsedScreen(p);
         phase1_advanced = true;
 
-        const text_render_layout_utils::ReadingScreenMetrics after_metrics =
-            text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-                p->book->GetOrientation(),
-                p->screen,
-                ts->margin.bottom,
-                text_render_layout_utils::ResolveCompactReadingBottomMargin(ts->margin.bottom));
-
-        const int after_bottom_margin =
-            text_render_layout_utils::ApplyLineHeightPaginationGuard(
-                after_metrics.bottom_margin, lh);
-        const int usable_after =
-            after_metrics.max_height - after_bottom_margin - p->pen.y;
-        (void)usable_after;
-        screen_limit = after_metrics.max_height - after_bottom_margin;
+        const text_render_layout_utils::ReadingScreenMetrics after =
+            ScreenLimits(p, p->screen, lh);
+        screen_limit = after.max_height - after.bottom_margin;
         usable = screen_limit - p->pen.y;
-        floor_available = CountFloorLineSlots(p->pen.y, after_metrics.max_height,
-                                              after_bottom_margin,
-                                              line_step);
-        available = CountRenderableLineSlots(p->pen.y, after_metrics.max_height,
-                                             after_bottom_margin,
-                                             line_step);
+        floor_available = CountFloorLineSlots(p->pen.y, after.max_height,
+                                              after.bottom_margin, line_step);
+        available = CountRenderableLineSlots(p->pen.y, after.max_height,
+                                             after.bottom_margin, line_step);
       }
     }
   }
@@ -691,25 +676,14 @@ void FlushPendingBlockSpacingBeforeContent(parsedata_t *p,
 #endif
       AdvanceParsedScreen(p);
       advance_screen = true;
-      const text_render_layout_utils::ReadingScreenMetrics after_metrics =
-          text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-              p->book->GetOrientation(), p->screen, ts->margin.bottom,
-              text_render_layout_utils::ResolveCompactReadingBottomMargin(
-                  ts->margin.bottom));
-      const int after_bottom_margin =
-          text_render_layout_utils::ApplyLineHeightPaginationGuard(
-              after_metrics.bottom_margin, lh);
-      const int usable_after =
-          after_metrics.max_height - after_bottom_margin - p->pen.y;
-      (void)usable_after;
-      screen_limit = after_metrics.max_height - after_bottom_margin;
+      const text_render_layout_utils::ReadingScreenMetrics after =
+          ScreenLimits(p, p->screen, lh);
+      screen_limit = after.max_height - after.bottom_margin;
       usable = screen_limit - p->pen.y;
-      floor_available = CountFloorLineSlots(p->pen.y, after_metrics.max_height,
-                                            after_bottom_margin,
-                                            line_step);
-      available = CountRenderableLineSlots(p->pen.y, after_metrics.max_height,
-                                           after_bottom_margin,
-                                           line_step);
+      floor_available = CountFloorLineSlots(p->pen.y, after.max_height,
+                                            after.bottom_margin, line_step);
+      available = CountRenderableLineSlots(p->pen.y, after.max_height,
+                                           after.bottom_margin, line_step);
       emit_opt = 0;
     }
     for (int i = 0; i < emit_opt; i++)

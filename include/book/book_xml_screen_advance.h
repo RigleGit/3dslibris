@@ -10,6 +10,7 @@
 #pragma once
 
 #include "parse.h"
+#include "shared/text_render_layout_utils.h"
 
 struct SpreadCarry;
 class Book;
@@ -28,6 +29,11 @@ bool OpensScreen(const parsedata_t *p);
 
 // Height of a line with its spacing.
 int LineStep(Text *ts);
+
+// Where the rows of a screen end for rows of this height. Every check of
+// whether one still fits asks here.
+text_render_layout_utils::ReadingScreenMetrics
+ScreenLimits(const parsedata_t *p, int screen, int line_height);
 
 // True if the current line has content and no '\n' closes it yet.
 bool IsMidLine(const parsedata_t *p);

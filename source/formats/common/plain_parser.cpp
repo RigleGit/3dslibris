@@ -185,10 +185,7 @@ static bool ApplyPlainHeadingKeepWithNext(parsedata_t *p, int heading_level,
   if (p->pen.y > p->ts->margin.top + p->ts->GetHeight())
     req.pen_y += blank_lines * (p->ts->GetHeight() + p->ts->linespacing);
   const text_render_layout_utils::ReadingScreenMetrics metrics =
-      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-          p->book->GetOrientation(), p->screen, p->ts->margin.bottom,
-          text_render_layout_utils::ResolveCompactReadingBottomMargin(
-              p->ts->margin.bottom));
+      book_xml_screen_advance::ScreenLimits(p, p->screen, p->ts->GetHeight());
   req.screen_height = metrics.max_height;
   req.bottom_margin = metrics.bottom_margin;
   req.line_height = p->ts->GetHeight();
@@ -205,10 +202,7 @@ static void PlainAdvanceScreenOnOverflow(parsedata_t *p) {
   if (!p || !p->ts || !p->book)
     return;
   const text_render_layout_utils::ReadingScreenMetrics metrics =
-      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-          p->book->GetOrientation(), p->screen, p->ts->margin.bottom,
-          text_render_layout_utils::ResolveCompactReadingBottomMargin(
-              p->ts->margin.bottom));
+      book_xml_screen_advance::ScreenLimits(p, p->screen, p->ts->GetHeight());
   if (text_render_layout_utils::CurrentLineBeyondReadingScreen(
           p->pen.y, metrics.max_height, metrics.bottom_margin)) {
     book_xml_screen_advance::AdvanceParsedScreen(p, false);

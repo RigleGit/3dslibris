@@ -247,24 +247,12 @@ void EnsureBlockBoundaryBeforeBlockStart(parsedata_t *p, const char *tag,
       return;
     }
 
-    const int compact_bottom =
-        p->ts->margin.bottom < 16 ? p->ts->margin.bottom : 16;
     const text_render_layout_utils::ReadingScreenMetrics metrics =
-        text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-            p->book->GetOrientation(),
-            p->screen,
-            p->ts->margin.bottom,
-            compact_bottom);
-
-    const int next_y = p->pen.y + line_step;
+        book_xml_screen_advance::ScreenLimits(p, p->screen, p->ts->GetHeight());
     const bool next_line_fits =
         text_render_layout_utils::CurrentLineFitsScreen(
-            next_y,
-            p->ts->GetHeight(),
-            p->ts->linespacing,
-            metrics.max_height,
-            text_render_layout_utils::ApplyLineHeightPaginationGuard(
-                metrics.bottom_margin, p->ts->GetHeight()));
+            p->pen.y + line_step, p->ts->GetHeight(), p->ts->linespacing,
+            metrics.max_height, metrics.bottom_margin);
 
     if (next_line_fits) {
       book_xml_screen_advance::Linefeed(p);

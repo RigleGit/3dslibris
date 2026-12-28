@@ -433,15 +433,10 @@ void SyncInlineStyleAfterPop(parsedata_t *p, Text *ts) {
   book_xml_parser_style_utils::SyncParsedColorMarkers(p);
 
   const text_render_layout_utils::ReadingScreenMetrics metrics =
-      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-          p->book->GetOrientation(), p->screen, ts->margin.bottom,
-          text_render_layout_utils::ResolveCompactReadingBottomMargin(
-              ts->margin.bottom));
+      book_xml_screen_advance::ScreenLimits(p, p->screen, ts->GetHeight());
   if (!text_render_layout_utils::CurrentLineFitsScreen(
         p->pen.y, ts->GetHeight(), ts->linespacing,
-        metrics.max_height,
-        text_render_layout_utils::ApplyLineHeightPaginationGuard(
-            metrics.bottom_margin, ts->GetHeight()))) {
+        metrics.max_height, metrics.bottom_margin)) {
     book_xml_screen_advance::AdvanceParsedScreen(p);
   }
 }

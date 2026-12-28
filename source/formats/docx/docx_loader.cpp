@@ -798,10 +798,7 @@ static void DocxKeepHeadingWithNext(DocxState *s, int level) {
     return;
   DocxFlush(s); // the pen must include everything queued
   const text_render_layout_utils::ReadingScreenMetrics metrics =
-      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-          s->book->GetOrientation(), p->screen, p->ts->margin.bottom,
-          text_render_layout_utils::ResolveCompactReadingBottomMargin(
-              p->ts->margin.bottom));
+      book_xml_screen_advance::ScreenLimits(p, p->screen, p->ts->GetHeight());
   heading_layout::KeepWithNextRequest req{};
   req.pen_y = p->pen.y;
   req.screen_height = metrics.max_height;

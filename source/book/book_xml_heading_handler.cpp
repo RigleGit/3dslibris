@@ -130,13 +130,11 @@ void HandleHeadingStart(parsedata_t *p, Text *ts, const char **attr,
     const int lh_step = ts->GetHeight() + std::max(0, ts->linespacing);
     req.pen_y = p->pen.y + (pending_lf > 0 ? pending_lf * lh_step : 0);
   }
+  req.line_height = MeasureLineHeightForPixelSize(ts, heading_px);
   const text_render_layout_utils::ReadingScreenMetrics metrics =
-      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
-          p->book->GetOrientation(), p->screen, ts->margin.bottom,
-          text_render_layout_utils::ResolveCompactReadingBottomMargin(ts->margin.bottom));
+      book_xml_screen_advance::ScreenLimits(p, p->screen, req.line_height);
   req.screen_height = metrics.max_height;
   req.bottom_margin = metrics.bottom_margin;
-  req.line_height = MeasureLineHeightForPixelSize(ts, heading_px);
   req.linespacing = ts->linespacing;
   req.heading_level = heading_level;
   if (heading_layout::ShouldAdvanceHeadingForKeepWithNext(req))

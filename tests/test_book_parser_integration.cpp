@@ -31,6 +31,7 @@
 #include "formats/mobi/mobi_toc_apply.h"
 #include "formats/mobi/mobi_book_hooks.h"
 #include "formats/common/page_cache_utils.h"
+#include "book/book_xml_element_style.h"
 #include "formats/mobi/mobi_image_token.h"
 #include "formats/epub/epub_page_cache.h"
 #include <unistd.h>
@@ -40,6 +41,7 @@
 #include "shared/status_reporter.h"
 #include "shared/cover_decode_utils.h"
 #include "shared/stb_image_gif_utils.h"
+#include "shared/text_render_layout_utils.h"
 #include "shared/text_token_constants.h"
 #include "shared/text_token_utils.h"
 #include "ui/text.h"
@@ -6159,6 +6161,53 @@ void TestPreformattedLinesHaveTheirOwnDirection() {
   }
 }
 
+// Every check of whether a row still fits uses the limit that text does: a
+// block does not start below it, and a heading is not left beyond it.
+void TestOneScreenLimit() {
+  Text text;
+  text.SetPixelSize(24);
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  const text_render_layout_utils::ReadingScreenMetrics metrics =
+      text_render_layout_utils::ResolveReadingScreenMetricsForOrientation(
+          book.GetOrientation(), 1, text.margin.bottom,
+          text_render_layout_utils::ResolveCompactReadingBottomMargin(
+              text.margin.bottom));
+  const int limit =
+      metrics.max_height -
+      text_render_layout_utils::ApplyLineHeightPaginationGuard(
+          metrics.bottom_margin, text.GetHeight());
+  const int step = text.GetHeight() + text.linespacing;
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.ts = &text;
+  parsed.book = &book;
+  parsed.pen.x = text.margin.left;
+  parsed.pen.y = text.margin.top + text.GetHeight();
+  const char *none[] = {nullptr};
+  xml::book::start(&parsed, "body", none);
+  xml::book::start(&parsed, "p", none);
+  xml::book::chardata(&parsed, "A", 1);
+  parsed.screen = 1;
+  // The next row is one pixel too low.
+  parsed.pen.y = limit - step + 1;
+  book_xml_element_style::EnsureBlockBoundaryBeforeBlockStart(&parsed, "div",
+                                                              "test");
+  test::ExpectTrue("block boundary stays within the text limit",
+                   parsed.pen.y <= limit);
+  // A heading of one line and the two rows under it, one pixel too low.
+  parse_reset_page_buffer(&parsed);
+  parse_append_page_byte(&parsed, 'A');
+  parsed.screen = 1;
+  parsed.linebegan = false;
+  parsed.pen.y = limit - (2 * step + text.GetHeight()) + 1;
+  plain_parser::MakeContinueCallbacks().apply_heading_keep_with_next(&parsed, 1,
+                                                                     0);
+  test::ExpectEq("plain text heading moves to the next screen", parsed.screen,
+                 0);
+}
+
 int main(int argc, char **argv) {
   if(argc==2) {
     if(std::string(argv[1])=="plain-direction") TestPlainPagesKeepTheParagraphDirection();
@@ -6333,5 +6382,6 @@ int main(int argc, char **argv) {
   TestFormatListsAgree();
   TestPlainPagesKeepTheParagraphDirection();
   TestPreformattedLinesHaveTheirOwnDirection();
+  TestOneScreenLimit();
   return 0;
 }
