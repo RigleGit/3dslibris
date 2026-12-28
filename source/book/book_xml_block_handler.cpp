@@ -249,6 +249,10 @@ static void StartRule(parsedata_t *p, Text *ts, const char **attr,
       p, "hr", "hr-top", mtr, line_h, default_lf);
   if (ShouldRenderHrRule(p->last_hr.style, p->last_hr.klass)) {
     book_xml_screen_advance::FlushPendingBlockSpacingBeforeContent(p, "hr");
+    // Zero margins queue no break, and the rule needs a row of its own.
+    if (p->linebegan)
+      book_xml_element_style::EnsureBlockBoundaryBeforeBlockStart(
+          p, "hr", "hr-block-boundary");
     const int screen_width =
         p->book && orientation_utils::IsLandscape(p->book->GetOrientation())
             ? text_screen_geometry::ResolveReadingScreenGeometry(

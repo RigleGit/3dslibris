@@ -6203,6 +6203,40 @@ void TestLongPreLineIsBroken() {
   test::ExpectEq("every letter is there", letters, 120);
 }
 
+// Without space between paragraphs nothing ended the line above a rule, which
+// was then drawn across its text.
+void TestRuleHasItsOwnRow() {
+  Text text;
+  BookContext ctx;
+  const unsigned char spacing = 0;
+  ctx.text = &text;
+  ctx.paragraph_spacing = &spacing;
+  Book book(ctx);
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.ts = &text;
+  parsed.book = &book;
+  parsed.pen.x = text.margin.left;
+  parsed.pen.y = text.margin.top + text.GetHeight();
+  const char *attr[] = {"style", "margin: 0", nullptr};
+  const char *none[] = {nullptr};
+  xml::book::start(&parsed, "body", none);
+  xml::book::start(&parsed, "p", attr);
+  xml::book::chardata(&parsed, "above", 5);
+  xml::book::end(&parsed, "p");
+  xml::book::start(&parsed, "hr", attr);
+  xml::book::end(&parsed, "hr");
+  int breaks = 0;
+  bool rule = false;
+  for (int i = 0; i < parsed.buflen && !rule;
+       i = text_token_utils::NextToken(parsed.buf, parsed.buflen, i)) {
+    breaks += parsed.buf[i] == '\n';
+    rule = parsed.buf[i] == TEXT_HR_BOUNDS;
+  }
+  test::ExpectTrue("the rule is drawn", rule);
+  test::ExpectEq("the line above it has ended", breaks, 1);
+}
+
 // Every check of whether a row still fits uses the limit that text does: a
 // block does not start below it, and a heading is not left beyond it.
 void TestOneScreenLimit() {
@@ -6523,6 +6557,7 @@ int main(int argc, char **argv) {
   TestPlainPagesKeepTheParagraphDirection();
   TestPreformattedLinesHaveTheirOwnDirection();
   TestLongPreLineIsBroken();
+  TestRuleHasItsOwnRow();
   TestOneScreenLimit();
   TestFirstRowOfAScreenIsDrawnWherePaginated();
   return 0;
