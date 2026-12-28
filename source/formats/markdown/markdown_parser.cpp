@@ -238,7 +238,7 @@ uint8_t Parse(Book *book, const char *path) {
   NormalizeNewlines(&raw);
   std::string normalized = NormalizeTextUtf8(std::move(raw));
   // The bytes this converter writes as tokens must come only from it.
-  DropControlBytes(&normalized, false);
+  DropControlBytes(&normalized);
   std::string plain_tokens;
   if (!ConvertMarkdownToPlainTokens(normalized, &plain_tokens))
     return BOOK_ERR_CORRUPT;

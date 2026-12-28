@@ -20,7 +20,7 @@ bool ReadAndDecode(const char* path, std::string* out_utf8) {
   if (!LooksLikeValidUtf8Bytes(*out_utf8)) {
     *out_utf8 = NormalizeTextUtf8(*out_utf8);
   }
-  DropControlBytes(out_utf8, true);
+  DropControlBytes(out_utf8);
 
   return true;
 }

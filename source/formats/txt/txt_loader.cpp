@@ -16,7 +16,7 @@ bool ReadAndNormalize(const char* path, std::string* out_utf8) {
 
     NormalizeNewlines(&raw);
     *out_utf8 = NormalizeTextUtf8(std::move(raw));
-    DropControlBytes(out_utf8, true);
+    DropControlBytes(out_utf8);
 
     return true;
 }

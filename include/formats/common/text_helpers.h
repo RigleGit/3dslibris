@@ -22,7 +22,7 @@ std::string NormalizeTextUtf8(std::string raw);
 void NormalizeNewlines(std::string *s);
 
 // A control byte left in a book's text is read as a page token or a marker:
-// drops all but tab and newlines, and keeps form feeds if asked to.
-void DropControlBytes(std::string *s, bool keep_form_feed);
+// drops all but tab and newlines. A form feed ends the line it is in.
+void DropControlBytes(std::string *s);
 
 std::string DecodeRtfToUtf8(const std::string &rtf);

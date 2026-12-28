@@ -98,15 +98,17 @@ void NormalizeNewlines(std::string *s) {
   s->resize(write);
 }
 
-void DropControlBytes(std::string *s, bool keep_form_feed) {
+void DropControlBytes(std::string *s) {
   if (!s)
     return;
   size_t write = 0;
   for (size_t read = 0; read < s->size(); read++) {
     const unsigned char c = (unsigned char)(*s)[read];
-    if (c >= 0x20 || c == '\t' || c == '\n' || c == '\r' ||
-        (c == '\f' && keep_form_feed))
+    if (c >= 0x20 || c == '\t' || c == '\n' || c == '\r')
       (*s)[write++] = (char)c;
+    else if (c == '\f' && write > 0 && (*s)[write - 1] != '\n' &&
+             read + 1 < s->size() && (*s)[read + 1] != '\n')
+      (*s)[write++] = '\n';
   }
   s->resize(write);
 }

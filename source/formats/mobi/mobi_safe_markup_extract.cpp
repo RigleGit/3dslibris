@@ -308,7 +308,7 @@ void Run(Core *c, const std::string &markup_utf8, size_t &i, size_t abs_base,
         if (html_entity_utils::DecodeHtmlEntityUtf8(
                 markup_utf8.substr(i + 1, semi - i - 1), &decoded)) {
           // As for raw ones below: the markers and tokens are ours alone.
-          DropControlBytes(&decoded, true);
+          DropControlBytes(&decoded);
           if (pending_space) {
             AppendSingleSpace(&out);
             pending_space = false;
