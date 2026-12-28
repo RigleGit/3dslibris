@@ -19,7 +19,6 @@ public:
   ~ChapterMenu();
   void SelectChapterForPage(u16 current_page);
 
-
 private:
   void BuildEntries(class Book *book, class Text *text,
                     std::vector<std::string> &labels,

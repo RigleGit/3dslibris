@@ -39,5 +39,14 @@ int main() {
                std::vector<uint16_t>(), 12),
            0);
 
+  // Entries out of reading order: a cover listed first that is at the end.
+  const std::vector<uint16_t> cover_last = {3833, 0, 4, 4, 10};
+  ExpectEq("skips an entry further on",
+           chapter_menu_utils::FindChapterIndexForPage(cover_last, 0), 1);
+  ExpectEq("selects the innermost entry of a shared page",
+           chapter_menu_utils::FindChapterIndexForPage(cover_last, 7), 3);
+  ExpectEq("selects the entry out of order on its page",
+           chapter_menu_utils::FindChapterIndexForPage(cover_last, 3833), 0);
+
   return 0;
 }
