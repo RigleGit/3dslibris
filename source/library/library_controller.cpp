@@ -749,9 +749,7 @@ void LibraryController::LoadFolderPath(const std::string &folder_path,
         book->coverAttempts = 0;
         book->coverRetryAfterMs = 0;
       }
-      delete[] book->coverPixels;
-      book->coverPixels = nullptr;
-      book->coverWidth = book->coverHeight = 0;
+      book->ReleaseCover();
     }
     root_books_.swap(app_.books);
     root_buttons_.swap(app_.buttons);
@@ -784,6 +782,19 @@ void LibraryController::LoadFolderPath(const std::string &folder_path,
                                   : "(null)",
            scanned ? 1u : 0u);
 #endif
+}
+
+void LibraryController::ForgetBookCaches() {
+  // Inside a folder the root books are kept aside, in root_books_.
+  const std::vector<Book *> *lists[] = {&app_.books, &root_books_};
+  for (const std::vector<Book *> *books : lists) {
+    for (Book *book : *books) {
+      book->metadataIndexTried = false;
+      book->ReleaseCover();
+      book->coverAttempts = 0;
+      book->coverRetryAfterMs = 0;
+    }
+  }
 }
 
 Book *LibraryController::RestoreSavedBookSelection(const char *folder,
@@ -957,6 +968,8 @@ size_t App::PauseBrowserJobs() { return library_controller_->PauseBrowserJobs();
 bool App::IsBrowserInsideFolder() const {
   return library_controller_->IsInsideFolder();
 }
+
+void App::ForgetBookCaches() { library_controller_->ForgetBookCaches(); }
 
 Book *App::RestoreSavedBookSelection(const char *folder,
                                      const char *filename) {

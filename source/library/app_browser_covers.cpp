@@ -75,10 +75,7 @@ void LibraryController::UnloadNonVisibleBrowserCoverCaches() {
       }
       if (!book->coverPixels)
         continue;
-      delete[] book->coverPixels;
-      book->coverPixels = nullptr;
-      book->coverWidth = 0;
-      book->coverHeight = 0;
+      book->ReleaseCover();
     }
     return;
   }
@@ -100,10 +97,7 @@ void LibraryController::UnloadNonVisibleBrowserCoverCaches() {
     }
     if (!book->coverPixels)
       continue;
-    delete[] book->coverPixels;
-    book->coverPixels = nullptr;
-    book->coverWidth = 0;
-    book->coverHeight = 0;
+    book->ReleaseCover();
   }
 }
 

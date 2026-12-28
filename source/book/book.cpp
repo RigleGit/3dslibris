@@ -140,10 +140,14 @@ Book::Book(const BookContext &c) : ctx(c) {
 // reporter is available.
 Book::~Book() {
   Close();
-  if (coverPixels) {
-    delete[] coverPixels;
-    coverPixels = nullptr;
-  }
+  ReleaseCover();
+}
+
+void Book::ReleaseCover() {
+  delete[] coverPixels;
+  coverPixels = nullptr;
+  coverWidth = 0;
+  coverHeight = 0;
 }
 
 IStatusReporter *Book::GetStatusReporter() {

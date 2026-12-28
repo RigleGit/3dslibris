@@ -35,6 +35,7 @@ struct Book {
   const char *GetFolderName() const { return folder.c_str(); }
   const char *GetFileName() const { return missing_name ? nullptr : filename.c_str(); }
   ~Book() { delete[] coverPixels; }
+  void ReleaseCover() { delete[] coverPixels; coverPixels=nullptr; coverWidth=coverHeight=0; }
 };
 struct Prefs {
   BrowserViewMode browser_view_mode=BROWSER_VIEW_GALLERY;

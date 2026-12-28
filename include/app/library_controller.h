@@ -59,6 +59,8 @@ public:
   size_t PauseBrowserJobs();
   bool IsInsideFolder() const;
   Book *RestoreSavedBookSelection(const char *folder, const char *filename);
+  // Covers and metadata of every listed book, the root's included.
+  void ForgetBookCaches();
   void OpenLibraryPreload();
   void RunLibraryPreloadFrame(const FrameInput &input);
   void ResumeLibraryPreload();

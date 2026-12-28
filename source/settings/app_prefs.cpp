@@ -1265,19 +1265,7 @@ void SettingsController::ClearAllCaches() {
 
   cover_cache::ResetMaintenance();
 
-  for (int i = 0; i < app_.BookCount(); i++) {
-    Book *b = app_.books[i];
-    if (!b)
-      continue;
-    if (b->coverPixels) {
-      delete[] b->coverPixels;
-      b->coverPixels = nullptr;
-    }
-    b->coverWidth = 0;
-    b->coverHeight = 0;
-    b->coverAttempts = 0;
-    b->metadataIndexTried = false;
-  }
+  app_.ForgetBookCaches();
 
   app_.MarkBookLayoutDirty();
 

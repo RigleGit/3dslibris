@@ -213,6 +213,8 @@ public:
 
   Book(const BookContext &ctx);
   ~Book();
+  //! Frees the cover thumbnail. The load counters are the caller's.
+  void ReleaseCover();
   Book(const Book &) = delete;
   Book &operator=(const Book &) = delete;
   format_t format;

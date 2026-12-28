@@ -305,6 +305,7 @@ public:
   void LoadVisibleBrowserCoverCaches();
   bool IsBrowserInsideFolder() const;
   Book *RestoreSavedBookSelection(const char *folder, const char *filename);
+  void ForgetBookCaches();
 
 private:
   static App *s_instance_;

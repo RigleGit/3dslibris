@@ -70,6 +70,7 @@ class Book {
 public:
   explicit Book(const BookContext & = BookContext()) {}
   ~Book() { delete[] coverPixels; }
+  void ReleaseCover() { delete[] coverPixels; coverPixels=nullptr; coverWidth=coverHeight=0; }
   format_t format=FORMAT_UNDEF; bool metadataIndexTried=false, tocResolveTried=false, tocResolved=false;
   u16 *coverPixels=nullptr; int coverWidth=0, coverHeight=0; u8 coverAttempts=0;
   u64 coverRetryAfterMs=0; std::string coverImagePath;

@@ -225,18 +225,13 @@ void LibraryController::CloseLibraryPreload() {
   preload_->book.reset();
   // Reload disk data only. Selection pointers survive sorting and no source
   // extraction is admitted while leaving this screen.
+  ForgetBookCaches();
   const auto refresh = [](const std::vector<Book *> &books) {
     for (Book *book : books) {
       if (!book->IsBrowserFolder()) {
-        book->metadataIndexTried = false;
         book->TryLoadMetadataFromCache();
         book->ClearBrowserDisplayNameCache();
       }
-      delete[] book->coverPixels;
-      book->coverPixels = nullptr;
-      book->coverWidth = book->coverHeight = 0;
-      book->coverAttempts = 0;
-      book->coverRetryAfterMs = 0;
     }
   };
   refresh(app_.books);

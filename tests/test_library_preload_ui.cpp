@@ -25,6 +25,7 @@ struct Book {
   bool tracked;u16 *coverPixels=nullptr;int coverWidth=0,coverHeight=0,coverAttempts=0;u64 coverRetryAfterMs=0;
   Book(const BookContext &,bool track=true):tracked(track) {if(tracked){++live_books;if(live_books>max_books)max_books=live_books;}}
   ~Book() {if(tracked)--live_books;delete[] coverPixels;}
+  void ReleaseCover() {delete[] coverPixels;coverPixels=nullptr;coverWidth=coverHeight=0;}
   bool TryLoadMetadataFromCache() {++cache_reads;return true;}
   void ClearBrowserDisplayNameCache() {}
   void SetFolderName(const std::string &s) {path=s;}
@@ -46,6 +47,7 @@ static uint64_t PreloadClock() {return 0;}
 static std::string PreloadPath(Book *b) {return b->directory ? b->path : b->path+"/"+b->name;}
 namespace cover_cache {bool EnableFullRetention() {return retention_ok;}
 bool TryLoad(Book *,const std::string &) {++cover_reads;return false;}
+void ResetMaintenance() {}
 }
 namespace library_metadata {
 Status Prepare(const std::string &path,Value *out,Cancelled cancel,void *ctx,bool cache_only) {
@@ -69,7 +71,26 @@ Result Prepare(Book *book,const std::string &path,bool,bool,bool cache_only) {
 }
 }
 struct Prefs {BrowserViewMode browser_view_mode=BROWSER_VIEW_GALLERY;};
+struct LibraryController;
+enum {PREFS_BUTTON_CLEAR_CACHE=0};
+struct SettingsRow {void SetLabel2(const std::string &) {}};
+namespace paths {
+std::string GetEpubCacheDir() {return "";}
+std::string GetMobiCacheDir() {return "";}
+std::string GetFb2CacheDir() {return "";}
+std::string GetMobiCoverMetaCacheDir() {return "";}
+std::string GetMetaCacheDir() {return "";}
+std::string GetCoverCacheDir() {return "";}
+}
+namespace settings {void DeleteCacheDirectoryContents(const char *) {}}
 struct App {
+ LibraryController *library_controller_=nullptr;
+ SettingsRow prefsButtons[1];
+ void ForgetBookCaches();
+ void CloseBookToReopenLater() {}
+ void MarkBookLayoutDirty() {}
+ void PrintStatus(const char *) {}
+ void MarkPrefsDirty() {}
  std::vector<Book*> books;std::unique_ptr<Text> ts{new Text};std::unique_ptr<Prefs> prefs{new Prefs};
  Book *selected=nullptr;int page=0;unsigned settings_shown=0;
  Book *GetSelectedBook() {return selected;}
@@ -107,6 +128,7 @@ struct LibraryController {
  std::unique_ptr<LibraryPreloadSession>preload_{new LibraryPreloadSession};
  unsigned draws=0,closed=0;
  LibraryController(App &a):app_(a){}
+ void ForgetBookCaches();
  static bool PreloadRoot(void*,size_t,library_walk::Entry*);
  static bool PreloadCancelled(void*);
  Book *PreloadBook(const library_walk::Entry&);
@@ -121,8 +143,25 @@ struct LibraryController {
 };
 static std::string FitPreload(Text *,const std::string &text) {return text;}
 #include "ui/scoped_text_state.h"
+struct SettingsController {App &app_;void ClearAllCaches();};
 #include "preload_ui.inc"
+// "Clear cache" inside a folder also forgets the root books hidden behind it.
+static void TestClearCachesCoversTheHiddenRoot() {
+ App app;LibraryController owner(app);app.library_controller_=&owner;
+ Book root{BookContext(),false},child{BookContext(),false};
+ owner.root_books_={&root};app.books={&child};
+ for(Book *book:{&root,&child}) {
+   book->coverPixels=new u16[1];book->coverWidth=book->coverHeight=1;
+   book->coverAttempts=3;book->coverRetryAfterMs=99;book->metadataIndexTried=true;
+ }
+ SettingsController{app}.ClearAllCaches();
+ for(Book *book:{&root,&child}) {
+   assert(!book->coverPixels && !book->coverWidth && !book->coverHeight);
+   assert(!book->coverAttempts && !book->coverRetryAfterMs && !book->metadataIndexTried);
+ }
+}
 int main() {
+ TestClearCachesCoversTheHiddenRoot();
  App app;LibraryController owner(app);FrameInput input;
  // Root book objects stand in for the retained browser inventory, excluded from temporary accounting.
  Book root{BookContext(),false},child{BookContext(),false};root.path="/library";root.name="bad.epub";
