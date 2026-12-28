@@ -13,9 +13,10 @@ uint16_t FindChapterIndexForPage(const std::vector<uint16_t> &chapter_pages,
 // when the menu sees the idle frames too.
 bool ShouldHandleMenuFrame(uint32_t keys_down, bool resolving_target);
 
-// Entries of a strong MOBI/KF8 TOC carry exact pages (mapped directly from the
-// text position of each entry). Searching the pages for the title again can
-// only move them, for instance onto a contents list that repeats the title.
+// A chapter's stored page is where its heading was laid out, except in MOBI/KF8
+// without a strong TOC, where it is estimated from the text position. Searching
+// the pages for an exact title again can only move it, for instance onto the
+// book's own list of contents.
 bool ShouldApproximateTarget(bool mobi_family, bool strong_toc);
 
 } // namespace chapter_menu_utils

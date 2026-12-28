@@ -49,13 +49,14 @@ int main() {
   if (!chapter_menu_utils::ShouldHandleMenuFrame(1, true))
     Fail("a key edge during a pending resolve is handled");
 
-  // A strong MOBI/KF8 TOC keeps its exact pages; everything else may be refined.
+  // Only MOBI/KF8 pages can be estimates, and not those of a strong TOC.
   if (chapter_menu_utils::ShouldApproximateTarget(true, true))
     Fail("strong MOBI TOC pages are exact and are not searched again");
   if (!chapter_menu_utils::ShouldApproximateTarget(true, false))
     Fail("mixed MOBI TOC pages may be refined");
-  if (!chapter_menu_utils::ShouldApproximateTarget(false, true))
-    Fail("other formats keep their refinement");
+  if (chapter_menu_utils::ShouldApproximateTarget(false, true) ||
+      chapter_menu_utils::ShouldApproximateTarget(false, false))
+    Fail("other formats use the stored page");
 
   return 0;
 }

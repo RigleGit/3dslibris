@@ -74,8 +74,13 @@ static void EvaluateApproxPage(Book *, u16 p, const std::string &, u16,
     *best = p;
   }
 }
-static bool FindApproxTitlePage(Book *, const std::string &, u16, u16 *) {
-  std::abort();
+// Stands for the search over the whole book: it finds the title in the book's
+// own list of contents, a few pages before the heading.
+static unsigned title_searches = 0;
+static bool FindApproxTitlePage(Book *, const std::string &, u16, u16 *out) {
+  ++title_searches;
+  *out = 405;
+  return true;
 }
 struct PagedListMenu {
   std::vector<u16> hints = {420};
@@ -131,4 +136,21 @@ int main() {
   while (!menu.ResolveTargetPage(0, &page))
     assert(++frames < 2000);
   assert(page == 420 && menu.approx_page_cache[0] == -2);
+  // Only MOBI searches for titles. Everywhere else the stored page is where
+  // the heading was laid out, also before the book has a page cache.
+  book.resident = false;
+  for (const char *name : {"a.docx", "a.md", "a.odt", "a.epub", "a.fb2",
+                           "a.txt", "a.rtf", "a.pdf", "a.xps", "a.cbz"}) {
+    book.name = name;
+    menu.approx_page_cache[0] = -1;
+    assert(menu.ResolveTargetPage(0, &page));
+    if (page != 420 || title_searches) {
+      std::fprintf(stderr, "%s: went to %u instead of the stored 420\n", name,
+                   (unsigned)page);
+      return 1;
+    }
+  }
+  book.name = "test.mobi";
+  menu.approx_page_cache[0] = -1;
+  assert(menu.ResolveTargetPage(0, &page) && page == 405 && title_searches == 1);
 }
