@@ -170,7 +170,7 @@ static bool RejectMobiStructuredTocTitle(const std::string &in) {
 static std::string NormalizeHeadingNeedle(const std::string &s) {
   std::string trimmed = plain_parser::TrimAsciiWhitespace(s);
   for (size_t i = 0; i < trimmed.size(); i++) {
-    if (trimmed[i] == '|')
+    if (trimmed[i] == '|' || trimmed[i] == ':')
       trimmed[i] = ' ';
   }
   return plain_parser::CollapseAsciiWhitespace(

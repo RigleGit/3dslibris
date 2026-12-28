@@ -39,24 +39,5 @@ int main() {
                std::vector<uint16_t>(), 12),
            0);
 
-  // Idle frames reach the menu only while an entry is being resolved.
-  if (chapter_menu_utils::ShouldHandleMenuFrame(0, false))
-    Fail("idle frame without a pending resolve is skipped");
-  if (!chapter_menu_utils::ShouldHandleMenuFrame(0, true))
-    Fail("idle frame is handled while the target page is being resolved");
-  if (!chapter_menu_utils::ShouldHandleMenuFrame(1, false))
-    Fail("a key edge is always handled");
-  if (!chapter_menu_utils::ShouldHandleMenuFrame(1, true))
-    Fail("a key edge during a pending resolve is handled");
-
-  // Only MOBI/KF8 pages can be estimates, and not those of a strong TOC.
-  if (chapter_menu_utils::ShouldApproximateTarget(true, true))
-    Fail("strong MOBI TOC pages are exact and are not searched again");
-  if (!chapter_menu_utils::ShouldApproximateTarget(true, false))
-    Fail("mixed MOBI TOC pages may be refined");
-  if (chapter_menu_utils::ShouldApproximateTarget(false, true) ||
-      chapter_menu_utils::ShouldApproximateTarget(false, false))
-    Fail("other formats use the stored page");
-
   return 0;
 }

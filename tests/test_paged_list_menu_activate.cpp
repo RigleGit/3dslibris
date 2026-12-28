@@ -49,7 +49,6 @@ public:
   void *status_reporter = nullptr;
   Text *ts = nullptr;
   Context context_;
-  bool ResolveTargetPage(u16, u16 *) { return true; }
   void ActivateSelected();
 };
 

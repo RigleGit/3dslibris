@@ -27,6 +27,9 @@
 #include "formats/mobi/mobi_page_cache.h"
 #include "formats/mobi/mobi_kf8.h"
 #include "formats/mobi/mobi_parser.h"
+#include "formats/mobi/mobi_toc_finalize.h"
+#include "formats/mobi/mobi_toc_apply.h"
+#include "formats/mobi/mobi_book_hooks.h"
 #include "formats/common/page_cache_utils.h"
 #include "formats/epub/epub_page_cache.h"
 #include <unistd.h>
@@ -5691,6 +5694,55 @@ void TestMobi7ChapterInsideMultiPageParagraph() {
 }
 
 
+// The preparation decides each chapter's page once, and the index uses it.
+void TestMobiChapterHeadingPages() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  // One string per page, a line per heading or sentence.
+  const char *pages[] = {
+      "cover",
+      "Contents\nPreface\nChapter 2: A Civil Mission\nChapter 9: The Trade\nPart One",
+      "prose that runs on\nand on",
+      "end of the foreword\nChapter 2\nA Civil Mission\nmore prose",
+      "Preface\nI began writing this\nsome prose\nand some more",
+      "some more prose\nand the last of it\nChapter 9",
+      "The trade went on\nmore prose",
+      "prose"};
+  for (const char *source : pages) {
+    std::vector<u32> buf(source, source + strlen(source));
+    book.AppendPage()->SetBuffer(buf.data(), (int)buf.size());
+  }
+  std::vector<u32> cursors;
+  for (u32 i = 0; i < 8; ++i)
+    cursors.push_back(i * 100);
+  const std::vector<std::pair<u32, u32> > map = {{0u, 0u}, {800u, 800u}};
+  const mobi_toc_finalize::FinalizeCallbacks hooks =
+      mobi_book_hooks::Make().make_finalize_callbacks();
+  const mobi_toc_apply::BuildCallbacks callbacks = {
+      hooks.normalize_heading_needle, hooks.page_has_heading_needle,
+      hooks.add_chapter_at_page_if_unique};
+  // Every position is an estimate one or more pages short.
+  const std::vector<mobi_structured_toc_parser::MobiStructuredTocEntry> toc = {
+      {"Preface", 210u, 0},
+      {"Chapter 2: A Civil Mission", 220u, 0},
+      {"Chapter 9: The Trade", 410u, 0},
+      {"Part One", 700u, 0}};
+  size_t direct = 0;
+  mobi_toc_apply::BuildChaptersFromStructuredToc(
+      &book, toc, 800u, &direct, true, map, cursors, callbacks, nullptr);
+  const std::vector<ChapterEntry> &chapters = book.GetChapters();
+  test::ExpectEq("every entry has its own page", (int)chapters.size(), 4);
+  if (chapters.size() != 4)
+    return;
+  test::ExpectEq("not the list of contents", (int)chapters[0].page, 4);
+  test::ExpectEq("a title whose colon is a line break", (int)chapters[1].page, 3);
+  test::ExpectEq("a label that ends its page", (int)chapters[2].page, 5);
+  printf("PASS: MOBI chapter heading pages\n");
+}
+
+
 // Inline links of MOBI/AZW3 bodies: <a filepos=N> becomes a selectable link
 // whose target page comes from the same position map as the TOC.
 struct LinkOutcome {
@@ -6078,6 +6130,7 @@ int main(int argc, char **argv) {
     else if(std::string(argv[1])=="mobi-stream") TestMobiStreamIdentity();
     else if(std::string(argv[1])=="kf8") TestKf8Reading();
     else if(std::string(argv[1])=="mobi-links") TestMobiInlineLinks();
+    else if(std::string(argv[1])=="mobi-headings") TestMobiChapterHeadingPages();
     else if(std::string(argv[1])=="mobi7-midpara") TestMobi7ChapterInsideMultiPageParagraph();
     else if(std::string(argv[1])=="stream-persistence") TestStreamPersistenceFailure();
     else if(std::string(argv[1])=="page-alignment") {
@@ -6175,6 +6228,7 @@ int main(int argc, char **argv) {
   TestEveryWordIsDrawn();
   TestMobiParseCloseCachedReopenAndRecovery();
   TestKf8Reading();
+  TestMobiChapterHeadingPages();
   TestMobi7ChapterInsideMultiPageParagraph();
   TestMobiInlineLinks();
   TestEpubInterruptedSpineAndRecovery();

@@ -167,22 +167,53 @@ struct Session::State {
   bool precise, search, has_pos = false, interpolate_runs = false;
   enum Phase { Entry, Near, Scan, Commit, Done } phase = Entry;
   int best = -1;
-  std::string clean, needle;
+  // `label` is "chapter 9" of "Chapter 9: Title": a page may end with it, or
+  // word the rest differently from the index.
+  std::string clean, needle, label;
+  std::set<std::string> titles;
   std::set<u16> used;
   const std::map<u16, std::vector<std::string> > *page_lines = NULL;
-  bool Matches(unsigned page) {
+  std::string Normalize(const std::string &text) const {
+    return callbacks.normalize_heading_needle
+               ? callbacks.normalize_heading_needle(text)
+               : text;
+  }
+  // A list of contents names every chapter, and is not where any of them is.
+  bool IsContentsList(const std::vector<std::string> &lines) const {
+    size_t text = 0, listed = 0;
+    for (const std::string &line : lines) {
+      const std::string norm = Normalize(line);
+      if (norm.empty())
+        continue;
+      ++text;
+      listed += titles.count(norm);
+    }
+    return listed >= 4 && listed * 2 >= text;
+  }
+  bool Matches(unsigned page, bool by_label) {
+    if (!callbacks.page_has_heading_needle)
+      return false;
+    std::vector<std::string> extracted;
+    const std::vector<std::string> *lines = NULL;
     if (page_lines) {
       const std::map<u16, std::vector<std::string> >::const_iterator it =
           page_lines->find((u16)page);
       if (it != page_lines->end())
-        return callbacks.page_has_heading_needle &&
-               callbacks.page_has_heading_needle(it->second, needle);
+        lines = &it->second;
     }
-    return callbacks.page_has_heading_needle &&
-           callbacks.page_has_heading_needle(
-               page_text_extract_utils::ExtractTextLinesFromPage(
-                   book->GetPage(page)),
-               needle);
+    if (!lines) {
+      extracted = page_text_extract_utils::ExtractTextLinesFromPage(
+          book->GetPage(page));
+      lines = &extracted;
+    }
+    bool found = false;
+    if (by_label) {
+      for (size_t i = 0; !found && i < lines->size(); ++i)
+        found = Normalize((*lines)[i]) == label;
+    } else {
+      found = callbacks.page_has_heading_needle(*lines, needle);
+    }
+    return found && !IsContentsList(*lines);
   }
 };
 Session::Session() : state_(NULL) {}
@@ -212,6 +243,10 @@ bool Session::Begin(Book *book,
   for (const auto &e : *entries)
     if (e.pos == kMobiNullIndex)
       s.search = true;
+  for (const auto &e : *entries)
+    s.titles.insert(s.Normalize(CollapseAsciiWhitespaceLocal(
+        TrimAsciiWhitespaceLocal(e.title))));
+  s.titles.erase(std::string());
   if (entries->empty() || !s.count)
     s.phase = State::Done;
   return true;
@@ -249,9 +284,10 @@ bool Session::Step() {
       ++s.entry;
       return false;
     }
-    s.needle = s.callbacks.normalize_heading_needle
-                   ? s.callbacks.normalize_heading_needle(s.clean)
-                   : s.clean;
+    s.needle = s.Normalize(s.clean);
+    const size_t colon = s.clean.find(':');
+    s.label = colon == std::string::npos ? std::string()
+                                         : s.Normalize(s.clean.substr(0, colon));
     s.has_pos = e.pos != kMobiNullIndex;
     s.best = -1;
     s.probe = 0;
@@ -271,22 +307,26 @@ bool Session::Step() {
       s.phase = s.search && s.callbacks.page_has_heading_needle ? State::Scan
                                                                 : State::Commit;
   } else if (s.phase == State::Near) {
-    // Exactly the previous order: guess, guess-1, guess+1, ... radius four.
-    const int delta = (s.probe + 1) / 2;
-    const int page = s.best + (s.probe % 2 ? -delta : delta);
+    // guess, guess-1, guess+1, ... radius four: first for the whole title,
+    // then again for a line that is only its label.
+    const bool by_label = s.probe >= 9;
+    const unsigned step = s.probe % 9;
+    const int delta = (step + 1) / 2;
+    const int page = s.best + (step % 2 ? -delta : delta);
     ++s.probe;
-    if (page >= 0 && page < (int)s.count && s.needle.size() >= 3 &&
-        s.Matches(page)) {
+    if (page >= 0 && page < (int)s.count &&
+        (by_label ? s.label : s.needle).size() >= 3 &&
+        s.Matches(page, by_label)) {
       s.best = page;
       s.phase = State::Commit;
-    } else if (s.probe == 9)
+    } else if (s.probe == (s.label.empty() ? 9u : 18u))
       s.phase = State::Commit;
   } else if (s.phase == State::Scan) {
     if (s.probe == s.count)
       s.phase = State::Commit;
     else {
       const unsigned p = (s.scan_start + s.probe++) % s.count;
-      if (s.Matches(p)) {
+      if (s.Matches(p, false)) {
         s.best = p;
         s.phase = State::Commit;
       }

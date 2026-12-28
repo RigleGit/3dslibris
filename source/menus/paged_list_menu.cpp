@@ -411,9 +411,6 @@ void PagedListMenu::ActivateSelected() {
   }
 
   u16 target_page = target_pages[selected];
-  const bool resolved = ResolveTargetPage(selected, &target_page);
-  if (!resolved)
-    return; // A cooperative target resolver may still be reading its pages.
 
   DBG_LOGF(status_reporter, "LIST activate title=%s sel=%u target=%u cur=%u",
            header_title.c_str(), (unsigned)selected, (unsigned)target_page,
@@ -430,15 +427,6 @@ void PagedListMenu::ActivateSelected() {
   context_.ShowCurrentBookView();
   book_renderer::DrawCurrentView(book, ts);
   context_.RequestStatusRedraw();
-}
-
-bool PagedListMenu::ResolveTargetPage(u16 index, u16 *page_out) {
-  if (!page_out)
-    return false;
-  if (index >= target_pages.size())
-    return false;
-  *page_out = target_pages[index];
-  return true;
 }
 
 u16 PagedListMenu::GetPageStart(u16 page_index) const {
