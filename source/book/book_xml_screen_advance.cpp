@@ -58,6 +58,26 @@ static int FirstRowHeight(const parsedata_t *p, int lineheight) {
   return height;
 }
 
+// The pen goes to the top of the screen just opened.
+static void MoveToScreenTop(parsedata_t *p) {
+  p->pen.x = p->ts->margin.left;
+  p->pen.y = p->ts->margin.top + FirstRowHeight(p, p->ts->GetHeight());
+  p->linebegan = false;
+  p->current_screen_has_drawable_content = false;
+  // Spacing queued before belongs to the screen just left.
+  book_xml_screen_advance::ClearPendingBlockSpacing(p);
+}
+
+// Empties the page buffer and opens the next page, writing again what is in
+// force.
+static void StartPage(parsedata_t *p, bool restore_pre) {
+  parse_reset_page_buffer(p);
+  book_xml_parser_style_utils::RestoreParsedStyleMarkers(p, restore_pre);
+  book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
+  p->screen = 0;
+  MoveToScreenTop(p);
+}
+
 static int CountRenderableLineSlots(int pen_y, int max_height,
                                     int bottom_margin, int line_step) {
   if (line_step <= 0)
@@ -222,61 +242,32 @@ void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight) {
     return;
 
   p->perf_page_overflows++;
-  if (p->screen == 1) {
-    FlushSpreadCarry(p);
-    Page *page = p->book->AppendPage();
-    paragraph_direction::StorePage(
-        page, p->buf, p->buflen, p->search_events,
-        book_xml_screen_advance::BookPixelSize(p));
-
-    parse_reset_page_buffer(p);
-    book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);
-    book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
-    p->screen = 0;
-  } else {
-    AppendScreenBreakIfNeeded(p);
-    p->screen = 1;
-  }
-
-  p->pen.x = ts->margin.left;
-  p->pen.y = ts->margin.top + FirstRowHeight(p, lineheight);
-  p->linebegan = false;
-  p->current_screen_has_drawable_content = false;
-  // Pending spacing accumulated before the overflow is no longer relevant;
-  // we are at the top of a fresh screen/page.
-  ClearPendingBlockSpacing(p);
+  AdvanceParsedScreen(p);
 }
 
-void AdvanceParsedScreen(parsedata_t *p) {
+void ClosePage(parsedata_t *p, bool restore_pre) {
+  if (!p || !p->ts || !p->book)
+    return;
+  FlushSpreadCarry(p);
+  Page *page = p->book->AppendPage();
+  paragraph_direction::StorePage(page, p->buf, p->buflen, p->search_events,
+                                 BookPixelSize(p));
+  StartPage(p, restore_pre);
+}
+
+void AdvanceParsedScreen(parsedata_t *p, bool restore_pre) {
   if (!p || !p->ts || !p->book)
     return;
 
-  ClearPendingBlockSpacing(p);
-
-  Text *ts = p->ts;
-
   if (p->screen == 1) {
-    FlushSpreadCarry(p);
-    Page *page = p->book->AppendPage();
-    paragraph_direction::StorePage(
-        page, p->buf, p->buflen, p->search_events,
-        book_xml_screen_advance::BookPixelSize(p));
-    parse_reset_page_buffer(p);
-    book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);
-    book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
-    p->screen = 0;
-  } else {
-    // Important: parser state alone is not enough. The page renderer must also
-    // see a marker in the buffer so it switches from the first reading screen
-    // to the second one at the same point.
-    AppendScreenBreakIfNeeded(p);
-    p->screen = 1;
+    ClosePage(p, restore_pre);
+    return;
   }
-
-  p->current_screen_has_drawable_content = false;
-  p->pen.x = ts->margin.left;
-  p->pen.y = ts->margin.top + FirstRowHeight(p, ts->GetHeight());
-  p->linebegan = false;
+  // Parser state alone is not enough: the page renderer must see a marker in
+  // the buffer to change screen at the same point.
+  AppendScreenBreakIfNeeded(p);
+  p->screen = 1;
+  MoveToScreenTop(p);
 }
 
 static void RegisterCarryAnchors(Book *book, SpreadCarry &carry) {
@@ -350,15 +341,7 @@ bool HoldPageForSpreadBreak(parsedata_t *p, bool barrier) {
   carry.book_pixel_size = BookPixelSize(p);
   carry.pending = true;
   carry.second_screen_open = second_open;
-  parse_reset_page_buffer(p);
-  p->screen = 0;
-  book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);
-  book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
-  ClearPendingBlockSpacing(p);
-  p->pen.x = p->ts->margin.left;
-  p->pen.y = p->ts->margin.top + FirstRowHeight(p, p->ts->GetHeight());
-  p->linebegan = false;
-  p->current_screen_has_drawable_content = false;
+  StartPage(p, true);
   return true;
 }
 

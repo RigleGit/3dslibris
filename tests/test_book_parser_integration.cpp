@@ -31,6 +31,7 @@
 #include "formats/mobi/mobi_toc_apply.h"
 #include "formats/mobi/mobi_book_hooks.h"
 #include "formats/common/page_cache_utils.h"
+#include "formats/mobi/mobi_image_token.h"
 #include "formats/epub/epub_page_cache.h"
 #include <unistd.h>
 #include "minizip/unzip.h"
@@ -6073,8 +6074,54 @@ void TestOldPageCacheIsRefused() {
 
 #include "format_list_cases.h"
 
+// A page closed in the middle of a right-to-left paragraph keeps its direction,
+// whatever closed it: a picture with a page of its own, or a full page.
+void TestPlainPagesKeepTheParagraphDirection() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  // 100x600: taller than a screen.
+  test::ExpectTrue("store picture", book.StoreFb2InlineImage("tall",
+      "iVBORw0KGgoAAAANSUhEUgAAAGQAAAJYCAAAAAApfzdzAAAAH0lEQVR42u3BAQEAAACCIP+vb"
+      "kQoAAAAAAAAAAAAng1aOAABN/uSUAAAAABJRU5ErkJggg=="));
+  const u16 id = book.RegisterInlineImage("fb2:tall");
+  unsigned char hi = 0, lo = 0;
+  test::ExpectTrue("picture id", mobi_image_token::Encode(id, &hi, &lo));
+  std::string words;
+  for (int i = 0; i < 40; ++i)
+    words += "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d ";
+  std::string source = words;
+  source += (char)TEXT_IMAGE;
+  source += (char)hi;
+  source += (char)lo;
+  source += words + "\n";
+  test::ExpectEq("plain text parses",
+                 (int)plain_parser::ParseBuffer(&book, source, false), 0);
+  bool picture_seen = false, after_picture = false;
+  for (int n = 0; n < book.GetPageCount(); ++n) {
+    const u32 *buf = book.GetPage(n)->GetBuffer();
+    const int len = book.GetPage(n)->GetLength();
+    bool marked = false;
+    for (int i = 0; i < len; i = text_token_utils::NextToken(buf, len, i)) {
+      if (buf[i] == TEXT_PARAGRAPH_RTL)
+        marked = true;
+      if (buf[i] == TEXT_IMAGE)
+        picture_seen = true;
+      if (buf[i] >= 0x5d0 && buf[i] <= 0x5ea) {
+        test::ExpectTrue(("direction on page " + std::to_string(n)).c_str(),
+                         marked);
+        after_picture = after_picture || picture_seen;
+      }
+    }
+  }
+  test::ExpectTrue("Hebrew follows the picture", after_picture);
+}
+
 int main(int argc, char **argv) {
   if(argc==2) {
+    if(std::string(argv[1])=="plain-direction") TestPlainPagesKeepTheParagraphDirection();
+    else
     if(std::string(argv[1])=="old-page-cache") TestOldPageCacheIsRefused();
     else if(std::string(argv[1])=="mobi-lookahead") TestMobiLookaheadEnd();
     else if(std::string(argv[1])=="reflow-preparation") TestSharedReflowPreparation();
@@ -6243,5 +6290,6 @@ int main(int argc, char **argv) {
   TestNullAndEmptyInputHandling();
   TestOldPageCacheIsRefused();
   TestFormatListsAgree();
+  TestPlainPagesKeepTheParagraphDirection();
   return 0;
 }

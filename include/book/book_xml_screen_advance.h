@@ -65,7 +65,14 @@ void ClearPendingBlockSpacing(parsedata_t *p);
 void AdvanceParsedPageOnOverflow(parsedata_t *p, int lineheight);
 
 // Commit the current screen/page and reset pen to the top of the next screen.
-void AdvanceParsedScreen(parsedata_t *p);
+// \a restore_pre is false for a plain text stream, whose <pre> on the stack is
+// no element of the document and marks no page.
+void AdvanceParsedScreen(parsedata_t *p, bool restore_pre = true);
+
+// The page buffer becomes a page of the book, whichever screen it was on, and
+// the next one starts at the top of its first screen with everything in force
+// written again.
+void ClosePage(parsedata_t *p, bool restore_pre = true);
 
 // Append the page held in p->spread_carry (if any) to the book. Every path
 // that appends a page of the current document calls this first, so the held

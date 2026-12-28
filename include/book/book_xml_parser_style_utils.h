@@ -271,7 +271,7 @@ inline void SyncParsedColorMarkers(parsedata_t *p) {
   }
 }
 
-inline void RestoreParsedStyleMarkers(parsedata_t *p) {
+inline void RestoreParsedStyleMarkers(parsedata_t *p, bool restore_pre = true) {
   if (!p)
     return;
   if (p->paragraph_direction == paragraph_direction::RIGHT_TO_LEFT)
@@ -287,7 +287,7 @@ inline void RestoreParsedStyleMarkers(parsedata_t *p) {
     parse_append_page_byte(p, TEXT_BG_COLOR);
     parse_append_page_byte(p, p->emitted_bg_color);
   }
-  if (parse_in(p, TAG_PRE))
+  if (restore_pre && parse_in(p, TAG_PRE))
     parse_append_page_byte(p, TEXT_PRE_ON);
   if (p->superscript)
     parse_append_page_byte(p, TEXT_SUPERSCRIPT_ON);

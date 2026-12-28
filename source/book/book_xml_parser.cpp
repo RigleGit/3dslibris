@@ -545,23 +545,9 @@ void end(void *data, const char *el) {
       return;
     }
     page_search::Annotate(p->search_events, p->buflen, page_search::Barrier);
-    book_xml_screen_advance::FlushSpreadCarry(p);
-    // Save off our last page.
-    Page *page = p->book->AppendPage();
-    paragraph_direction::StorePage(
-        page, p->buf, p->buflen, p->search_events,
-        book_xml_screen_advance::BookPixelSize(p));
-    parse_reset_page_buffer(p);
-    // Retain styles across the page.
-    book_xml_parser_style_utils::RestoreParsedStyleMarkers(p);
-    RestoreParsedInlineLinkMarker(p);
-    // Another body may follow in the same file (FB2 notes): it opens a page.
-    p->screen = 0;
-    p->pen.x = ts->margin.left;
-    p->pen.y = ts->margin.top + ts->GetHeight();
-    p->linebegan = false;
-    p->current_screen_has_drawable_content = false;
-    book_xml_screen_advance::ClearPendingBlockSpacing(p);
+    // Save off our last page. Another body may follow in the same file (FB2
+    // notes): it opens a page, with the styles retained.
+    book_xml_screen_advance::ClosePage(p);
     parse_pop(p);
     return;
   }

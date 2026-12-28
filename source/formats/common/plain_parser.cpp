@@ -164,60 +164,6 @@ static void FinalizePlainPage(parsedata_t *p) {
   }
 }
 
-static void PlainAdvanceScreen(parsedata_t *p) {
-  if (!p || !p->ts || !p->book)
-    return;
-
-  Text *ts = p->ts;
-  if (p->screen == 1) {
-    Page *page = p->book->AppendPage();
-    paragraph_direction::StorePage(
-        page, p->buf, p->buflen, p->search_events,
-        book_xml_screen_advance::BookPixelSize(p));
-    parse_reset_page_buffer(p);
-    if (p->italic)
-      parse_append_page_byte(p, TEXT_ITALIC_ON);
-    if (p->bold)
-      parse_append_page_byte(p, TEXT_BOLD_ON);
-    if (p->mono)
-      parse_append_page_byte(p, TEXT_MONO_ON);
-    book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
-    p->screen = 0;
-  } else {
-    book_xml_screen_advance::AppendScreenBreakIfNeeded(p);
-    p->screen = 1;
-  }
-
-  p->pen.x = ts->margin.left;
-  p->pen.y = ts->margin.top + ts->GetHeight();
-  p->linebegan = false;
-}
-
-static bool PlainForceAdvancePageForBufferLimit(parsedata_t *p, void *ctx) {
-  (void)ctx;
-  if (!p || !p->ts || !p->book)
-    return false;
-
-  Text *ts = p->ts;
-  Page *page = p->book->AppendPage();
-  paragraph_direction::StorePage(
-      page, p->buf, p->buflen, p->search_events,
-      book_xml_screen_advance::BookPixelSize(p));
-  parse_reset_page_buffer(p);
-  if (p->italic)
-    parse_append_page_byte(p, TEXT_ITALIC_ON);
-  if (p->bold)
-    parse_append_page_byte(p, TEXT_BOLD_ON);
-  if (p->mono)
-    parse_append_page_byte(p, TEXT_MONO_ON);
-  book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
-  p->screen = 0;
-  p->pen.x = ts->margin.left;
-  p->pen.y = ts->margin.top + ts->GetHeight();
-  p->linebegan = false;
-  return true;
-}
-
 static void ApplyPlainStyle(parsedata_t *p, bool bold, bool italic,
                             bool mono) {
   book_xml_parser_support::QueueDeferredStyleSync(
@@ -260,7 +206,7 @@ static bool ApplyPlainHeadingKeepWithNext(parsedata_t *p, int heading_level,
   req.linespacing = p->ts->linespacing;
   req.heading_level = heading_level;
   if (heading_layout::ShouldAdvanceHeadingForKeepWithNext(req)) {
-    PlainAdvanceScreen(p);
+    book_xml_screen_advance::AdvanceParsedScreen(p, false);
     return true;
   }
   return false;
@@ -276,7 +222,7 @@ static void PlainAdvanceScreenOnOverflow(parsedata_t *p) {
               p->ts->margin.bottom));
   if (text_render_layout_utils::CurrentLineBeyondReadingScreen(
           p->pen.y, metrics.max_height, metrics.bottom_margin)) {
-    PlainAdvanceScreen(p);
+    book_xml_screen_advance::AdvanceParsedScreen(p, false);
   }
 }
 
@@ -288,7 +234,7 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
   const size_t token_len = INLINE_IMAGE_TOKEN_WORDS;
   // Room also for a screen break and a newline before the picture.
   if (p->buflen > 0 && ((size_t)p->buflen + token_len + 2) > PAGEBUFSIZE)
-    PlainForceAdvancePageForBufferLimit(p, NULL);
+    book_xml_screen_advance::ClosePage(p, false);
 
   Text *ts = p->ts;
   InlineImageLayoutPlan image_plan{};
@@ -302,7 +248,7 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
   book_xml_screen_advance::SetPictureTopGap(&image_plan, gap);
 
   if (image_plan.advance_before)
-    PlainAdvanceScreen(p);
+    book_xml_screen_advance::AdvanceParsedScreen(p, false);
   if (image_plan.line_break_before && p->linebegan)
     PlainLinefeed(p);
 
@@ -324,7 +270,7 @@ static void AppendInlineImageToPlainParsedData(parsedata_t *p, u16 image_id,
     break;
   case INLINE_IMAGE_LAYOUT_PAGE:
   default:
-      PlainAdvanceScreen(p);
+    book_xml_screen_advance::AdvanceParsedScreen(p, false);
     break;
   }
 }
