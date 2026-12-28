@@ -651,6 +651,32 @@ static void TestEntriesWithoutFolder() {
   CleanPrefsFiles();
   puts("PASS: saved state without a folder moves to the first book with that name");
 }
+// Later versions left the old entry in the file and added one on page 1.
+static void TestEntriesWithoutFolderAfterUpdate() {
+  CleanPrefsFiles();
+  WriteXml("<dslibris><books>"
+           "<book file=\"new.epub\" page=\"12\"><bookmark page=\"3\"/></book>"
+           "<book file=\"new.epub\" folder=\"a\" page=\"1\"/>"
+           "<book file=\"opened.epub\" page=\"40\"/>"
+           "<book file=\"opened.epub\" folder=\"a\" page=\"1\" lastOpened=\"1700000000\"/>"
+           "<book file=\"marked.epub\" page=\"50\"/>"
+           "<book file=\"marked.epub\" folder=\"a\" page=\"1\"><bookmark page=\"2\"/></book>"
+           "</books></dslibris>");
+  App app; app.ts.reset(new Text()); Prefs prefs(&app);
+  assert(prefs.Read() == 0);
+  Book fresh, opened, marked;
+  fresh.folder=opened.folder=marked.folder="a";
+  fresh.filename="new.epub"; opened.filename="opened.epub"; marked.filename="marked.epub";
+  app.books={&fresh, &opened, &marked};
+  for (Book *book : app.books) prefs.ApplySavedBookState(book);
+  assert(fresh.position == 11 && fresh.bookmarks == std::list<u16>{2});
+  assert(opened.position == 0);
+  assert(marked.position == 0 && marked.bookmarks == std::list<u16>{1});
+  assert(prefs.Write() == 0);
+  assert(Count(ReadCurrent(), "file=\"new.epub\"") == 1);
+  CleanPrefsFiles();
+  puts("PASS: an old entry replaces one written for a book never read");
+}
 static std::string SavedBooks(const std::string &xml) {
   return xml.substr(xml.find("<books"));
 }
@@ -928,6 +954,7 @@ int main() {
   TestCorruptMainRecovery();
   TestConfiguredPaths();
   TestEntriesWithoutFolder();
+  TestEntriesWithoutFolderAfterUpdate();
   TestLastOpenedSurvivesReentry();
   TestEveryPerBookFieldRoundTrips();
   TestFolderChangeKeepsLastBook();

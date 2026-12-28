@@ -32,15 +32,22 @@ SavedBookState *FindSavedBookState(SavedBookStateMap *states,
   return it == states->end() ? NULL : &it->second;
 }
 
+// The versions that lost the entries without a folder also wrote one with it for
+// every listed book, on its first page.
+static bool NeverRead(const SavedBookState &state) {
+  return state.last_opened == 0 && state.position <= 1 &&
+         state.bookmarks.empty();
+}
+
 SavedBookState *TakeSavedBookState(SavedBookStateMap *states,
                                   const char *folder, const char *filename) {
   SavedBookState *exact = FindSavedBookState(states, folder, filename);
-  if (exact || !states)
+  if (!states || (exact && !NeverRead(*exact)))
     return exact;
   SavedBookStateMap::iterator old =
       states->find(MakeSavedBookKey("", filename));
-  if (old == states->end())
-    return NULL;
+  if (old == states->end() || (exact && exact == &old->second))
+    return exact;
   const SavedBookState state = old->second;
   states->erase(old);
   SavedBookState &moved = (*states)[MakeSavedBookKey(folder, filename)];
