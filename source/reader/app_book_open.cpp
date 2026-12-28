@@ -139,7 +139,8 @@ u8 ReaderController::OpenBook()
   // what was last saved.
   if (progress_autosave_dirty_ && progress_autosave_book_)
     TryPersistProgress(progress_autosave_book_, true);
-  if (switching_books || HasUnsavedPosition(bookcurrent_)) {
+  // Not once laid out again: that position goes with a page total not saved yet.
+  if (switching_books || (needs_relayout && HasUnsavedPosition(bookcurrent_))) {
     TryPersistProgress(bookcurrent_, true);
   }
 
