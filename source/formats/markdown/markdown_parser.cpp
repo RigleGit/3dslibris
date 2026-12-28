@@ -115,17 +115,6 @@ void AppendStyleToken(std::string *out, unsigned char token) {
     out->push_back((char)token);
 }
 
-// The bytes this converter writes as tokens must come only from it.
-void DropControlBytes(std::string *s) {
-  size_t write = 0;
-  for (size_t read = 0; read < s->size(); read++) {
-    const unsigned char c = (unsigned char)(*s)[read];
-    if (c >= 0x20 || c == '\t' || c == '\n')
-      (*s)[write++] = (char)c;
-  }
-  s->resize(write);
-}
-
 void AppendMarkdownLine(const std::string &line, std::string *out) {
   out->append(ConvertInlineMarkdown(line));
   out->push_back('\n');
@@ -248,7 +237,8 @@ uint8_t Parse(Book *book, const char *path) {
 
   NormalizeNewlines(&raw);
   std::string normalized = NormalizeTextUtf8(std::move(raw));
-  DropControlBytes(&normalized);
+  // The bytes this converter writes as tokens must come only from it.
+  DropControlBytes(&normalized, false);
   std::string plain_tokens;
   if (!ConvertMarkdownToPlainTokens(normalized, &plain_tokens))
     return BOOK_ERR_CORRUPT;

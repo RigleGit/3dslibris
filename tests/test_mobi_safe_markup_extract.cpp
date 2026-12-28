@@ -41,6 +41,15 @@ void TestParagraphsAndEntities() {
            "Hello & welcome\n\nWorld");
 }
 
+// A control character written as an entity would read as a marker or a page
+// token; raw ones are already dropped.
+void TestControlCharactersAreDropped() {
+  ExpectEq("control entities",
+           mobi_safe_markup_extract::ExtractToText(
+               "<p>a&#2;&#x06;&#15;\x1a" "b&#9;c</p>"),
+           "ab\tc");
+}
+
 void TestScriptAndStyleAreIgnored() {
   const std::string html =
       "<style>.x{color:red}</style><script>alert('x')</script><p>Visible</p>";
@@ -136,6 +145,7 @@ void TestLinksBecomeTokens() {
 
 int main() {
   TestParagraphsAndEntities();
+  TestControlCharactersAreDropped();
   TestScriptAndStyleAreIgnored();
   TestListItemsGetSimpleBullets();
   TestInlineImagesBecomeTokens();

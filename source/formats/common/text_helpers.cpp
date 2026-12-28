@@ -98,6 +98,19 @@ void NormalizeNewlines(std::string *s) {
   s->resize(write);
 }
 
+void DropControlBytes(std::string *s, bool keep_form_feed) {
+  if (!s)
+    return;
+  size_t write = 0;
+  for (size_t read = 0; read < s->size(); read++) {
+    const unsigned char c = (unsigned char)(*s)[read];
+    if (c >= 0x20 || c == '\t' || c == '\n' || c == '\r' ||
+        (c == '\f' && keep_form_feed))
+      (*s)[write++] = (char)c;
+  }
+  s->resize(write);
+}
+
 std::string DecodeRtfToUtf8(const std::string &rtf) {
   std::string out;
   out.reserve(rtf.size());

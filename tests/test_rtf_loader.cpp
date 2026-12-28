@@ -180,7 +180,22 @@ void TestEscapedNewlineIsParagraph() {
 
 } // namespace
 
+// A control byte would reach the page as a token, however RTF spells it.
+void TestControlBytesAreDropped() {
+  std::string path = RtfPath("test_rtf_control.rtf");
+  FILE *f = fopen(path.c_str(), "wb");
+  if (!f)
+    Fail("cannot create temp file");
+  fputs("{\\rtf1\\ansi a\x02\\'06\\u15?b\\tab c\\par d}", f);
+  fclose(f);
+
+  std::string out;
+  ExpectTrue("control bytes", rtf_loader::ReadAndDecode(path.c_str(), &out));
+  ExpectEq("control bytes dropped", out, "ab\tc\nd");
+}
+
 int main() {
+  TestControlBytesAreDropped();
   TestEscapedNewlineIsParagraph();
   TestRawNewlinesAreNotText();
   TestBasicRtf();

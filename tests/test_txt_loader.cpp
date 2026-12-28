@@ -104,9 +104,25 @@ void TestUtf8WithAccents() {
   ExpectEq("accents preserved", out, "Caf\xc3\xa9 y m\xc3\xbaxima");
 }
 
+// A control byte would reach the page as a token; tab, newline and form feed
+// stay.
+void TestControlBytesAreDropped() {
+  std::string path = "/tmp/test_txt_control.txt";
+  FILE *f = fopen(path.c_str(), "wb");
+  if (!f)
+    Fail("cannot create temp file");
+  fputs("a\x02\x06\x0f" "b\x1a\tc\fd\r\ne", f);
+  fclose(f);
+
+  std::string out;
+  ExpectTrue("control bytes", txt_loader::ReadAndNormalize(path.c_str(), &out));
+  ExpectEq("control bytes dropped", out, "ab\tc\fd\ne");
+}
+
 } // namespace
 
 int main() {
+  TestControlBytesAreDropped();
   TestPlainUtf8();
   TestMixedNewlines();
   TestCp1252ToUtf8();
