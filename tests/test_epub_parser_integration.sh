@@ -367,6 +367,33 @@ with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as gene
         generated.writestr(name, contents)
 PYSAME
 
+# NCX links that differ from the archive in letter case or folder.
+export TEST_EPUB_INEXACT_PATH="$TEST_OUTDIR/inexact-links.epub"
+python3 - "$TEST_ROOT/tests/fixtures/books/basic.epub" "$TEST_EPUB_INEXACT_PATH" <<'PYINEXACT'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as original:
+    files = {name: original.read(name) for name in original.namelist()}
+opf = files['OEBPS/content.opf'].decode()
+opf = opf.replace('</manifest>', ''.join(
+    '<item id="%s" href="%s/same.xhtml" media-type="application/xhtml+xml"/>' % (d, d)
+    for d in 'ab') + '</manifest>')
+opf = opf.replace('</spine>', '<itemref idref="a"/><itemref idref="b"/></spine>')
+files['OEBPS/content.opf'] = opf.encode()
+for d in 'ab':
+    files['OEBPS/%s/same.xhtml' % d] = files['OEBPS/chapter2.xhtml']
+links = [('CHAPTER1.xhtml', 'Case'), ('Chapter1.xhtml#absent', 'Case fragment'),
+         ('moved/chapter2.xhtml', 'Name'), ('moved/same.xhtml', 'Two documents')]
+del files['OEBPS/nav.xhtml']
+files['OEBPS/toc.ncx'] = ('<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>' +
+    ''.join('<navPoint><navLabel><text>%s</text></navLabel><content src="%s"/></navPoint>'
+            % (title, src) for src, title in links) + '</navMap></ncx>').encode()
+with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as generated:
+    for name, contents in files.items():
+        generated.writestr(name, contents)
+PYINEXACT
+
 # English paragraph for hyphenation-cache-key checks, plus a cwd where the
 # project's en-us dictionary resolves through the SD-relative hyph path.
 export TEST_EPUB_HYPHEN_PATH="$TEST_OUTDIR/hyphen-key.epub"

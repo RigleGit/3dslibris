@@ -95,6 +95,61 @@ static bool ResolveTocProxyTarget(
   return true;
 }
 
+namespace {
+
+// Where each document of the book starts, by the names a link may use for it.
+struct DocumentStarts {
+  explicit DocumentStarts(const std::map<std::string, u16> &starts)
+      : by_href(starts) {
+    std::unordered_set<std::string> shared_paths, shared_names;
+    // A name that two documents answer to identifies neither.
+    auto add = [](std::unordered_map<std::string, u16> *map,
+                  std::unordered_set<std::string> *shared,
+                  const std::string &name, u16 page) {
+      if (name.empty() || shared->count(name) ||
+          map->insert(std::make_pair(name, page)).second)
+        return;
+      map->erase(name);
+      shared->insert(name);
+    };
+    for (const auto &start : by_href) {
+      const std::string lower = ToLowerAscii(start.first);
+      pages.push_back(start.second);
+      add(&by_lower_href, &shared_paths, lower, start.second);
+      add(&by_file_name, &shared_names, BasenamePath(lower), start.second);
+    }
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+  }
+
+  const std::map<std::string, u16> &by_href;
+  std::unordered_map<std::string, u16> by_lower_href;
+  std::unordered_map<std::string, u16> by_file_name;
+  std::vector<u16> pages;
+};
+
+template <typename Pages>
+bool FindPage(const Pages &pages, const std::string &name, u16 *page) {
+  const auto hit = pages.find(name);
+  if (hit == pages.end())
+    return false;
+  *page = hit->second;
+  return true;
+}
+
+// The start of the linked document, for the preparation: by its path as
+// written, then ignoring case, and last by a file name only one document has.
+bool FindLinkedDocumentStart(const DocumentStarts &starts,
+                                    const std::string &href, u16 *page) {
+  const std::string document = NormalizePath(StripFragmentAndQuery(href));
+  const std::string lower = ToLowerAscii(document);
+  return FindPage(starts.by_href, document, page) ||
+         FindPage(starts.by_lower_href, lower, page) ||
+         FindPage(starts.by_file_name, BasenamePath(lower), page);
+}
+
+} // namespace
+
 // A document with nothing visible starts at the page that follows it. When it
 // closes the book that page does not exist, so its entries go to the last one.
 static void ClampChaptersToLastPage(Book *book) {
@@ -144,6 +199,7 @@ void ResolveEpubTocFromPackageData(
     // A part and its first chapter often start on the same page: both stay.
     std::set<std::pair<u16, std::string>> listed;
     size_t empty_title_count = 0;
+    const DocumentStarts starts(page_start_by_href);
     for (size_t i = 0; i < toc_entries.size(); i++) {
       std::string key = NormalizePath(toc_entries[i].href);
       if (key.empty())
@@ -164,19 +220,9 @@ void ResolveEpubTocFromPackageData(
         }
       }
 
-      if (!resolved_page) {
-        auto hit = page_start_by_href.find(key);
-        if (hit == page_start_by_href.end()) {
-          auto hash_pos = key.find('#');
-          if (hash_pos != std::string::npos) {
-            std::string key_no_frag = key.substr(0, hash_pos);
-            hit = page_start_by_href.find(key_no_frag);
-          }
-        }
-        if (hit == page_start_by_href.end())
-          continue;
-        page = hit->second;
-      }
+      if (!resolved_page &&
+          !FindLinkedDocumentStart(starts, toc_entries[i].href, &page))
+        continue;
 
       ChapterEntry entry;
       entry.page = page;
@@ -258,45 +304,6 @@ const char *TocQualityName(TocQuality quality) {
   return quality == TOC_QUALITY_STRONG  ? "strong"
          : quality == TOC_QUALITY_MIXED ? "mixed"
                                         : "heuristic";
-}
-
-// Where each document of the book starts, by the names a link may use for it.
-struct DocumentStarts {
-  explicit DocumentStarts(const std::map<std::string, u16> &starts)
-      : by_href(starts) {
-    std::unordered_set<std::string> ambiguous;
-    for (const auto &start : by_href) {
-      const std::string lower = ToLowerAscii(start.first);
-      by_lower_href.insert(std::make_pair(lower, start.second));
-      pages.push_back(start.second);
-
-      // A file name shared by two documents identifies neither.
-      const std::string name = BasenamePath(lower);
-      if (name.empty() || ambiguous.count(name))
-        continue;
-      const auto added = by_file_name.insert(std::make_pair(name, start.second));
-      if (!added.second && added.first->second != start.second) {
-        by_file_name.erase(added.first);
-        ambiguous.insert(name);
-      }
-    }
-    std::sort(pages.begin(), pages.end());
-    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
-  }
-
-  const std::map<std::string, u16> &by_href;
-  std::unordered_map<std::string, u16> by_lower_href;
-  std::unordered_map<std::string, u16> by_file_name;
-  std::vector<u16> pages;
-};
-
-template <typename Pages>
-bool FindPage(const Pages &pages, const std::string &name, u16 *page) {
-  const auto hit = pages.find(name);
-  if (hit == pages.end())
-    return false;
-  *page = hit->second;
-  return true;
 }
 
 // Finds the page of every contents entry. Each one goes through the ways

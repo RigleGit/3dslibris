@@ -697,6 +697,28 @@ void TestNavLinesWithOneLinkStayApart() {
   delete book;
 }
 
+// A link finds its document despite letter case or a wrong folder, unless the
+// file name belongs to two documents.
+void TestInexactContentsLinks() {
+  const char *fixture = getenv("TEST_EPUB_INEXACT_PATH");
+  ExpectTrue("inexact links fixture supplied", fixture != nullptr);
+  const std::string path(fixture);
+  const size_t slash = path.find_last_of('/');
+  Book *book = MakeEpubBook(path.substr(0, slash).c_str(), path.substr(slash + 1).c_str());
+  ExpectTrue("inexact links EPUB opens", EpubOpen(book) == 0);
+  const std::vector<ChapterEntry> &chapters = book->GetChapters();
+  std::string listed;
+  for (const ChapterEntry &chapter : chapters)
+    listed += chapter.title + ";";
+  if (listed != "Case;Case fragment;Name;")
+    Fail("inexact links", listed.c_str());
+  ExpectTrue("both case links lead to the first document",
+             chapters[0].page == 0 && chapters[1].page == 0);
+  ExpectTrue("the file name leads to the second", chapters[2].page > 0);
+  book->Close();
+  delete book;
+}
+
 void TestDeferredTocProxyTargets() {
   const char *fixture = getenv("TEST_EPUB_PROXY_PATH");
   ExpectTrue("proxy fixture supplied", fixture != nullptr);
@@ -1454,6 +1476,7 @@ int main() {
   TestDeferredTocProxyTargets();
   TestEntriesSharingAPageAreKept();
   TestNavLinesWithOneLinkStayApart();
+  TestInexactContentsLinks();
   TestRealEpubOpenFromEnv();
   TestRedundantForcedBreaksLeaveNoBlankPage();
   TestCoverPageIsNotFollowedByBlankPage();
