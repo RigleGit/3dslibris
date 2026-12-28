@@ -287,10 +287,12 @@ static void StartPreformattedLine(parsedata_t *p, int left) {
   }
 }
 
+// Preformatted text. A line wider than the screen is broken even in
+// white-space: pre: the page cannot be scrolled sideways to read the rest.
 static void EmitPreformattedUtf8Segment(
     parsedata_t *p, const char *txt, size_t txtlen,
     const ParsedTextMeasureContext &measure_ctx, int lineheight,
-    int linespacing, bool allow_wrap, bool text_already_transformed,
+    int linespacing, bool text_already_transformed,
     const FlowEmissionFns &fns) {
   if (!p || !txt || txtlen == 0)
     return;
@@ -298,44 +300,6 @@ static void EmitPreformattedUtf8Segment(
   Text *ts = p->ts;
   const int left = ts->margin.left + p->block_margin_left;
   const int margin_right = ts->margin.right + p->block_margin_right;
-  if (!allow_wrap) {
-    size_t offset = 0;
-    while (offset < txtlen) {
-      uint32_t cp = 0;
-      const size_t step = text_unicode_utils::DecodeNextDisplayCodepoint(
-          txt + offset, txtlen - offset, &cp);
-      if (step == 0) {
-        offset++;
-        continue;
-      }
-      if (cp == '\r') {
-        offset += step;
-        continue;
-      }
-      if (cp == '\n') {
-        if (!book_xml_screen_advance::OpensScreen(p)) {
-          book_xml_screen_advance::EndLine(p, ts->margin.left,
-                                           lineheight + linespacing);
-          fns.advance_page_overflow(p, lineheight);
-        }
-        offset += step;
-        book_xml_screen_advance::EndParagraphLine(
-            p, txt + offset, LineLength(txt + offset, txtlen - offset));
-        continue;
-      }
-
-      fns.advance_page_overflow(p, lineheight);
-      StartPreformattedLine(p, left);
-      if (text_already_transformed)
-        book_xml_text_emit::AppendParsedCodepointsRaw(p, txt + offset, step);
-      else
-        book_xml_text_emit::AppendParsedCodepoints(p, txt + offset, step);
-      p->pen.x += MeasureParsedTextAdvance(cp, (void *)&measure_ctx);
-      p->linebegan = true;
-      offset += step;
-    }
-    return;
-  }
 
   std::vector<text_layout_utils::ShapedGlyph> &pre_run = p->shaped_run;
   bool pre_has_rtl = false;
@@ -775,7 +739,6 @@ void EmitFlowedFragmentRaw(parsedata_t *p, const char *txt, int txtlen,
       white_space == book_xml_css_style_utils::WhiteSpaceMode::PreWrap) {
     EmitPreformattedUtf8Segment(
         p, flow_txt, flow_txtlen, measure_ctx, lineheight, linespacing,
-        white_space == book_xml_css_style_utils::WhiteSpaceMode::PreWrap,
         text_already_transformed, fns);
     return;
   }

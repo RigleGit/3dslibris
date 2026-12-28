@@ -6161,6 +6161,48 @@ void TestPreformattedLinesHaveTheirOwnDirection() {
   }
 }
 
+// The page does not scroll sideways: a long line of white-space: pre is broken
+// like any other, and nothing of it is lost.
+void TestLongPreLineIsBroken() {
+  Text text;
+  BookContext ctx;
+  ctx.text = &text;
+  Book book(ctx);
+  parsedata_t parsed;
+  parse_init(&parsed);
+  parsed.ts = &text;
+  parsed.book = &book;
+  parsed.pen.x = text.margin.left;
+  parsed.pen.y = text.margin.top + text.GetHeight();
+  const char *attr[] = {"style", "white-space: pre", nullptr};
+  const char *none[] = {nullptr};
+  std::string source;
+  for (int i = 0; i < 30; ++i)
+    source += "abcd ";
+  xml::book::start(&parsed, "body", none);
+  xml::book::start(&parsed, "p", attr);
+  xml::book::chardata(&parsed, source.c_str(), (int)source.size());
+  xml::book::end(&parsed, "p");
+  const int room =
+      text.display.width - text.margin.left - text.margin.right;
+  int width = 0, widest = 0, letters = 0;
+  for (int i = 0; i < parsed.buflen;
+       i = text_token_utils::NextToken(parsed.buf, parsed.buflen, i)) {
+    const u32 c = parsed.buf[i];
+    if (c == '\n')
+      width = 0;
+    else if (c >= 'a' && c <= 'd') {
+      width += text.GetAdvance(c);
+      ++letters;
+    } else if (c == ' ')
+      width += text.GetAdvance(' ');
+    if (c != ' ')
+      widest = std::max(widest, width);
+  }
+  test::ExpectTrue("no line passes the margin", widest <= room);
+  test::ExpectEq("every letter is there", letters, 120);
+}
+
 // Every check of whether a row still fits uses the limit that text does: a
 // block does not start below it, and a heading is not left beyond it.
 void TestOneScreenLimit() {
@@ -6480,6 +6522,7 @@ int main(int argc, char **argv) {
   TestFormatListsAgree();
   TestPlainPagesKeepTheParagraphDirection();
   TestPreformattedLinesHaveTheirOwnDirection();
+  TestLongPreLineIsBroken();
   TestOneScreenLimit();
   TestFirstRowOfAScreenIsDrawnWherePaginated();
   return 0;
