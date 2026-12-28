@@ -27,7 +27,7 @@ struct Button {
   void Move(int, int) {}
   void Resize(int, int) {}
   void Label(const char *) {}
-  void SetIcon(int) {}
+  void PlaceInFooter(int, int, int, int, const char *) {}
   void Draw(bool) {}
   bool EnclosesPoint(u16, u16) const { return false; }
 };

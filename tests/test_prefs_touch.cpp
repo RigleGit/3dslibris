@@ -11,6 +11,10 @@
 #include <vector>
 
 Button::Button() : origin(), extent() {}
+void Button::PlaceInFooter(u16 x, u16 y, u16 w, u16 h, const char *, bool) {
+  Move(x, y);
+  Resize(w, h);
+}
 
 static const u32 KEY_TOUCH = 1;
 static const int PREFS_LIBRARY_BTN_X = 130, PREFS_LIBRARY_BTN_Y = 286;

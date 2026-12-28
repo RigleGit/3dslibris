@@ -98,30 +98,24 @@ static int CurrentBrowserColumnCount(const App &app) {
 } // namespace
 
 void LibraryController::LayoutBrowserNavButtons() {
+  using screen_layout::kFooterButtonH;
+  using screen_layout::kFooterY;
   const bool in_folder = app_.IsBrowserInsideFolder();
   // Four buttons do not fit with icons: inside a folder the labels go alone.
-  const auto icon = [in_folder](UiButtonIconId id) {
-    return in_folder ? UI_BUTTON_ICON_NONE : id;
-  };
-  app_.buttonback.Move(in_folder ? 130 : screen_layout::kFooterLeftX, screen_layout::kFooterY);
-  app_.buttonback.Resize(52, screen_layout::kFooterButtonH);
-  app_.buttonback.Label("back");
-  app_.buttonback.SetIcon(icon(UI_BUTTON_ICON_BACK));
-
-  app_.buttonprev.Move(screen_layout::kFooterLeftX, screen_layout::kFooterY);
-  app_.buttonprev.Resize(in_folder ? 52 : screen_layout::kFooterNavW, screen_layout::kFooterButtonH);
-  app_.buttonprev.Label("prev");
-  app_.buttonprev.SetIcon(icon(UI_BUTTON_ICON_PREV));
-
-  app_.buttonnext.Move(in_folder ? 186 : screen_layout::kFooterRightX, screen_layout::kFooterY);
-  app_.buttonnext.Resize(in_folder ? 52 : screen_layout::kFooterNavW, screen_layout::kFooterButtonH);
-  app_.buttonnext.Label("next");
-  app_.buttonnext.SetIcon(icon(UI_BUTTON_ICON_NEXT));
-
-  app_.buttonprefs.Move(in_folder ? 56 : screen_layout::kFooterMidX, screen_layout::kFooterY);
-  app_.buttonprefs.Resize(in_folder ? 70 : screen_layout::kFooterMidW, screen_layout::kFooterButtonH);
-  app_.buttonprefs.Label("settings");
-  app_.buttonprefs.SetIcon(icon(UI_BUTTON_ICON_GEAR));
+  const bool icons = !in_folder;
+  app_.buttonback.PlaceInFooter(
+      in_folder ? 130 : screen_layout::kFooterLeftX, kFooterY, 52,
+      kFooterButtonH, "back", icons);
+  app_.buttonprev.PlaceInFooter(
+      screen_layout::kFooterLeftX, kFooterY,
+      in_folder ? 52 : screen_layout::kFooterNavW, kFooterButtonH, "prev", icons);
+  app_.buttonnext.PlaceInFooter(
+      in_folder ? 186 : screen_layout::kFooterRightX, kFooterY,
+      in_folder ? 52 : screen_layout::kFooterNavW, kFooterButtonH, "next", icons);
+  app_.buttonprefs.PlaceInFooter(
+      in_folder ? 56 : screen_layout::kFooterMidX, kFooterY,
+      in_folder ? 70 : screen_layout::kFooterMidW, kFooterButtonH, "settings",
+      icons);
 }
 
 // NOTE: UnloadNonVisibleBrowserCoverCaches / LoadVisibleBrowserCoverCaches

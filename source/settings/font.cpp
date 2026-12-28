@@ -139,25 +139,12 @@ static u8 TargetFromMode(AppMode mode) {
   }
 }
 
-static void LayoutFileFooterButtons(Button *buttonprev, Button *buttonnext,
-                                     Button *buttonprefs) {
-  buttonprev->Move(6, 292);
-  buttonprev->Resize(68, 22);
-  buttonprev->Label("prev");
-
-  buttonprefs->Move(86, 292);
-  buttonprefs->Resize(68, 22);
-  buttonprefs->Label("back");
-
-  buttonnext->Move(166, 292);
-  buttonnext->Resize(68, 22);
-  buttonnext->Label("next");
-}
-
-static void LayoutTargetFooterButtons(Button *buttonprefs) {
-  buttonprefs->Move(86, 292);
-  buttonprefs->Resize(68, 22);
-  buttonprefs->Label("back");
+// Both font views draw and touch these three.
+static void LayoutFooterButtons(Button *buttonprev, Button *buttonnext,
+                                Button *buttonprefs) {
+  buttonprev->PlaceInFooter(6, 292, 68, 22, "prev");
+  buttonprefs->PlaceInFooter(86, 292, 68, 22, "back");
+  buttonnext->PlaceInFooter(166, 292, 68, 22, "next");
 }
 
 } // namespace
@@ -391,7 +378,7 @@ void FontMenu::handleFileInput(const FrameInput &input) {
 }
 
 void FontMenu::handleTargetTouchInput(const FrameInput &input) {
-  LayoutTargetFooterButtons(buttonprefs);
+  LayoutFooterButtons(buttonprev, buttonnext, buttonprefs);
   TouchCandidates candidates;
   touch::BuildCandidates(context_.MapTouch(input), &candidates);
 
@@ -443,7 +430,7 @@ void FontMenu::handleTargetTouchInput(const FrameInput &input) {
 }
 
 void FontMenu::handleFileTouchInput(const FrameInput &input) {
-  LayoutFileFooterButtons(buttonprev, buttonnext, buttonprefs);
+  LayoutFooterButtons(buttonprev, buttonnext, buttonprefs);
   TouchCandidates candidates;
   touch::BuildCandidates(context_.MapTouch(input), &candidates);
 
@@ -520,7 +507,7 @@ void FontMenu::draw() {
                                ts->screenbottom, 320);
 
   if (viewState == VIEW_TARGETS) {
-    LayoutTargetFooterButtons(buttonprefs);
+    LayoutFooterButtons(buttonprev, buttonnext, buttonprefs);
     ts->SetPen(6, kHeaderY);
     ts->PrintString("font configuration");
 
@@ -553,7 +540,7 @@ void FontMenu::draw() {
     return;
   }
 
-  LayoutFileFooterButtons(buttonprev, buttonnext, buttonprefs);
+  LayoutFooterButtons(buttonprev, buttonnext, buttonprefs);
   ts->SetPen(6, kHeaderY);
   char header[72];
   snprintf(header, sizeof(header), "select %s",

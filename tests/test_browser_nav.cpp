@@ -48,7 +48,12 @@ struct Button {
   void Resize(int width, int) { w=width; }
   void Move(int left, int) { x=left; }
   void Label(const char *s) { label=s; }
-  void SetIcon(UiButtonIconId id) { icon=id; }
+  // Only whether there is an icon matters here: it takes room from the label.
+  void PlaceInFooter(int left, int, int width, int, const char *s,
+                     bool with_icon=true) {
+    x=left; w=width; label=s;
+    icon=with_icon ? UI_BUTTON_ICON_BACK : UI_BUTTON_ICON_NONE;
+  }
   void SetLabel1(const std::string &) {}
 };
 static const int APP_BROWSER_BUTTON_COUNT=browser_grid_view::kPageCapacity;

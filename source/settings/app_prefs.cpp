@@ -75,14 +75,16 @@ static void SyncLibraryButtonLayout(Button *button, bool paged, bool book_ctx) {
   if (!button)
     return;
   if (paged) {
-    button->Move(screen_layout::kFooterMidX, screen_layout::kFooterY);
-    button->Resize(screen_layout::kFooterMidW, screen_layout::kFooterButtonH);
+    button->PlaceInFooter(screen_layout::kFooterMidX, screen_layout::kFooterY,
+                          screen_layout::kFooterMidW,
+                          screen_layout::kFooterButtonH, "library");
   } else if (book_ctx) {
-    button->Move(screen_layout::kFooterLeftX, screen_layout::kFooterY);
-    button->Resize(screen_layout::kFooterNavW, screen_layout::kFooterButtonH);
+    button->PlaceInFooter(screen_layout::kFooterLeftX, screen_layout::kFooterY,
+                          screen_layout::kFooterNavW,
+                          screen_layout::kFooterButtonH, "back");
   } else {
-    button->Move(PREFS_LIBRARY_BTN_X, PREFS_LIBRARY_BTN_Y);
-    button->Resize(PREFS_LIBRARY_BTN_W, PREFS_LIBRARY_BTN_H);
+    button->PlaceInFooter(PREFS_LIBRARY_BTN_X, PREFS_LIBRARY_BTN_Y,
+                          PREFS_LIBRARY_BTN_W, PREFS_LIBRARY_BTN_H, "library");
   }
 }
 
@@ -403,7 +405,6 @@ void SettingsController::ShowSettingsView(bool from_book) {
   if (app_.GetPrefsSelectedIndex() >= visible_count)
     app_.SetPrefsSelectedIndex(visible_count - 1);
   app_.SetMode(AppMode::Prefs);
-  app_.buttonprefs.Label(from_book ? "back" : "library");
   app_.ts->SetScreen(app_.ts->screenbottom);
   app_.MarkPrefsDirty();
 }

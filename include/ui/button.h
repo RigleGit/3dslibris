@@ -88,6 +88,10 @@ public:
     iconExplicit = false;
   };
   inline UiButtonIconId GetIcon() const { return icon; };
+  // The footer buttons are shared by several screens: each one sets all of a
+  // button at once, so nothing is left over from the screen before.
+  void PlaceInFooter(u16 x, u16 y, u16 w, u16 h, const char *label,
+                     bool with_icon = true);
   // Wrapped buttons break every label onto as many lines as it needs instead
   // of clipping it to one line; the caller sizes the box with
   // WrappedLineCount() so nothing is dropped.

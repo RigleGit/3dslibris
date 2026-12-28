@@ -244,6 +244,17 @@ void App::ShowChaptersView()
            (unsigned)book->GetPosition(), (unsigned)chaptermenu->GetCurrentPage());
 }
 
+static void LayoutBookInfoFooter(Button *prev, Button *back, Button *next) {
+  using screen_layout::kFooterButtonH;
+  using screen_layout::kFooterY;
+  prev->PlaceInFooter(screen_layout::kFooterLeftX, kFooterY,
+                      screen_layout::kFooterNavW, kFooterButtonH, "prev");
+  back->PlaceInFooter(screen_layout::kFooterMidX, kFooterY,
+                      screen_layout::kFooterMidW, kFooterButtonH, "back");
+  next->PlaceInFooter(screen_layout::kFooterRightX, kFooterY,
+                      screen_layout::kFooterNavW, kFooterButtonH, "next");
+}
+
 void App::ShowBookInfoView()
 {
   if (!reader_state_.bookcurrent)
@@ -253,18 +264,7 @@ void App::ShowBookInfoView()
     return;
   }
   ApplyRenderOrientation(portrait_orientation);
-  buttonprev.Move(screen_layout::kFooterLeftX, screen_layout::kFooterY);
-  buttonprev.Resize(screen_layout::kFooterNavW, screen_layout::kFooterButtonH);
-  buttonprev.Label("prev");
-  buttonprev.SetIcon(UI_BUTTON_ICON_PREV);
-  buttonback.Move(screen_layout::kFooterMidX, screen_layout::kFooterY);
-  buttonback.Resize(screen_layout::kFooterMidW, screen_layout::kFooterButtonH);
-  buttonback.Label("back");
-  buttonback.SetIcon(UI_BUTTON_ICON_BACK);
-  buttonnext.Move(screen_layout::kFooterRightX, screen_layout::kFooterY);
-  buttonnext.Resize(screen_layout::kFooterNavW, screen_layout::kFooterButtonH);
-  buttonnext.Label("next");
-  buttonnext.SetIcon(UI_BUTTON_ICON_NEXT);
+  LayoutBookInfoFooter(&buttonprev, &buttonback, &buttonnext);
 
   nav_.book_info_page = 0;
   // Not a screen flag: this same frame presents the screen and clears those.

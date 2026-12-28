@@ -67,17 +67,9 @@ PagedListMenu::~PagedListMenu() {
 }
 
 void PagedListMenu::LayoutFooterButtons() {
-  buttonprev->Move(6, LIST_FOOTER_Y);
-  buttonprev->Resize(68, 22);
-  buttonprev->Label("prev");
-
-  buttonprefs->Move(86, LIST_FOOTER_Y);
-  buttonprefs->Resize(68, 22);
-  buttonprefs->Label("back");
-
-  buttonnext->Move(166, LIST_FOOTER_Y);
-  buttonnext->Resize(68, 22);
-  buttonnext->Label("next");
+  buttonprev->PlaceInFooter(6, LIST_FOOTER_Y, 68, 22, "prev");
+  buttonprefs->PlaceInFooter(86, LIST_FOOTER_Y, 68, 22, "back");
+  buttonnext->PlaceInFooter(166, LIST_FOOTER_Y, 68, 22, "next");
 }
 
 void PagedListMenu::Init() {

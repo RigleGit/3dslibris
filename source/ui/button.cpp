@@ -153,6 +153,14 @@ void Button::Resize(u16 x, u16 y) {
   extent.y = y;
 }
 
+void Button::PlaceInFooter(u16 x, u16 y, u16 w, u16 h, const char *label,
+                           bool with_icon) {
+  Move(x, y);
+  Resize(w, h);
+  Label(label);
+  SetIcon(with_icon ? UiButtonSkin_IconFromLabel(label) : UI_BUTTON_ICON_NONE);
+}
+
 UiButtonIconId Button::ResolveIcon() const {
   if (iconExplicit)
     return icon;
