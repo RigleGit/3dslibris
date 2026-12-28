@@ -959,7 +959,6 @@ void App::ResetBrowserMarquee() { library_controller_->ResetBrowserMarquee(); }
 
 void App::QueueBookWarmup(Book *book) { library_controller_->QueueBookWarmup(book); }
 
-
 void App::ProcessJobs(u32 budget_ms) { library_controller_->ProcessJobs(budget_ms); }
 
 size_t App::PauseBrowserJobs() { return library_controller_->PauseBrowserJobs(); }
