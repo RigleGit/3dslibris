@@ -139,6 +139,8 @@ int ParseRgbChannel(const std::string &s, size_t *pos) {
   return v > 255 ? 255 : v;
 }
 
+} // namespace
+
 // Extracts the value of the last `prop:` declaration at a property boundary
 // (so `color` never matches `background-color`). Value is lowercased and cut
 // at ';', '}' or '!'.
@@ -178,8 +180,6 @@ bool FindDeclarationValue(const char *style, const char *prop,
   }
   return found;
 }
-
-} // namespace
 
 unsigned int ParseCssColorValue(const char *value, size_t len) {
   if (!value || len == 0)

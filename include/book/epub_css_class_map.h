@@ -16,6 +16,18 @@ using book_xml_css_style_utils::WhiteSpaceMode;
 using book_xml_css_style_utils::FloatMode;
 using book_xml_css_style_utils::ClearMode;
 
+// Properties a rule turns off that have no "off" value of their own.
+enum : unsigned char {
+  CSS_OFF_HIDDEN = 1,
+  CSS_OFF_BLOCK = 2,
+  CSS_OFF_SUPERSCRIPT = 4,
+  CSS_OFF_SUBSCRIPT = 8,
+  CSS_OFF_BREAK_BEFORE = 16,
+  CSS_OFF_BREAK_AFTER = 32,
+  CSS_OFF_BREAK_INSIDE = 64,
+  CSS_OFF_LIST_MARKERS = 128
+};
+
 struct CssClassMargins {
   MarginTopResult margin_top;
   MarginTopResult margin_bottom;
@@ -52,6 +64,7 @@ struct CssClassMargins {
   TextTransform text_transform;
   bool is_display_block;
   bool is_display_none;
+  unsigned char off;  // CSS_OFF_*
 
   CssClassMargins()
       : hide_list_markers(false), has_text_align(false),
@@ -66,7 +79,7 @@ struct CssClassMargins {
         strikethrough(false), color(0), bg_color(0), force_bold(false), force_italic(false),
         reset_bold(false), reset_italic(false),
         has_text_transform(false), text_transform(TextTransform::None),
-        is_display_block(false), is_display_none(false) {}
+        is_display_block(false), is_display_none(false), off(0) {}
 };
 
 // Map: bare class name (no '.') or '*tag' for element-type selectors → rules.
@@ -74,6 +87,14 @@ struct CssClassMargins {
 // O(1) hash beats the previous std::map's O(log n) string-compare per node
 // by a meaningful margin in the parse hot path.
 using CssClassMap = std::unordered_map<std::string, CssClassMargins>;
+
+// Puts `source` on top of `destination`, as a later or more specific rule:
+// what it sets replaces, and what it turns off or contradicts is cleared.
+void ApplyRule(const CssClassMargins &source, CssClassMargins *destination);
+
+// Puts the on/off declarations of a style="" attribute on top of the rules of
+// the sheet. Lengths and colours are read from the attribute where they are used.
+void ApplyInlineStyle(const char *style, CssClassMargins *out);
 
 // Parses raw CSS text; populates *out with class selectors that have
 // margin-top/bottom rules. Other selectors and properties are skipped.

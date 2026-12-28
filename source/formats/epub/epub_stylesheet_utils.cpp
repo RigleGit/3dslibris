@@ -102,41 +102,8 @@ void MergeRules(const epub_css_class_map::CssClassMap &source,
                 epub_css_class_map::CssClassMap *destination) {
   if (!destination)
     return;
-  using epub_css_class_map::MarginTopResult;
-  using epub_css_class_map::FontSizeSpec;
-  for (const auto &entry : source) {
-    const auto &src = entry.second;
-    auto *out = &(*destination)[entry.first];
-    if (src.margin_top.unit != MarginTopResult::Unit::None) out->margin_top = src.margin_top;
-    if (src.margin_bottom.unit != MarginTopResult::Unit::None) out->margin_bottom = src.margin_bottom;
-    if (src.margin_left.unit != MarginTopResult::Unit::None) out->margin_left = src.margin_left;
-    if (src.margin_right.unit != MarginTopResult::Unit::None) out->margin_right = src.margin_right;
-    if (src.font_size.unit != FontSizeSpec::Unit::None) out->font_size = src.font_size;
-    if (src.hide_list_markers) out->hide_list_markers = true;
-    if (src.has_text_align) { out->has_text_align = true; out->text_align = src.text_align; }
-    if (src.has_white_space) { out->has_white_space = true; out->white_space = src.white_space; }
-    if (src.superscript) out->superscript = true;
-    if (src.subscript) out->subscript = true;
-    if (src.page_break_before) out->page_break_before = true;
-    if (src.page_break_after) out->page_break_after = true;
-    if (src.page_break_inside_avoid) out->page_break_inside_avoid = true;
-    if (src.has_float) { out->has_float = true; out->float_mode = src.float_mode; }
-    if (src.has_clear) { out->has_clear = true; out->clear_mode = src.clear_mode; }
-    if (src.no_underline) out->no_underline = true;
-    if (src.underline) { out->underline = true; out->underline_style = src.underline_style; }
-    if (src.overline) out->overline = true;
-    if (src.color) out->color = src.color;
-    if (src.bg_color) out->bg_color = src.bg_color;
-    if (src.strikethrough) out->strikethrough = true;
-    if (src.force_bold) out->force_bold = true;
-    if (src.force_italic) out->force_italic = true;
-    if (src.reset_bold) out->reset_bold = true;
-    if (src.reset_italic) out->reset_italic = true;
-    if (src.text_indent.unit != MarginTopResult::Unit::None) out->text_indent = src.text_indent;
-    if (src.has_text_transform) { out->has_text_transform = true; out->text_transform = src.text_transform; }
-    if (src.is_display_block) out->is_display_block = true;
-    if (src.is_display_none) out->is_display_none = true;
-  }
+  for (const auto &entry : source)
+    epub_css_class_map::ApplyRule(entry.second, &(*destination)[entry.first]);
 }
 
 } // namespace epub_stylesheet_utils

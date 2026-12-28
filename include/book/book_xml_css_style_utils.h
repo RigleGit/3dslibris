@@ -62,6 +62,10 @@ struct InlineStyleFlags {
         no_underline(false), reset_bold(false), reset_italic(false) {}
 };
 
+// Lower-case value of the last `prop:` declaration of a block.
+bool FindDeclarationValue(const char *style, const char *prop,
+                          std::string *out);
+
 void ParseInlineStyleFlags(const char *style, InlineStyleFlags *out);
 
 // Parses one CSS colour value (#rgb, #rrggbb, rgb()/rgba(), basic names).

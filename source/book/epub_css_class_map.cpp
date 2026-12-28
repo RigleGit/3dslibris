@@ -42,7 +42,159 @@ static bool ForEachClass(const std::string &class_attr,
   return ForEachClass(class_attr.c_str(), class_map, fn);
 }
 
+static bool IsHidingListStyle(const std::string &block) {
+  return ContainsNoCase(block, "list-style-type:none") ||
+         ContainsNoCase(block, "list-style-type: none") ||
+         ContainsNoCase(block, "list-style:none") ||
+         ContainsNoCase(block, "list-style: none");
+}
+
+// Lower-case value of the last `property` declaration, or "" if there is none.
+static std::string Declared(const char *block, const char *property) {
+  std::string value;
+  if (!book_xml_css_style_utils::FindDeclarationValue(block, property, &value))
+    return std::string();
+  return Trim(value);
+}
+
+// The declarations that switch something on or off.
+static void ParseSwitches(const std::string &block, CssClassMargins *rule) {
+  const char *b = block.c_str();
+  book_xml_css_style_utils::InlineStyleFlags isf{};
+  book_xml_css_style_utils::ParseInlineStyleFlags(b, &isf);
+  rule->force_bold = isf.bold;
+  rule->force_italic = isf.italic;
+  rule->reset_bold = isf.reset_bold;
+  rule->reset_italic = isf.reset_italic;
+  rule->no_underline = isf.no_underline;
+  rule->underline = isf.underline;
+  if (isf.underline)
+    rule->underline_style = isf.underline_style;
+  rule->overline = isf.overline;
+  rule->strikethrough = isf.strikethrough;
+
+  rule->is_display_block = ContainsNoCase(block, "display:block") ||
+                           ContainsNoCase(block, "display: block");
+  rule->is_display_none = ContainsNoCase(block, "display:none") ||
+                          ContainsNoCase(block, "display: none");
+  const std::string display = Declared(b, "display");
+  if (!display.empty() && display.compare(0, 4, "none") != 0) {
+    if (!rule->is_display_none)
+      rule->off |= CSS_OFF_HIDDEN;
+    if (!rule->is_display_block && display != "block")
+      rule->off |= CSS_OFF_BLOCK;
+  }
+
+  rule->superscript = ContainsNoCase(block, "vertical-align:super") ||
+                      ContainsNoCase(block, "vertical-align: super");
+  rule->subscript = ContainsNoCase(block, "vertical-align:sub") ||
+                    ContainsNoCase(block, "vertical-align: sub");
+  if (!Declared(b, "vertical-align").empty() && !rule->superscript &&
+      !rule->subscript)
+    rule->off |= CSS_OFF_SUPERSCRIPT | CSS_OFF_SUBSCRIPT;
+
+  rule->page_break_before = book_xml_css_style_utils::HasPageBreakBefore(b);
+  rule->page_break_after = book_xml_css_style_utils::HasPageBreakAfter(b);
+  rule->page_break_inside_avoid =
+      book_xml_css_style_utils::HasPageBreakInsideAvoid(b);
+  if (!rule->page_break_before && (!Declared(b, "page-break-before").empty() ||
+                                   !Declared(b, "break-before").empty()))
+    rule->off |= CSS_OFF_BREAK_BEFORE;
+  if (!rule->page_break_after && (!Declared(b, "page-break-after").empty() ||
+                                  !Declared(b, "break-after").empty()))
+    rule->off |= CSS_OFF_BREAK_AFTER;
+  if (!rule->page_break_inside_avoid &&
+      (!Declared(b, "page-break-inside").empty() ||
+       !Declared(b, "break-inside").empty()))
+    rule->off |= CSS_OFF_BREAK_INSIDE;
+
+  rule->hide_list_markers = IsHidingListStyle(block);
+  const std::string list = Declared(b, "list-style") +
+                           Declared(b, "list-style-type");
+  if (!rule->hide_list_markers && !list.empty() &&
+      list.find("none") == std::string::npos)
+    rule->off |= CSS_OFF_LIST_MARKERS;
+
+  rule->text_transform = book_xml_css_style_utils::ParseTextTransform(b);
+  rule->has_text_transform = rule->text_transform != TextTransform::None ||
+                             Declared(b, "text-transform") == "none";
+}
+
+// Adds what `source` sets, keeping both sides of a contradiction.
+static void AccumulateRule(const CssClassMargins &src, CssClassMargins *out) {
+  if (src.margin_top.unit != MarginTopResult::Unit::None) out->margin_top = src.margin_top;
+  if (src.margin_bottom.unit != MarginTopResult::Unit::None) out->margin_bottom = src.margin_bottom;
+  if (src.margin_left.unit != MarginTopResult::Unit::None) out->margin_left = src.margin_left;
+  if (src.margin_right.unit != MarginTopResult::Unit::None) out->margin_right = src.margin_right;
+  if (src.font_size.unit != FontSizeSpec::Unit::None) out->font_size = src.font_size;
+  if (src.hide_list_markers) out->hide_list_markers = true;
+  if (src.has_text_align) { out->has_text_align = true; out->text_align = src.text_align; }
+  if (src.has_white_space) { out->has_white_space = true; out->white_space = src.white_space; }
+  if (src.superscript) out->superscript = true;
+  if (src.subscript) out->subscript = true;
+  if (src.page_break_before) out->page_break_before = true;
+  if (src.page_break_after) out->page_break_after = true;
+  if (src.page_break_inside_avoid) out->page_break_inside_avoid = true;
+  if (src.has_float) { out->has_float = true; out->float_mode = src.float_mode; }
+  if (src.has_clear) { out->has_clear = true; out->clear_mode = src.clear_mode; }
+  if (src.no_underline) out->no_underline = true;
+  if (src.underline) { out->underline = true; out->underline_style = src.underline_style; }
+  if (src.overline) out->overline = true;
+  if (src.strikethrough) out->strikethrough = true;
+  if (src.color) out->color = src.color;
+  if (src.bg_color) out->bg_color = src.bg_color;
+  if (src.force_bold) out->force_bold = true;
+  if (src.force_italic) out->force_italic = true;
+  if (src.reset_bold) out->reset_bold = true;
+  if (src.reset_italic) out->reset_italic = true;
+  if (src.text_indent.unit != MarginTopResult::Unit::None) out->text_indent = src.text_indent;
+  if (src.has_text_transform) { out->has_text_transform = true; out->text_transform = src.text_transform; }
+  if (src.is_display_block) out->is_display_block = true;
+  if (src.is_display_none) out->is_display_none = true;
+  out->off |= src.off;
+}
+
 } // namespace
+
+void ApplyRule(const CssClassMargins &src, CssClassMargins *out) {
+  if (!out)
+    return;
+  // First drop what the new rule turns off or contradicts.
+  if (src.off & CSS_OFF_HIDDEN) out->is_display_none = false;
+  if (src.off & CSS_OFF_BLOCK) out->is_display_block = false;
+  if (src.off & CSS_OFF_SUPERSCRIPT) out->superscript = false;
+  if (src.off & CSS_OFF_SUBSCRIPT) out->subscript = false;
+  if (src.off & CSS_OFF_BREAK_BEFORE) out->page_break_before = false;
+  if (src.off & CSS_OFF_BREAK_AFTER) out->page_break_after = false;
+  if (src.off & CSS_OFF_BREAK_INSIDE) out->page_break_inside_avoid = false;
+  if (src.off & CSS_OFF_LIST_MARKERS) out->hide_list_markers = false;
+  if (src.is_display_none) { out->is_display_block = false; out->off &= ~CSS_OFF_HIDDEN; }
+  if (src.is_display_block) { out->is_display_none = false; out->off &= ~CSS_OFF_BLOCK; }
+  if (src.superscript) { out->subscript = false; out->off &= ~CSS_OFF_SUPERSCRIPT; }
+  if (src.subscript) { out->superscript = false; out->off &= ~CSS_OFF_SUBSCRIPT; }
+  if (src.page_break_before) out->off &= ~CSS_OFF_BREAK_BEFORE;
+  if (src.page_break_after) out->off &= ~CSS_OFF_BREAK_AFTER;
+  if (src.page_break_inside_avoid) out->off &= ~CSS_OFF_BREAK_INSIDE;
+  if (src.hide_list_markers) out->off &= ~CSS_OFF_LIST_MARKERS;
+  if (src.force_bold) out->reset_bold = false;
+  if (src.reset_bold) out->force_bold = false;
+  if (src.force_italic) out->reset_italic = false;
+  if (src.reset_italic) out->force_italic = false;
+  if (src.underline || src.overline || src.strikethrough) out->no_underline = false;
+  if (src.no_underline)
+    out->underline = out->overline = out->strikethrough = false;
+  AccumulateRule(src, out);
+}
+
+void ApplyInlineStyle(const char *style, CssClassMargins *out) {
+  if (!style || !style[0] || !out)
+    return;
+  CssClassMargins rule;
+  ParseSwitches(style, &rule);
+  // An inline display:block does not promote an element to a block.
+  rule.is_display_block = false;
+  ApplyRule(rule, out);
+}
 
 void ParseCssIntoClassMap(const char *css_text, size_t len, CssClassMap *out) {
   if (!css_text || len == 0 || !out)
@@ -85,166 +237,52 @@ void ParseCssIntoClassMap(const char *css_text, size_t len, CssClassMap *out) {
     using book_xml_css_style_utils::ParseMarginLeft;
     using book_xml_css_style_utils::ParseMarginRight;
     using book_xml_css_style_utils::ParseMarginTop;
-    using book_xml_css_style_utils::TextAlign;
     using book_xml_css_style_utils::TryParseTextAlign;
 
-    MarginTopResult mt = ParseMarginTop(b);
-    MarginTopResult mb = ParseMarginBottom(b);
-    MarginTopResult ml = ParseMarginLeft(b);
-    MarginTopResult mr = ParseMarginRight(b);
-    TextAlign text_align = TextAlign::Left;
-    const bool has_text_align = TryParseTextAlign(b, &text_align);
-    WhiteSpaceMode white_space = WhiteSpaceMode::Normal;
-    const bool has_white_space =
-        book_xml_css_style_utils::TryParseWhiteSpace(b, &white_space);
-    FloatMode float_mode = FloatMode::None;
-    const bool has_float =
-        book_xml_css_style_utils::TryParseFloat(b, &float_mode);
-    ClearMode clear_mode = ClearMode::None;
-    const bool has_clear =
-        book_xml_css_style_utils::TryParseClear(b, &clear_mode);
-    FontSizeSpec font_size;
-    const bool has_font_size =
-        book_xml_css_style_utils::TryParseFontSize(b, &font_size);
-    const bool hide_list_markers =
-        ContainsNoCase(block, "list-style-type:none") ||
-        ContainsNoCase(block, "list-style-type: none") ||
-        ContainsNoCase(block, "list-style:none") ||
-        ContainsNoCase(block, "list-style: none");
-    const bool is_superscript =
-        ContainsNoCase(block, "vertical-align:super") ||
-        ContainsNoCase(block, "vertical-align: super");
-    const bool is_subscript =
-        ContainsNoCase(block, "vertical-align:sub") ||
-        ContainsNoCase(block, "vertical-align: sub");
-    const bool has_page_break_before =
-        book_xml_css_style_utils::HasPageBreakBefore(b);
-    const bool has_page_break_after =
-        book_xml_css_style_utils::HasPageBreakAfter(b);
-    const bool has_page_break_inside_avoid =
-        book_xml_css_style_utils::HasPageBreakInsideAvoid(b);
-    book_xml_css_style_utils::InlineStyleFlags isf{};
-    book_xml_css_style_utils::ParseInlineStyleFlags(b, &isf);
-    const unsigned int css_color = book_xml_css_style_utils::ParseCssTextColor(b);
-    const unsigned int css_bg_color =
-        book_xml_css_style_utils::ParseCssBackgroundColor(b);
-    const bool no_underline = isf.no_underline;
-    const bool force_bold   = isf.bold;
-    const bool force_italic = isf.italic;
-    const bool reset_bold   = isf.reset_bold;
-    const bool reset_italic = isf.reset_italic;
-    const MarginTopResult text_indent =
-        book_xml_css_style_utils::ParseTextIndent(b);
-    const TextTransform text_transform =
-        book_xml_css_style_utils::ParseTextTransform(b);
-    const bool has_text_transform = (text_transform != TextTransform::None);
-    const bool is_display_block =
-        ContainsNoCase(block, "display:block") ||
-        ContainsNoCase(block, "display: block");
-    const bool is_display_none =
-        ContainsNoCase(block, "display:none") ||
-        ContainsNoCase(block, "display: none");
+    CssClassMargins rule;
+    rule.margin_top = ParseMarginTop(b);
+    rule.margin_bottom = ParseMarginBottom(b);
+    rule.margin_left = ParseMarginLeft(b);
+    rule.margin_right = ParseMarginRight(b);
+    rule.has_text_align = TryParseTextAlign(b, &rule.text_align);
+    rule.has_white_space =
+        book_xml_css_style_utils::TryParseWhiteSpace(b, &rule.white_space);
+    rule.has_float =
+        book_xml_css_style_utils::TryParseFloat(b, &rule.float_mode);
+    rule.has_clear =
+        book_xml_css_style_utils::TryParseClear(b, &rule.clear_mode);
+    book_xml_css_style_utils::TryParseFontSize(b, &rule.font_size);
+    rule.color = book_xml_css_style_utils::ParseCssTextColor(b);
+    rule.bg_color = book_xml_css_style_utils::ParseCssBackgroundColor(b);
+    rule.text_indent = book_xml_css_style_utils::ParseTextIndent(b);
+    ParseSwitches(block, &rule);
 
     const bool any_prop =
-        mt.unit != MarginTopResult::Unit::None ||
-        mb.unit != MarginTopResult::Unit::None ||
-        ml.unit != MarginTopResult::Unit::None ||
-        mr.unit != MarginTopResult::Unit::None ||
-        has_font_size || hide_list_markers || has_text_align ||
-        has_white_space || has_float || has_clear ||
-        is_superscript || is_subscript ||
-        has_page_break_before || has_page_break_after ||
-        has_page_break_inside_avoid ||
-        css_color || css_bg_color ||
-        no_underline || isf.underline || isf.overline || isf.strikethrough ||
-        force_bold || force_italic ||
-        reset_bold || reset_italic ||
-        text_indent.unit != MarginTopResult::Unit::None ||
-        has_text_transform || is_display_block || is_display_none;
+        rule.margin_top.unit != MarginTopResult::Unit::None ||
+        rule.margin_bottom.unit != MarginTopResult::Unit::None ||
+        rule.margin_left.unit != MarginTopResult::Unit::None ||
+        rule.margin_right.unit != MarginTopResult::Unit::None ||
+        rule.font_size.unit != FontSizeSpec::Unit::None ||
+        rule.hide_list_markers || rule.has_text_align ||
+        rule.has_white_space || rule.has_float || rule.has_clear ||
+        rule.superscript || rule.subscript || rule.page_break_before ||
+        rule.page_break_after || rule.page_break_inside_avoid || rule.color ||
+        rule.bg_color || rule.no_underline || rule.underline ||
+        rule.overline || rule.strikethrough || rule.force_bold ||
+        rule.force_italic || rule.reset_bold || rule.reset_italic ||
+        rule.text_indent.unit != MarginTopResult::Unit::None ||
+        rule.has_text_transform || rule.is_display_block ||
+        rule.is_display_none || rule.off;
 
     if (any_prop) {
-      // Merge parsed properties into a map entry.
-      auto apply = [&](CssClassMargins &entry) {
-        if (mt.unit != MarginTopResult::Unit::None)
-          entry.margin_top = mt;
-        if (mb.unit != MarginTopResult::Unit::None)
-          entry.margin_bottom = mb;
-        if (ml.unit != MarginTopResult::Unit::None)
-          entry.margin_left = ml;
-        if (mr.unit != MarginTopResult::Unit::None)
-          entry.margin_right = mr;
-        if (has_font_size)
-          entry.font_size = font_size;
-        if (hide_list_markers)
-          entry.hide_list_markers = true;
-        if (has_text_align) {
-          entry.has_text_align = true;
-          entry.text_align = text_align;
-        }
-        if (has_white_space) {
-          entry.has_white_space = true;
-          entry.white_space = white_space;
-        }
-        if (has_float) {
-          entry.has_float = true;
-          entry.float_mode = float_mode;
-        }
-        if (has_clear) {
-          entry.has_clear = true;
-          entry.clear_mode = clear_mode;
-        }
-        if (is_superscript)
-          entry.superscript = true;
-        if (is_subscript)
-          entry.subscript = true;
-        if (has_page_break_before)
-          entry.page_break_before = true;
-        if (has_page_break_after)
-          entry.page_break_after = true;
-        if (has_page_break_inside_avoid)
-          entry.page_break_inside_avoid = true;
-        if (no_underline)
-          entry.no_underline = true;
-        if (isf.underline) {
-          entry.underline = true;
-          entry.underline_style = isf.underline_style;
-        }
-        if (css_color)
-          entry.color = css_color;
-        if (css_bg_color)
-          entry.bg_color = css_bg_color;
-        if (isf.overline)
-          entry.overline = true;
-        if (isf.strikethrough)
-          entry.strikethrough = true;
-        if (force_bold)
-          entry.force_bold = true;
-        if (force_italic)
-          entry.force_italic = true;
-        if (reset_bold)
-          entry.reset_bold = true;
-        if (reset_italic)
-          entry.reset_italic = true;
-        if (text_indent.unit != MarginTopResult::Unit::None)
-          entry.text_indent = text_indent;
-        if (has_text_transform) {
-          entry.has_text_transform = true;
-          entry.text_transform = text_transform;
-        }
-        if (is_display_block)
-          entry.is_display_block = true;
-        if (is_display_none)
-          entry.is_display_none = true;
-      };
-
       for (size_t i = 0; i < class_names.size(); i++)
-        apply((*out)[class_names[i]]);
+        ApplyRule(rule, &(*out)[class_names[i]]);
 
       // Element selectors: stored under sentinel key "*" + tag_name.
       for (size_t i = 0; i < element_names.size(); i++) {
         std::string key("*");
         key += element_names[i];
-        apply((*out)[key]);
+        ApplyRule(rule, &(*out)[key]);
       }
     }
   }
@@ -450,40 +488,17 @@ bool LookupAllForClassAttr(const char *class_attr,
   if (!class_attr || !*class_attr || class_map.empty())
     return false;
 
+  // The map keeps no order between classes, so their contradictions are left
+  // for the parser to resolve (hidden, normal and no underline win).
+  CssClassMargins classes;
   bool found_any = false;
   ForEachClass(class_attr, class_map, [&](const CssClassMargins &src) {
-    if (src.margin_top.unit != MarginTopResult::Unit::None) out->margin_top = src.margin_top;
-    if (src.margin_bottom.unit != MarginTopResult::Unit::None) out->margin_bottom = src.margin_bottom;
-    if (src.margin_left.unit != MarginTopResult::Unit::None) out->margin_left = src.margin_left;
-    if (src.margin_right.unit != MarginTopResult::Unit::None) out->margin_right = src.margin_right;
-    if (src.font_size.unit != FontSizeSpec::Unit::None) out->font_size = src.font_size;
-    if (src.hide_list_markers) out->hide_list_markers = true;
-    if (src.has_text_align) { out->has_text_align = true; out->text_align = src.text_align; }
-    if (src.has_white_space) { out->has_white_space = true; out->white_space = src.white_space; }
-    if (src.superscript) out->superscript = true;
-    if (src.subscript) out->subscript = true;
-    if (src.page_break_before) out->page_break_before = true;
-    if (src.page_break_after) out->page_break_after = true;
-    if (src.page_break_inside_avoid) out->page_break_inside_avoid = true;
-    if (src.has_float) { out->has_float = true; out->float_mode = src.float_mode; }
-    if (src.has_clear) { out->has_clear = true; out->clear_mode = src.clear_mode; }
-    if (src.no_underline) out->no_underline = true;
-    if (src.underline) { out->underline = true; out->underline_style = src.underline_style; }
-    if (src.overline) out->overline = true;
-    if (src.color) out->color = src.color;
-    if (src.bg_color) out->bg_color = src.bg_color;
-    if (src.strikethrough) out->strikethrough = true;
-    if (src.force_bold) out->force_bold = true;
-    if (src.force_italic) out->force_italic = true;
-    if (src.reset_bold) out->reset_bold = true;
-    if (src.reset_italic) out->reset_italic = true;
-    if (src.text_indent.unit != MarginTopResult::Unit::None) out->text_indent = src.text_indent;
-    if (src.has_text_transform) { out->has_text_transform = true; out->text_transform = src.text_transform; }
-    if (src.is_display_block) out->is_display_block = true;
-    if (src.is_display_none) out->is_display_none = true;
+    AccumulateRule(src, &classes);
     found_any = true;
     return false;
   });
+  if (found_any)
+    ApplyRule(classes, out);
   return found_any;
 }
 

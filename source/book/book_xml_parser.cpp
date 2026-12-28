@@ -318,6 +318,7 @@ void start(void *data, const char *el, const char **attr) {
   epub_css_class_map::LookupAllForTag(el, p->css_class_map, &elem_css);
   epub_css_class_map::MergeClassRulesToStyle(el_class_raw, p->css_class_map,
                                             &elem_css);
+  epub_css_class_map::ApplyInlineStyle(el_style_raw, &elem_css);
 
   if (HasActiveStackHiddenStyle(p) || ElementIsHidden(attr, elem_css)) {
     if (PushHiddenElement(p, el))

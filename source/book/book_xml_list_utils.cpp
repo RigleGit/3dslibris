@@ -171,17 +171,17 @@ std::string BuildRomanOrdinal(unsigned int ordinal, bool uppercase) {
 bool ParseListMarkerHiddenCssClass(const parsedata_t *p, const char **attr) {
   if (!p || !attr)
     return false;
+  const char *klass = nullptr, *inline_style = nullptr;
   for (int i = 0; attr[i]; i += 2) {
-    const char *name = attr[i];
-    const char *value = attr[i + 1];
-    if (!value || !value[0])
-      continue;
-    if (!EqualsAsciiNoCase(name, "class"))
-      continue;
-    return epub_css_class_map::LookupHideListMarkersForClassAttr(
-        value, p->css_class_map);
+    if (EqualsAsciiNoCase(attr[i], "class"))
+      klass = attr[i + 1];
+    else if (EqualsAsciiNoCase(attr[i], "style"))
+      inline_style = attr[i + 1];
   }
-  return false;
+  epub_css_class_map::CssClassMargins css;
+  epub_css_class_map::MergeClassRulesToStyle(klass, p->css_class_map, &css);
+  epub_css_class_map::ApplyInlineStyle(inline_style, &css);
+  return css.hide_list_markers;
 }
 
 void ConfigureElementListSemantics(parsedata_t *p, const char **attr) {
@@ -191,11 +191,21 @@ void ConfigureElementListSemantics(parsedata_t *p, const char **attr) {
 
   const char *tag = (element->tag == TAG_OL) ? "ol"
                   : (element->tag == TAG_UL) ? "ul" : nullptr;
+  const char *klass = nullptr, *inline_style = nullptr;
+  for (int i = 0; attr && attr[i]; i += 2) {
+    if (EqualsAsciiNoCase(attr[i], "class"))
+      klass = attr[i + 1];
+    else if (EqualsAsciiNoCase(attr[i], "style"))
+      inline_style = attr[i + 1];
+  }
+  // ol/ul rules, then the class, then style="".
+  epub_css_class_map::CssClassMargins css;
+  if (tag)
+    epub_css_class_map::LookupAllForTag(tag, p->css_class_map, &css);
+  epub_css_class_map::MergeClassRulesToStyle(klass, p->css_class_map, &css);
+  epub_css_class_map::ApplyInlineStyle(inline_style, &css);
   element->list_marker_hidden =
-      ParseListMarkerHiddenAttr(attr) ||
-      ParseListMarkerHiddenCssClass(p, attr) ||
-      (tag && epub_css_class_map::LookupHideListMarkersForTag(
-                  tag, p->css_class_map));
+      ParseListMarkerHiddenAttr(attr) || css.hide_list_markers;
 
   if (element->tag != TAG_OL)
     return;

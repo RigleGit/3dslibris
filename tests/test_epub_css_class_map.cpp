@@ -780,7 +780,37 @@ void TestParseCssIntoClassMapDetectsDisplayNone() {
 
 } // namespace
 
+// Fails when a field of CssClassMargins is left out of ApplyRule: every byte
+// the constructor writes must arrive from a source that sets everything.
+void TestApplyRuleCarriesEveryField() {
+  using epub_css_class_map::CssClassMargins;
+  const size_t n = sizeof(CssClassMargins);
+  alignas(CssClassMargins) unsigned char a[sizeof(CssClassMargins)];
+  alignas(CssClassMargins) unsigned char b[sizeof(CssClassMargins)];
+  for (size_t i = 0; i < n; ++i) {
+    static_cast<volatile unsigned char *>(a)[i] = 0xAA;
+    static_cast<volatile unsigned char *>(b)[i] = 0x55;
+  }
+  new (a) CssClassMargins;
+  new (b) CssClassMargins;
+  alignas(CssClassMargins) unsigned char src[sizeof(CssClassMargins)];
+  memset(src, 1, n);
+  CssClassMargins destination;
+  epub_css_class_map::ApplyRule(*reinterpret_cast<CssClassMargins *>(src),
+                                &destination);
+  const unsigned char *out =
+      reinterpret_cast<const unsigned char *>(&destination);
+  for (size_t i = 0; i < n; ++i) {
+    if (a[i] == b[i] && out[i] != 1) {
+      fprintf(stderr, "FAIL: ApplyRule drops CssClassMargins byte %u\n",
+              (unsigned)i);
+      exit(1);
+    }
+  }
+}
+
 int main() {
+  TestApplyRuleCarriesEveryField();
   TestParseCssIntoClassMapSupportsQualifiedAndGroupedSelectors();
   TestLookupMarginsForClassAttrMergesKnownClasses();
   TestLookupMarginsForClassAttrRejectsUnknownClasses();

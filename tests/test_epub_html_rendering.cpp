@@ -10,6 +10,8 @@
 #include "book_inline_image_stub_test_api.h"
 #include "formats/common/page_text_extract_utils.h"
 #include "formats/common/xml_parse_utils.h"
+#include "formats/epub/epub_stylesheet_utils.h"
+#include "shared/text_token_utils.h"
 #include "reader/footnote_utils.h"
 #include "parse.h"
 #include "shared/text_token_constants.h"
@@ -1572,6 +1574,108 @@ std::string ParseToColorText(const char *css, const char *body_html,
   return out;
 }
 
+// A later or more specific rule wins over the opposite earlier one. Each case
+// must draw like the winning declaration alone.
+static std::string ParseSheets(const std::vector<std::string> &sheets,
+                               const std::string &body) {
+  TestCtx tc;
+  tc.paragraph_spacing = 0;
+  Book book(tc.ctx);
+  parsedata_t p = MakeParseData(tc, book);
+  for (size_t i = 0; i < sheets.size(); ++i) {
+    epub_css_class_map::CssClassMap parsed;
+    epub_css_class_map::ParseCssIntoClassMap(sheets[i].c_str(), sheets[i].size(),
+                                             &parsed);
+    epub_stylesheet_utils::MergeRules(parsed, &p.css_class_map);
+  }
+  const std::string html = "<html><body>" + body + "</body></html>";
+  xml_parse_utils::ParseXmlString(html, MakeXmlOpts(&p));
+  std::string out;
+  for (int pi = 0; pi < book.GetPageCount(); ++pi) {
+    const u32 *b = book.GetPage(pi)->GetBuffer();
+    const int n = book.GetPage(pi)->GetLength();
+    out += "#";
+    for (int i = 0; i < n; i = text_token_utils::NextToken(b, n, i)) {
+      char tmp[16];
+      if (b[i] >= 32 && b[i] < 127)
+        out.push_back((char)b[i]);
+      else if (b[i] == '\n')
+        out += "|";
+      else {
+        snprintf(tmp, sizeof(tmp), "<%x>", (unsigned)b[i]);
+        out += tmp;
+      }
+    }
+  }
+  return out;
+}
+
+void TestOppositeCssRules() {
+  struct Pair {
+    const char *on, *off, *tag;
+  };
+  const Pair pairs[] = {
+      {"display:none", "display:block", "span"},
+      {"display:none", "display:inline", "span"},
+      {"font-weight:bold", "font-weight:normal", "span"},
+      {"font-style:italic", "font-style:normal", "span"},
+      {"text-decoration:underline", "text-decoration:none", "span"},
+      {"text-decoration:line-through", "text-decoration:none", "span"},
+      {"text-decoration:overline", "text-decoration:none", "span"},
+      {"vertical-align:super", "vertical-align:baseline", "span"},
+      {"vertical-align:sub", "vertical-align:baseline", "span"},
+      {"vertical-align:super", "vertical-align:sub", "span"},
+      {"page-break-before:always", "page-break-before:auto", "div"},
+      {"page-break-after:always", "page-break-after:auto", "div"},
+      {"page-break-inside:avoid", "page-break-inside:auto", "div"},
+      {"list-style-type:none", "list-style-type:disc", "ul"},
+      {"text-transform:uppercase", "text-transform:none", "span"},
+  };
+  for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
+    for (int dir = 0; dir < 2; ++dir) {
+      const std::string a = dir ? pairs[i].off : pairs[i].on;
+      const std::string b = dir ? pairs[i].on : pairs[i].off;
+      const std::string tag = pairs[i].tag;
+      const std::string ra = ".x{" + a + "}", rb = ".x{" + b + "}";
+      const std::string tag_a = tag + ".zz{}" + tag + "{" + a + "}";
+      auto body = [&](const std::string &attrs) {
+        const std::string inner =
+            tag == "ul" ? "<ul" + attrs + "><li>word</li></ul>"
+                        : "<" + tag + attrs + ">word</" + tag + ">";
+        return tag == "span" ? "<p>one " + inner + " two</p>"
+                             : "<p>one</p>" + inner + "<p>two</p>";
+      };
+      const std::string x = body(" class=\"x\"");
+      const std::string want = ParseSheets({rb}, x);
+      const std::string label = "css opposite: " + a + " then " + b;
+      ExpectTrue((label + ", one sheet").c_str(),
+                 ParseSheets({ra + rb}, x) == want);
+      ExpectTrue((label + ", two sheets").c_str(),
+                 ParseSheets({ra, rb}, x) == want);
+      ExpectTrue((label + ", tag then class").c_str(),
+                 ParseSheets({tag_a, rb}, x) == want);
+      ExpectTrue((label + ", class over a later tag rule").c_str(),
+                 ParseSheets({rb, tag_a}, x) == want);
+      ExpectTrue((label + ", class then inline").c_str(),
+                 ParseSheets({ra}, body(" class=\"x\" style=\"" + b + "\"")) ==
+                     ParseSheets({}, body(" style=\"" + b + "\"")));
+    }
+  }
+  // The map keeps no order between classes: hiding, normal weight and no
+  // underline still win among the classes of one element.
+  const std::string css = ".h{display:none}.s{display:block}"
+                          ".b{font-weight:bold}.n{font-weight:normal}";
+  const char *orders[][2] = {{"h s", "s h"}, {"b n", "n b"}};
+  const char *winner[] = {"h", "n"};
+  for (int i = 0; i < 2; ++i)
+    for (int j = 0; j < 2; ++j)
+      ExpectTrue("css opposite: classes of one element keep their precedence",
+                 ParseSheets({css}, std::string("<p>a <span class=\"") +
+                                        orders[i][j] + "\">w</span> b</p>") ==
+                     ParseSheets({css}, std::string("<p>a <span class=\"") +
+                                            winner[i] + "\">w</span> b</p>"));
+}
+
 // Page text with every style token (and its argument) dropped, keeping
 // spaces and newlines, so coloured and plain markup can be compared.
 static std::string ParseToPlainSpacing(const char *css, const char *body_html,
@@ -2946,6 +3050,7 @@ int main() {
   TestForcedJustifyHeadingsAndBr();
   TestClassedBoldAndDisplayBlockBr();
   TestClassTextDecoration();
+  TestOppositeCssRules();
   TestPublisherColorTokens();
   TestPublisherColorKeepsSpacing();
   TestSpaceAfterInlineEndTagKept();
