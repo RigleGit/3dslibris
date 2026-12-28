@@ -42,6 +42,27 @@ static void ApplyMobiLinkToken(parsedata_t *p, u16 id) {
   p->elements[top].link_href_id = id;
 }
 
+static bool IsStyleToken(unsigned char c) {
+  return (c >= TEXT_BOLD_ON && c <= TEXT_ITALIC_OFF) || c == TEXT_MONO_ON ||
+         c == TEXT_MONO_OFF;
+}
+
+// The parser's style state must follow the token: text is measured with it and
+// a new page restores it.
+static void ApplyStyleToken(parsedata_t *p, unsigned char c,
+                            const ContinueCallbacks &callbacks) {
+  if (!callbacks.apply_style)
+    return;
+  bool bold = p->bold, italic = p->italic, mono = p->mono;
+  if (c == TEXT_BOLD_ON || c == TEXT_BOLD_OFF)
+    bold = c == TEXT_BOLD_ON;
+  else if (c == TEXT_ITALIC_ON || c == TEXT_ITALIC_OFF)
+    italic = c == TEXT_ITALIC_ON;
+  else
+    mono = c == TEXT_MONO_ON;
+  callbacks.apply_style(p, bold, italic, mono);
+}
+
 // With !final, a line without its newline is incomplete: *pending is set and
 // the cursor stays put.
 static PlainLineChunk ReadNextLineChunk(const std::string &text, size_t *cursor,
@@ -126,6 +147,7 @@ void InitState(State *state, const parsedata_t &base_parsedata,
   state->prev_candidate = false;
   state->detect_heuristic_headings = detect_heuristic_headings;
   state->chapters_from_markers = false;
+  state->style_tokens = false;
   state->initialized = false;
   state->completed = false;
   state->text_bytes_fed = 0;
@@ -316,6 +338,18 @@ bool ContinueState(State *state, const std::string &text_utf8, u32 budget_ms,
             callbacks.add_chapter_if_unique(state->parsedata.book, title,
                                             (u8)(heading_level - 1));
           }
+          continue;
+        }
+        if (state->style_tokens && IsStyleToken(c)) {
+          if (pos > segment_start) {
+            const size_t len = pos - segment_start;
+            xml::book::chardata(&state->parsedata,
+                                state->curr.data + segment_start, (int)len);
+            state->text_bytes_fed += len;
+          }
+          ApplyStyleToken(&state->parsedata, c, callbacks);
+          state->text_bytes_fed += 1;
+          segment_start = ++pos;
           continue;
         }
         if (c == TEXT_IMAGE && pos + 2 < state->curr.size &&

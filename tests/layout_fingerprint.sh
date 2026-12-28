@@ -2,12 +2,13 @@
 # Prints the page fingerprint of the fixture books for a source tree.
 # Usage: layout_fingerprint.sh [TREE] > out.txt   (default: this tree)
 # Extra books: LAYOUT_EXTRA_DIR=/folder/with/books
+# A test that needs the real renderer sets LAYOUT_TOOL and LAYOUT_TEST=1.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TREE="$(cd "${1:-$HERE/..}" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-export LAYOUT_TOOL="$HERE/layout_fingerprint.cpp" LAYOUT_WORK="$WORK"
+export LAYOUT_TOOL="${LAYOUT_TOOL:-$HERE/layout_fingerprint.cpp}" LAYOUT_WORK="$WORK"
 # test_build.sh puts binaries under TMPDIR: two trees compared at once must not
 # overwrite each other's tool.
 export TMPDIR="$WORK/tmp" TEST_OUTDIR="$WORK/tmp/3dslibris-tests"
@@ -39,6 +40,10 @@ end = text.index('-o "$TEST_OUTDIR/test_book_parser_integration"')
 text = text[:end] + '-o "$TEST_OUTDIR/layout_fingerprint"\n'
 text += r'''
 FONTS="$TEST_ROOT/sdmc/3ds/3dslibris/font"
+if [ -n "${LAYOUT_TEST:-}" ]; then
+  "$TEST_OUTDIR/layout_fingerprint" "$FONTS" "$CBZ_TMP"
+  exit
+fi
 mkdir -p "$CBZ_TMP/plain"
 cp "$TEST_ROOT"/tests/fixtures/books/* "$CBZ_TMP/plain/"
 (cd "$TEST_ROOT/tests/fixtures/epub-render-test" && zip -qr "$CBZ_TMP/plain/render-test.epub" .)
@@ -69,4 +74,5 @@ grep -q screentop "$TREE/include/ui/text.h" ||
   FREETYPE="-DTREE_DECLARES_SCRIPT_SCALE $FREETYPE"
 export FREETYPE
 bash "$WORK/build.sh" > "$WORK/log" 2>&1 || { tail -60 "$WORK/log" >&2; exit 1; }
+if [ -n "${LAYOUT_TEST:-}" ]; then tail -1 "$WORK/log"; exit; fi
 cat "$WORK"/result.* | sed "/^\[OK\]/d"

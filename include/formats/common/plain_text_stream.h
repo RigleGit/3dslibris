@@ -37,6 +37,9 @@ struct State {
   bool detect_heuristic_headings;
   // Heading markers are the book's index (Markdown, not MOBI).
   bool chapters_from_markers;
+  // TEXT_BOLD/ITALIC/MONO bytes in the text are style changes (Markdown). In
+  // other formats such a byte is whatever the source held.
+  bool style_tokens;
   bool initialized;
   bool completed;
   size_t text_bytes_fed;
@@ -68,6 +71,8 @@ struct ContinueCallbacks {
                                            InlineImageContext image_context);
   void (*finalize_plain_page)(parsedata_t *p);
   void (*set_non_epub_toc_confidence)(Book *book, bool strong);
+  // Only needed with State::style_tokens.
+  void (*apply_style)(parsedata_t *p, bool bold, bool italic, bool mono);
 };
 
 void InitState(State *state, const parsedata_t &base_parsedata,

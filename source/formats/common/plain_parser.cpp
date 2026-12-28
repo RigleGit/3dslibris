@@ -4,6 +4,7 @@
 #include "book/paragraph_direction.h"
 #include "book/book_xml_screen_advance.h"
 #include "book/book_xml_inline_state.h"
+#include "book/book_xml_parser_support.h"
 #include "book/heading_layout.h"
 #include "book/page.h"
 #include "formats/common/book_error.h"
@@ -178,6 +179,8 @@ static void PlainAdvanceScreen(parsedata_t *p) {
       parse_append_page_byte(p, TEXT_ITALIC_ON);
     if (p->bold)
       parse_append_page_byte(p, TEXT_BOLD_ON);
+    if (p->mono)
+      parse_append_page_byte(p, TEXT_MONO_ON);
     book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
     p->screen = 0;
   } else {
@@ -205,12 +208,22 @@ static bool PlainForceAdvancePageForBufferLimit(parsedata_t *p, void *ctx) {
     parse_append_page_byte(p, TEXT_ITALIC_ON);
   if (p->bold)
     parse_append_page_byte(p, TEXT_BOLD_ON);
+  if (p->mono)
+    parse_append_page_byte(p, TEXT_MONO_ON);
   book_xml_inline_state::RestoreParsedInlineLinkMarker(p);
   p->screen = 0;
   p->pen.x = ts->margin.left;
   p->pen.y = ts->margin.top + ts->GetHeight();
   p->linebegan = false;
   return true;
+}
+
+static void ApplyPlainStyle(parsedata_t *p, bool bold, bool italic,
+                            bool mono) {
+  book_xml_parser_support::QueueDeferredStyleSync(
+      p, bold, italic, p->underline, p->underline_style, p->overline,
+      p->strikethrough, p->superscript, p->subscript, mono);
+  book_xml_parser_support::ApplyDeferredStyleSync(p, p->ts);
 }
 
 static void PlainLinefeed(parsedata_t *p) {
@@ -584,6 +597,7 @@ plain_text_stream::ContinueCallbacks MakeContinueCallbacks() {
   callbacks.append_inline_image_to_parsedata = AppendInlineImageToPlainParsedData;
   callbacks.finalize_plain_page = FinalizePlainPage;
   callbacks.set_non_epub_toc_confidence = SetNonEpubTocConfidence;
+  callbacks.apply_style = ApplyPlainStyle;
   return callbacks;
 }
 
@@ -613,7 +627,9 @@ u8 ParseBuffer(Book *book, const std::string &text_utf8,
   State &state = *state_heap;
   if (!InitState(book, text_utf8, deps, detect_heuristic_headings, &state))
     return 1;
+  // Both are Markdown's: heading markers and style bytes.
   state.chapters_from_markers = chapters_from_markers;
+  state.style_tokens = chapters_from_markers;
   plain_text_perf_utils::PlainTextStreamPerf perf;
   ContinueState(&state, text_utf8, 0, 0, 0, nullptr, &perf);
 #ifdef DSLIBRIS_DEBUG
